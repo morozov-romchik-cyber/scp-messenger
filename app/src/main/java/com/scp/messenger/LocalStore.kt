@@ -8,7 +8,7 @@ import java.util.UUID
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String)
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "scp_local.db", null, 1) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
