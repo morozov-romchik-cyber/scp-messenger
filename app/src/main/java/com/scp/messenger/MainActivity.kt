@@ -72,12 +72,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
-    var showNewChat by remember { mutableStateOf(false) }
-    var peers by remember { mutableStateOf(store.contacts()) }
-    var newPeer by remember { mutableStateOf("") }
-    val chats = peers.filter { it.contains(query, true) }.map { peer ->
-        Chat(peer, store.history(peer).lastOrNull()?.body ?: "Локальный контакт", "", false, 0, peer.take(2).uppercase())
-    }
+    // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
+    val chats = emptyList<Chat>()
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -90,7 +86,6 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     Text("SCP FOUNDATION", fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, fontFamily = FontFamily.Monospace)
                     Text("SECURE COMM CHANNEL", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
                 }
-                IconButton(onClick = { selected = 3 }) { Icon(Icons.Default.Settings, "Настройки", tint = Muted) }
             }
             if (selectedChat == null) {
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -98,15 +93,17 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     Text(when(selected) { 1 -> "КОНТАКТЫ"; 2 -> "ФАЙЛЫ"; 3 -> "НАСТРОЙКИ"; else -> "СООБЩЕНИЯ" }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text("УРОВЕНЬ ДОСТУПА  •  " + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
-                    if (selected == 0) {
-                        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск чатов", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                    if (selected in 0..1) {
+                        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(7.dp).background(Green, CircleShape))
+                            Box(Modifier.size(7.dp).background(Muted, CircleShape))
                             Spacer(Modifier.width(8.dp))
                             Text("ЗАЩИЩЁННЫЙ КАНАЛ НЕ ПОДКЛЮЧЁН", color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
                         }
                         Spacer(Modifier.height(10.dp))
+                        if (query.isNotBlank()) Text("Поиск по сети пока недоступен. Непроверенные контакты не добавляются.", color = Muted, fontSize = 12.sp)
+                        else Text("Нет подтверждённых контактов", color = Muted, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } }
                         }
@@ -132,7 +129,6 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         Text(chat.name, fontWeight = FontWeight.SemiBold)
                         Text(if(chat.online) "В сети" else "P2P не подключён", color = if(chat.online) Green else Muted, fontSize = 11.sp)
                     }
-                    Icon(Icons.Default.MoreVert, null, tint = Muted)
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
@@ -149,20 +145,6 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                 }
             }
         }
-    }
-    if(showNewChat) AlertDialog(onDismissRequest = { showNewChat = false }, title = { Text("Новый локальный контакт") }, text = {
-        OutlinedTextField(newPeer, { newPeer = it }, label = { Text("Никнейм") }, singleLine = true)
-    }, confirmButton = {
-        val name = newPeer.trim().removePrefix("@")
-        TextButton(enabled = name.matches(Regex("[a-zA-Z0-9_]{3,32}")) && !name.equals(user.optString("username"), true), onClick = {
-            store.addContact(name)
-            peers = store.contacts()
-            newPeer = ""
-            showNewChat = false
-        }) { Text("Добавить") }
-    }, dismissButton = { TextButton(onClick = { showNewChat = false }) { Text("Отмена") } }, containerColor = Panel)
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
-        if(selectedChat == null && selected in 0..1) FloatingActionButton(onClick = { showNewChat = true }, modifier = Modifier.padding(end = 20.dp, bottom = 78.dp), containerColor = White, contentColor = Bg) { Icon(Icons.Default.Add, "Новый чат") }
     }
 }
 
