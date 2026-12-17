@@ -5,6 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -236,13 +241,19 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
+    LaunchedEffect(user.optString("id")) {
+        fingerprint = withContext(Dispatchers.IO) {
+            runCatching { PeerIdentity(user.getString("id")).fingerprint.chunked(4).joinToString(" ") }.getOrElse { "Ключ недоступен" }
+        }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = onLogout) { Text("Выйти из аккаунта") }
-        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to BuildConfig.VERSION_NAME).forEach { (a,b) ->
+        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Отпечаток ключа" to fingerprint, "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to BuildConfig.VERSION_NAME).forEach { (a,b) ->
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                 Text(a, color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(4.dp))
-                Text(b, color = White, fontSize = 14.sp)
+                SelectionContainer { Text(b, color = White, fontSize = 14.sp) }
             }
         }
     }
