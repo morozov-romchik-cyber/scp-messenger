@@ -2,6 +2,13 @@ package com.scp.messenger
 
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,7 +25,7 @@ import kotlinx.coroutines.withContext
 fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf("") }
+    val server = "https://scp-messenger.online"
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var invite by remember { mutableStateOf("") }
@@ -38,19 +45,23 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
         }
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("SCP FOUNDATION", style = MaterialTheme.typography.headlineMedium)
-        Text(if (register) "Регистрация" else "Авторизация")
-        OutlinedTextField(server, { server = it }, label = { Text("HTTPS адрес сервера") }, singleLine = true, enabled = !busy)
-        OutlinedTextField(username, { username = it }, label = { Text("Никнейм") }, singleLine = true, enabled = !busy)
-        OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
+    Box(Modifier.fillMaxSize().background(Color(0xFF10131B)).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
+        Row(Modifier.fillMaxWidth().background(Color(0xFF10131B), RoundedCornerShape(6.dp))) {
+            TextButton(onClick = { register = false; error = ""; password = "" }, modifier = Modifier.weight(1f), enabled = !busy) { Text("ВХОД", color = if (!register) Color.White else Color.Gray) }
+            TextButton(onClick = { register = true; error = ""; password = "" }, modifier = Modifier.weight(1f), enabled = !busy) { Text("РЕГИСТРАЦИЯ", color = if (register) Color.White else Color.Gray) }
+        }
+        OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("username") }, singleLine = true, enabled = !busy)
+        OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("пароль (мин. 10 символов)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
         if (register) {
-            OutlinedTextField(invite, { invite = it }, label = { Text("Инвайт-код (если есть)") }, enabled = !busy)
-            Text("Ознакомьтесь с политикой конфиденциальности на сайте вашего сервера.")
-            Row { Checkbox(accepted, { accepted = it }, enabled = !busy); Text("Принимаю политику конфиденциальности") }
+            OutlinedTextField(invite, { invite = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Код приглашения (если есть)") }, enabled = !busy)
+            Text("Ознакомьтесь с политикой конфиденциальности на сайте.", color = Color(0xFFB8C0CC))
+            Row { Checkbox(accepted, { accepted = it }, enabled = !busy); Text("Принимаю политику конфиденциальности", color = Color.White) }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        Button(enabled = !busy && server.startsWith("https://") && username.isNotBlank() && password.isNotBlank() && (!register || accepted), onClick = {
+        Button(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black), enabled = !busy && server.startsWith("https://") && username.isNotBlank() && password.isNotBlank() && (!register || accepted), onClick = {
             val origin = server.trim().trimEnd('/')
             val name = username.trim().removePrefix("@")
             val secret = password
@@ -73,7 +84,7 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
                 catch (e: Exception) { error = e.message ?: "Ошибка подключения" }
                 finally { busy = false }
             }
-        }) { Text(if (busy) "Подключение..." else if (register) "Создать аккаунт" else "Войти") }
-        TextButton(enabled = !busy, onClick = { register = !register; error = ""; password = "" }) { Text(if (register) "Уже есть аккаунт" else "Зарегистрироваться") }
+        }) { Text(if (busy) "Подключение..." else if (register) "РЕГИСТРАЦИЯ" else "ВОЙТИ") }
+    }
     }
 }
