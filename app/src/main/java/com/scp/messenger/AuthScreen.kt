@@ -15,6 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,17 +42,39 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     var completed by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }
     val result = completed
     if (result != null) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Text("Коды восстановления", style = MaterialTheme.typography.headlineSmall)
-            Text("Сохраните их в безопасном месте. Не передавайте другим пользователям.")
-            result.second.recoveryCodes.forEach { Text(it) }
-            result.second.warning?.let { Text(it) }
-            Button(onClick = { onAuthenticated(result.first, result.second) }) { Text("Продолжить") }
+        val deadline = remember(result) { android.os.SystemClock.elapsedRealtime() + 30000L }
+        var remaining by remember(result) { mutableStateOf(30) }
+        fun finish() {
+            completed = null
+            onAuthenticated(result.first, result.second.copy(recoveryCodes = emptyList()))
+        }
+        LaunchedEffect(result) {
+            while (true) {
+                val left = deadline - android.os.SystemClock.elapsedRealtime()
+                if (left <= 0) { finish(); break }
+                remaining = ((left + 999) / 1000).toInt()
+                delay(minOf(left, 200L))
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF10131B)) {
+            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Text("КОДЫ ВОССТАНОВЛЕНИЯ", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text("Сохраните 12 одноразовых кодов. После закрытия они больше не отображаются.", color = Color(0xFFB8C0CC))
+                Text("До скрытия: ${remaining} сек.", color = Color(0xFF00FF9D))
+                LinearProgressIndicator(progress = { remaining / 30f }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF00FF9D))
+                Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    result.second.recoveryCodes.forEachIndexed { index, code ->
+                        Text("${index + 1}. ${code}", color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
+                }
+                Button(onClick = { finish() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Я СОХРАНИЛ КОДЫ") }
+            }
         }
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF10131B)), contentAlignment = Alignment.Center) {
-    WinterBackground(Modifier.matchParentSize(), weather)
+    WinterBackground(Modifier.matchParentSize(), weather, landscape = true)
     Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
@@ -65,7 +91,7 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
             TextButton(onClick = { register = true; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f), enabled = !busy) { Text("РЕГИСТРАЦИЯ", color = if (register) Color.White else Color.Gray) }
         }
         OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("username") }, singleLine = true, enabled = !busy)
-        OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("пароль (мин. 10 символов)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
+        OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("пароль (мин. 10 символов)") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), singleLine = true, enabled = !busy)
         if (recovering) {
             OutlinedTextField(recoveryCode, { recoveryCode = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Код восстановления") }, singleLine = true, enabled = !busy)
             Text("Введите новый пароль и один неиспользованный код.", color = Color.White)
@@ -102,5 +128,6 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
         if (!register) TextButton(enabled = !busy, onClick = { recovering = !recovering; password = ""; recoveryCode = ""; error = "" }) { Text(if (recovering) "Вернуться ко входу" else "Забыли пароль?", color = Color.White) }
     }
     }
+    WinterBackground(Modifier.matchParentSize(), weather, landscape = false)
     }
 }
