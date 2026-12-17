@@ -9,10 +9,11 @@ import androidx.compose.ui.graphics.Path
 import kotlin.random.Random
 
 @Composable
-fun WinterBackground(modifier: Modifier = Modifier) {
+fun WinterBackground(modifier: Modifier = Modifier, weather: String = "snow") {
     val flakes = remember { List(70) { Random(it + 71).let { r -> FloatArray(4) { r.nextFloat() } } } }
     var seconds by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(weather) {
+        if (weather == "off") return@LaunchedEffect
         var start = 0L
         while (true) withFrameNanos { now ->
             if (start == 0L) start = now
@@ -53,10 +54,13 @@ fun WinterBackground(modifier: Modifier = Modifier) {
             lineTo(w, h); lineTo(0f, h); close()
         }
         drawPath(snow, Color(0xFFAAB3BF))
-        flakes.forEach { f ->
+        if (weather != "off") flakes.forEach { f ->
             val y = ((f[1] + seconds * (.025f + f[2] * .045f)) % 1f) * h
             val x = ((f[0] + seconds * .004f) % 1f) * w
-            drawCircle(Color.White.copy(alpha = .3f + f[3] * .5f), radius = (1f + f[2] * 2f) * density, center = Offset(x, y))
+            if (weather == "rain") {
+                val ry = ((f[1] + seconds * (.45f + f[2] * .4f)) % 1f) * h
+                drawLine(Color(0xFF9BB5CE).copy(alpha = .25f + f[3] * .45f), Offset(x, ry), Offset(x - 5f * density, ry + (10f + f[2] * 14f) * density), strokeWidth = density)
+            } else drawCircle(Color.White.copy(alpha = .3f + f[3] * .5f), radius = (1f + f[2] * 2f) * density, center = Offset(x, y))
         }
     }
 }
