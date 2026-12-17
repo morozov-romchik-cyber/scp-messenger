@@ -17,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,6 +87,35 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()
+    val context = LocalContext.current
+    var nearby by remember { mutableStateOf(emptyList<NearbyPeer>()) }
+    var networkStatus by remember { mutableStateOf("Локальная сеть не подключена") }
+    DisposableEffect(user.optString("id"), context) {
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+        var discovery: NearbyDiscovery? = null
+        fun start() {
+            if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
+                { nearby = it }, { networkStatus = it }).also { it.start() }
+        }
+        fun stop() {
+            discovery?.close()
+            discovery = null
+            nearby = emptyList()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> start()
+                Lifecycle.Event.ON_STOP -> stop()
+                else -> Unit
+            }
+        }
+        if (owner != null) {
+            owner.lifecycle.addObserver(observer)
+            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
+        } else start()
+        onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
+    }
+    val matches = nearby.filter { query.isNotBlank() && it.username.contains(query.trim().removePrefix("@"), ignoreCase = true) }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -109,13 +141,19 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).background(Muted, CircleShape))
                             Spacer(Modifier.width(8.dp))
-                            Text("ЗАЩИЩЁННЫЙ КАНАЛ НЕ ПОДКЛЮЧЁН", color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
+                            Text(networkStatus, color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
                         }
                         Spacer(Modifier.height(10.dp))
-                        if (query.isNotBlank()) Text("Поиск по сети пока недоступен. Непроверенные контакты не добавляются.", color = Muted, fontSize = 12.sp)
-                        else Text("Нет подтверждённых контактов", color = Muted, fontSize = 12.sp)
+                        if (query.isNotBlank() && matches.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
+                        else if (query.isBlank()) Text("Введите никнейм для поиска в общей Wi-Fi сети", color = Muted, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } }
+                            items(matches, key = { it.id }) { peer ->
+                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                                    Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
+                                    Text("Обнаружен рядом • ID " + peer.id.take(8), color = Muted, fontSize = 11.sp)
+                                    Text("Личность не проверена. Передача пока недоступна.", color = Muted, fontSize = 11.sp)
+                                }
+                            }
                         }
                     } else {
                         when(selected) {
