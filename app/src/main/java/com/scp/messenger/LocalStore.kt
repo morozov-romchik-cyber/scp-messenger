@@ -8,7 +8,14 @@ import java.util.UUID
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String)
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 2) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 3) {
+    private val cipher = HistoryCipher(accountKey)
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.execSQL("PRAGMA secure_delete = ON")
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL)")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
@@ -16,10 +23,28 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) {
+        require(oldVersion in 1..2 && newVersion == 3) { "Unsupported database migration" }
+        if (oldVersion == 1) {
             db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
             db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
-        } else error("Unsupported database migration: $oldVersion to $newVersion")
+        }
+        // SQLiteOpenHelper runs the upgrade in a transaction. Migrate bounded batches
+        // without changing message IDs, timestamps, delivery state or contacts.
+        var lastRow = 0L
+        while (true) {
+            val batch = mutableListOf<Triple<String, String, String>>()
+            db.rawQuery("SELECT rowid, id, peer, body FROM messages WHERE rowid > ? ORDER BY rowid LIMIT 100", arrayOf(lastRow.toString())).use { cursor ->
+                while (cursor.moveToNext()) {
+                    lastRow = cursor.getLong(0)
+                    batch.add(Triple(cursor.getString(1), cursor.getString(2), cursor.getString(3)))
+                }
+            }
+            if (batch.isEmpty()) break
+            for ((id, peer, body) in batch) {
+                val values = ContentValues().apply { put("body", cipher.encrypt(id, peer, body)) }
+                check(db.update("messages", values, "id = ?", arrayOf(id)) == 1)
+            }
+        }
     }
 
     fun addContact(peer: String) {
@@ -46,7 +71,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val values = ContentValues().apply {
             put("id", message.id)
             put("peer", message.peer)
-            put("body", message.body)
+            put("body", cipher.encrypt(message.id, message.peer, message.body))
             put("outgoing", if (message.outgoing) 1 else 0)
             put("created_at", message.createdAt)
             put("state", message.state)
@@ -67,7 +92,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val result = mutableListOf<LocalMessage>()
         readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
             while (cursor.moveToNext()) {
-                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5)))
+                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5)))
             }
         }
         return result
