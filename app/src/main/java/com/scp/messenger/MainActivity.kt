@@ -93,6 +93,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()
     val context = LocalContext.current
+    val trust = remember(user.getString("id")) { TrustedPeers(context, user.getString("id")) }
+    var trusted by remember(trust) { mutableStateOf(trust.list()) }
+    var approving by remember { mutableStateOf<NearbyPeer?>(null) }
+    var removing by remember { mutableStateOf<TrustedPeer?>(null) }
+    var trustError by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(emptyList<NearbyPeer>()) }
     var networkStatus by remember { mutableStateOf("Локальная сеть не подключена") }
     DisposableEffect(user.optString("id"), context) {
@@ -120,7 +125,10 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
         } else start()
         onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
     }
-    val matches = nearby.filter { query.isNotBlank() && it.username.contains(query.trim().removePrefix("@"), ignoreCase = true) }
+    val search = query.trim().removePrefix("@")
+    val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
+    val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
+    val trustedIds = trusted.map { it.id }.toSet()
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -149,15 +157,26 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                             Text(networkStatus, color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
                         }
                         Spacer(Modifier.height(10.dp))
-                        if (query.isNotBlank() && matches.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
-                        else if (query.isBlank()) Text("Введите никнейм для поиска в общей Wi-Fi сети", color = Muted, fontSize = 12.sp)
+                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
+                        else if (search.isBlank() && shownTrusted.isEmpty()) Text("Введите никнейм для поиска в общей Wi-Fi сети", color = Muted, fontSize = 12.sp)
+                        if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(matches, key = { it.id }) { peer ->
+                            items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
+                                val online = nearby.any { it.id == peer.id }
+                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                                    Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
+                                    Text(if (online) "Сохранённый контакт • обнаружен рядом" else "Сохранённый контакт • не обнаружен", color = if (online) Green else Muted, fontSize = 11.sp)
+                                    Text("Ключ: " + peer.id.take(16) + "…", color = Muted, fontSize = 11.sp)
+                                    TextButton(onClick = { removing = peer }) { Text("Удалить доверие") }
+                                }
+                            }
+                            items(matches.filter { it.id !in trustedIds }, key = { "found-" + it.id }) { peer ->
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                                     Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
                                     Text("Подпись устройства проверена", color = Green, fontSize = 11.sp)
                                     Text("Отпечаток ключа: " + peer.id.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                                    Text("Никнейм не подтверждает личность. Сравните отпечаток с собеседником. Передача пока недоступна.", color = Muted, fontSize = 11.sp)
+                                    Text("Никнейм не подтверждает личность. Передача пока недоступна.", color = Muted, fontSize = 11.sp)
+                                    TextButton(onClick = { approving = peer }) { Text("Проверить и добавить") }
                                 }
                             }
                         }
@@ -199,6 +218,29 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                 }
             }
         }
+    }
+    approving?.let { peer ->
+        AlertDialog(onDismissRequest = { approving = null }, title = { Text("Проверка @" + peer.username) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Сравните весь отпечаток с отпечатком в профиле собеседника лично или по уже доверенному каналу. Совпадения ника недостаточно.")
+                SelectionContainer { Text(peer.id.chunked(4).joinToString(" "), fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+                if (trusted.any { it.username.equals(peer.username, true) && it.id != peer.id }) Text("Внимание: уже есть контакт с таким ником и другим ключом.", color = MaterialTheme.colorScheme.error)
+            }
+        }, confirmButton = {
+            TextButton(onClick = {
+                runCatching { trust.approve(peer) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось сохранить контакт" }
+                approving = null
+            }) { Text("Отпечаток совпадает") }
+        }, dismissButton = { TextButton(onClick = { approving = null }) { Text("Отмена") } })
+    }
+    removing?.let { peer ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
+            text = { Text("Контакт @" + peer.username + " больше не будет считаться проверенным.") },
+            confirmButton = { TextButton(onClick = {
+                runCatching { trust.remove(peer.id) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
+                removing = null
+            }) { Text("Удалить") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Отмена") } })
     }
 }
 

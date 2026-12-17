@@ -1,0 +1,29 @@
+package com.scp.messenger
+
+import android.content.Context
+import org.json.JSONObject
+
+data class TrustedPeer(val id: String, val username: String)
+
+/** Explicitly approved public-key fingerprints, scoped to the local account.
+ * Discovery alone never adds a contact or replaces a trusted key.
+ */
+class TrustedPeers(context: Context, accountId: String) {
+    private val prefs = context.applicationContext.getSharedPreferences("scp_trust_" + accountId, Context.MODE_PRIVATE)
+
+    @Synchronized fun list(): List<TrustedPeer> = prefs.all.mapNotNull { (id, value) ->
+        val name = value as? String ?: return@mapNotNull null
+        if (!id.matches(Regex("[0-9a-f]{64}"))) return@mapNotNull null
+        TrustedPeer(id, name)
+    }.sortedBy { it.username.lowercase() }
+
+    @Synchronized fun approve(peer: NearbyPeer) {
+        require(peer.id.matches(Regex("[0-9a-f]{64}")))
+        require(peer.username.matches(Regex("[a-zA-Z0-9_]{3,32}")))
+        check(prefs.edit().putString(peer.id, peer.username).commit()) { "Не удалось сохранить контакт" }
+    }
+
+    @Synchronized fun remove(id: String) {
+        check(prefs.edit().remove(id).commit()) { "Не удалось удалить контакт" }
+    }
+}
