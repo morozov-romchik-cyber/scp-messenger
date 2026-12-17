@@ -34,8 +34,23 @@ private val Cyan = Color(0xFF00CCFF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = LocalStore(applicationContext)
-        setContent { ScpTheme { ScpApp(store) } }
+        setContent {
+            ScpTheme {
+                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }
+                val current = account
+                if (current == null) {
+                    AuthScreen { origin, result -> account = origin to result }
+                } else {
+                    val user = current.second.user
+                    val accountKey = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest((current.first + "\n" + user.getString("id")).toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it.toInt() and 255) }
+                    val store = remember(accountKey) { LocalStore(applicationContext, accountKey) }
+                    DisposableEffect(store) { onDispose { store.close() } }
+                    ScpApp(store, user) { account = null }
+                }
+            }
+        }
     }
 }
 
@@ -58,7 +73,7 @@ private val demoChats = listOf(
 )
 
 @Composable
-private fun ScpApp(store: LocalStore) {
+private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () -> Unit) {
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
@@ -84,7 +99,7 @@ private fun ScpApp(store: LocalStore) {
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Text(when(selected) { 1 -> "КОНТАКТЫ"; 2 -> "ФАЙЛЫ"; 3 -> "НАСТРОЙКИ"; else -> "СООБЩЕНИЯ" }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text("УРОВЕНЬ ДОСТУПА  •  03", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text("УРОВЕНЬ ДОСТУПА  •  " + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (selected == 0) {
                         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск чатов", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
@@ -102,7 +117,7 @@ private fun ScpApp(store: LocalStore) {
                         when(selected) {
                             1 -> EmptyPanel(Icons.Default.People, "Контакты появятся здесь", "В этой версии пока доступен только макет.")
                             2 -> EmptyPanel(Icons.Default.Folder, "Локальные файлы", "Здесь будут храниться фотографии и документы на устройстве.")
-                            else -> SettingsPanel()
+                            else -> SettingsPanel(user, onLogout)
                         }
                     }
                 }
@@ -182,9 +197,10 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel() {
+private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf("Профиль" to "SCP-USER-001", "Мой ID" to "Будет создан на устройстве", "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to "0.1.0 Preview").forEach { (a,b) ->
+        TextButton(onClick = onLogout) { Text("Выйти из аккаунта") }
+        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to "0.1.0 Preview").forEach { (a,b) ->
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                 Text(a, color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(4.dp))
