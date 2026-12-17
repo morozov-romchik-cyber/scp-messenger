@@ -1,0 +1,58 @@
+package com.scp.messenger
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.UUID
+
+data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String)
+
+class LocalStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "scp_local.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        error("Unsupported database migration: $oldVersion to $newVersion")
+    }
+
+    fun enqueue(peer: String, body: String): LocalMessage {
+        require(peer.isNotBlank() && body.isNotBlank())
+        val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), "pending")
+        insert(message)
+        return message
+    }
+
+    fun insert(message: LocalMessage): Boolean {
+        val values = ContentValues().apply {
+            put("id", message.id)
+            put("peer", message.peer)
+            put("body", message.body)
+            put("outgoing", if (message.outgoing) 1 else 0)
+            put("created_at", message.createdAt)
+            put("state", message.state)
+        }
+        return writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    fun acknowledge(peer: String, id: String): Boolean {
+        val values = ContentValues().apply { put("state", "delivered") }
+        return writableDatabase.update("messages", values, "peer = ? AND id = ? AND outgoing = 1", arrayOf(peer, id)) == 1
+    }
+
+    fun history(peer: String): List<LocalMessage> = read("peer = ?", arrayOf(peer))
+
+    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND state = 'pending'", arrayOf(peer))
+
+    private fun read(selection: String, args: Array<String>): List<LocalMessage> {
+        val result = mutableListOf<LocalMessage>()
+        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5)))
+            }
+        }
+        return result
+    }
+}
