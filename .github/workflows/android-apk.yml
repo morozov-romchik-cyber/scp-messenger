@@ -29,12 +29,24 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Set APK version
+        id: version
+        shell: bash
+        run: |
+          number=$((GITHUB_RUN_NUMBER - 28))
+          if (( number < 1 )); then number=1; fi
+          digits=$(printf "%04d" "$((100 + number))")
+          version=$(printf "%s" "$digits" | sed 's/./&./g; s/\.$//')
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "### SCP Messenger $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Name APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk "SCP-Messenger-${{ steps.version.outputs.name }}.apk"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: scp-messenger-android-preview
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SCP-Messenger-${{ steps.version.outputs.name }}
+          path: SCP-Messenger-${{ steps.version.outputs.name }}.apk
           if-no-files-found: error
           retention-days: 14

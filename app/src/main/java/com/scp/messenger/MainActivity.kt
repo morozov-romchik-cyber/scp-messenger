@@ -237,7 +237,7 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = onLogout) { Text("Выйти из аккаунта") }
-        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to "0.1.0 Preview").forEach { (a,b) ->
+        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to BuildConfig.VERSION_NAME).forEach { (a,b) ->
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                 Text(a, color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(4.dp))

@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// The first numbered CI build is workflow run 29 (0.1.0.1).
+val scpBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
+    ?.toIntOrNull()?.let { (it - 28).coerceAtLeast(1) } ?: 1
+val scpVersionCode = 100 + scpBuildNumber
+val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
+
 android {
     namespace = "com.scp.messenger"
     compileSdk = 35
@@ -10,10 +16,10 @@ android {
         applicationId = "com.scp.messenger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-preview"
+        versionCode = scpVersionCode
+        versionName = scpVersionName
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
