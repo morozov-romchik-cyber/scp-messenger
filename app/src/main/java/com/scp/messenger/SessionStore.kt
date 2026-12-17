@@ -29,7 +29,7 @@ class SessionStore(context: Context) {
         (origin + "\n" + accountId).toByteArray(Charsets.UTF_8)
 
     fun save(origin: String, accountId: String, cookie: String) {
-        require(origin.startsWith("https://") && accountId.isNotBlank() && cookie.startsWith("token="))
+        require((origin == "local" || origin.startsWith("https://")) && accountId.isNotBlank() && cookie.startsWith("token="))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(aad(origin, accountId))

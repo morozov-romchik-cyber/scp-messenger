@@ -36,10 +36,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             ScpTheme {
-                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }
+                val auth = remember { LocalAuth(applicationContext) }
+                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(auth.restoreLogin()?.let { "local" to it }) }
                 val current = account
                 if (current == null) {
-                    AuthScreen { origin, result -> account = origin to result }
+                    AuthScreen { origin, result ->
+                        account = origin to result.copy(recoveryCodes = emptyList())
+                        runCatching { auth.rememberLogin(result) }.onFailure {
+                            android.widget.Toast.makeText(applicationContext, "Не удалось сохранить вход. Аккаунт сохранён.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 } else {
                     val user = current.second.user
                     val accountKey = java.security.MessageDigest.getInstance("SHA-256")
@@ -47,7 +53,11 @@ class MainActivity : ComponentActivity() {
                         .joinToString("") { "%02x".format(it.toInt() and 255) }
                     val store = remember(accountKey) { LocalStore(applicationContext, accountKey) }
                     DisposableEffect(store) { onDispose { store.close() } }
-                    ScpApp(store, user) { account = null }
+                    ScpApp(store, user) {
+                        runCatching { auth.logout() }.onSuccess { account = null }.onFailure {
+                            android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
         }

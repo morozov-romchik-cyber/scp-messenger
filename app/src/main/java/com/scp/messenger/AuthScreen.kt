@@ -32,11 +32,11 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     val origin = "local"
     val weatherPrefs = remember { context.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
     var weather by remember { mutableStateOf(weatherPrefs.getString("weather", "snow") ?: "snow") }
-    var username by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(localAuth.registeredUsername().orEmpty()) }
     var password by remember { mutableStateOf("") }
     var recoveryCode by remember { mutableStateOf("") }
     var recovering by remember { mutableStateOf(false) }
-    var register by remember { mutableStateOf(false) }
+    var register by remember { mutableStateOf(localAuth.registeredUsername() == null) }
         var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var completed by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }

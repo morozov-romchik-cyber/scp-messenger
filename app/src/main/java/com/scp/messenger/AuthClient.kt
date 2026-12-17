@@ -16,6 +16,22 @@ data class AuthResult(val user: JSONObject, val sessionCookie: String, val recov
 class LocalAuth(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("scp_local_account", Context.MODE_PRIVATE)
     private val random = SecureRandom()
+    private val sessions = SessionStore(context)
+
+    fun registeredUsername(): String? = runCatching { profile().getString("username") }.getOrNull()
+
+    @Synchronized fun rememberLogin(auth: AuthResult) {
+        val user = profile()
+        require(user.getString("id") == auth.user.getString("id"))
+        sessions.save("local", user.getString("id"), "token=local-session-v1")
+    }
+
+    @Synchronized fun restoreLogin(): AuthResult? = runCatching {
+        val user = profile()
+        if (sessions.load("local", user.getString("id")) == "token=local-session-v1") result(user) else null
+    }.getOrNull()
+
+    @Synchronized fun logout() { sessions.clear() }
 
     private fun encode(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun decode(s: String) = Base64.decode(s, Base64.NO_WRAP)
