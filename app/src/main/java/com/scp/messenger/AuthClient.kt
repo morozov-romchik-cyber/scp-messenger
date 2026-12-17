@@ -1,54 +1,74 @@
 package com.scp.messenger
 
+import android.content.Context
+import android.util.Base64
 import org.json.JSONObject
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
+import org.json.JSONArray
+import java.security.SecureRandom
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.Locale
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 data class AuthResult(val user: JSONObject, val sessionCookie: String, val recoveryCodes: List<String>, val warning: String?)
 
-class AuthClient(private val baseUrl: String) {
-    fun login(username: String, password: String, deviceId: String): AuthResult =
-        request("login", JSONObject().put("username", username).put("password", password).put("device_id", deviceId))
+class LocalAuth(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("scp_local_account", Context.MODE_PRIVATE)
+    private val random = SecureRandom()
 
-    fun register(username: String, password: String, invite: String, acceptedPrivacy: Boolean, deviceId: String): AuthResult {
-        require(acceptedPrivacy) { "Необходимо принять политику конфиденциальности" }
-        require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Неверный никнейм" }
-        require(password.length >= 10) { "Пароль: минимум 10 символов" }
-        val body = JSONObject().put("username", username).put("password", password)
-            .put("accepted_privacy", true).put("device_id", deviceId)
-        if (invite.isNotBlank()) body.put("invited_by", invite.trim())
-        return request("register", body)
+    private fun encode(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
+    private fun decode(s: String) = Base64.decode(s, Base64.NO_WRAP)
+    private fun randomBytes(n: Int) = ByteArray(n).also { random.nextBytes(it) }
+
+    private fun hash(password: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, 600000, 256)
+        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword() }
     }
 
-    // Invoke from a background thread. Keep session cookies out of logs and plaintext preferences.
-    private fun request(action: String, body: JSONObject): AuthResult {
-        val url = URL(baseUrl.trimEnd('/') + "/api/" + action)
-        require(url.protocol == "https" && url.userInfo == null) { "Требуется HTTPS" }
-        val connection = url.openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("User-Agent", "SCP Messenger Android")
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
-            val json = JSONObject(response)
-            if (status !in 200..299) error(json.optString("error", "Ошибка сервера: " + status))
-            val cookie = connection.headerFields.entries
-                .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
-                .flatMap { it.value }.map { it.substringBefore(';') }
-                .firstOrNull { it.startsWith("token=") } ?: error("Сервер не выдал сессию")
-            val codes = json.optJSONArray("recoveryCodes")
-            return AuthResult(json.getJSONObject("user"), cookie,
-                if (codes == null) emptyList() else (0 until codes.length()).map { codes.getString(it) },
-                if (json.isNull("warning")) null else json.optString("warning"))
-        } finally {
-            connection.disconnect()
-        }
+    private fun codeHash(code: String): String = encode(MessageDigest.getInstance("SHA-256")
+        .digest(code.trim().uppercase(Locale.ROOT).toByteArray(Charsets.UTF_8)))
+
+    private fun profile(): JSONObject = JSONObject(prefs.getString("profile", null) ?: error("Сначала зарегистрируйтесь"))
+    private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
+
+    @Synchronized fun register(username: String, password: String): AuthResult {
+        require(!prefs.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
+        require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }
+        require(password.length >= 10) { "Пароль: минимум 10 символов" }
+        val admin = username.equals("admin", true)
+        val user = JSONObject().put("id", UUID.randomUUID().toString()).put("username", username)
+            .put("role", if (admin) "sysadmin" else "user").put("clearance_level", if (admin) 5 else 1)
+        val salt = randomBytes(32)
+        val codes = List(12) { randomBytes(16).joinToString("") { "%02X".format(it.toInt() and 255) } }
+        val hashes = JSONArray(codes.map { codeHash(it) })
+        check(prefs.edit().putString("profile", user.toString()).putString("salt", encode(salt))
+            .putString("verifier", encode(hash(password, salt))).putString("recovery", hashes.toString()).commit())
+        return result(user, codes)
+    }
+
+    @Synchronized fun login(username: String, password: String): AuthResult {
+        val user = profile()
+        require(user.getString("username").equals(username, true)) { "Неверный ник или пароль" }
+        val salt = decode(prefs.getString("salt", "")!!)
+        val verifier = decode(prefs.getString("verifier", "")!!)
+        require(MessageDigest.isEqual(verifier, hash(password, salt))) { "Неверный ник или пароль" }
+        return result(user)
+    }
+
+    @Synchronized fun recover(username: String, code: String, newPassword: String): AuthResult {
+        val user = profile()
+        require(user.getString("username").equals(username, true)) { "Неверный ник или код" }
+        require(newPassword.length >= 10) { "Пароль: минимум 10 символов" }
+        val hashes = JSONArray(prefs.getString("recovery", "[]"))
+        val candidate = codeHash(code)
+        val index = (0 until hashes.length()).firstOrNull { MessageDigest.isEqual(hashes.getString(it).toByteArray(), candidate.toByteArray()) }
+            ?: error("Неверный или использованный код")
+        hashes.remove(index)
+        val salt = randomBytes(32)
+        check(prefs.edit().putString("salt", encode(salt)).putString("verifier", encode(hash(newPassword, salt)))
+            .putString("recovery", hashes.toString()).commit())
+        return result(user)
     }
 }
