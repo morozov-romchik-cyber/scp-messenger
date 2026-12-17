@@ -26,6 +26,8 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     val scope = rememberCoroutineScope()
     val localAuth = remember { LocalAuth(context) }
     val origin = "local"
+    val weatherPrefs = remember { context.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
+    var weather by remember { mutableStateOf(weatherPrefs.getString("weather", "snow") ?: "snow") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var recoveryCode by remember { mutableStateOf("") }
@@ -46,11 +48,18 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF10131B)), contentAlignment = Alignment.Center) {
-    WinterBackground(Modifier.matchParentSize())
+    WinterBackground(Modifier.matchParentSize(), weather)
     Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("snow" to "Снег", "rain" to "Дождь", "off" to "Выкл.").forEach { (mode, title) ->
+                TextButton(onClick = { weather = mode; weatherPrefs.edit().putString("weather", mode).apply() }, contentPadding = PaddingValues(4.dp)) {
+                    Text(title, color = if (weather == mode) Color.White else Color.Gray)
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().background(Color(0xFF10131B), RoundedCornerShape(6.dp))) {
             TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f), enabled = !busy) { Text("ВХОД", color = if (!register) Color.White else Color.Gray) }
             TextButton(onClick = { register = true; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f), enabled = !busy) { Text("РЕГИСТРАЦИЯ", color = if (register) Color.White else Color.Gray) }
