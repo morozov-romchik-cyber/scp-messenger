@@ -237,7 +237,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     Column(Modifier.weight(1f)) {
                         Text("@" + chat.name, fontWeight = FontWeight.SemiBold)
                         val online = nearby.any { it.id == chat.id }
-                        Text(if (online) "Обнаружен рядом • TLS" else "Не в сети • очередь сообщений", color = if (online) Green else Muted, fontSize = 11.sp)
+                        Text(if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online) Green else Muted, fontSize = 11.sp)
                     }
                 }
                 val listState = rememberLazyListState()
@@ -245,10 +245,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("НАЧАЛО ЛОКАЛЬНОЙ ИСТОРИИ", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
+                            Text("ЛОКАЛЬНЫЙ АРХИВ // НАЧАЛО", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                            Text("Передача только после взаимной проверки ключей", color = Muted, fontSize = 10.sp)
+                        }
                     }
                     }
-                    items(sent, key = { it.id }) { Bubble(it.body + if (it.state == "pending") "\nВ очереди" else "", it.outgoing) }
+                    items(sent, key = { it.id }) { MessageBubble(it) }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
@@ -312,9 +316,19 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(text: String, mine: Boolean = true) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if(mine) Arrangement.End else Arrangement.Start) {
-        Text(text, Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if(mine) Color(0xFF263442) else Panel, RoundedCornerShape(14.dp)).padding(12.dp), color = White, fontSize = 13.sp)
+private fun MessageBubble(message: LocalMessage) {
+    val mine = message.outgoing
+    val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color(0xFF20332E) else Panel, shape).border(1.dp, if (mine) Color(0xFF344C43) else Line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(message.body, color = White, fontSize = 14.sp)
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = Muted, fontSize = 10.sp)
+                if (mine) {
+                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else "В очереди", tint = if (message.state == "delivered") Green else Muted, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
     }
 }
 
@@ -409,7 +423,9 @@ private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
 @Composable
 private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = if(active) White else Muted)
-        Text(label, color = if(active) White else Muted, fontSize = 9.sp)
+        Box(Modifier.width(48.dp).height(32.dp).background(if (active) Color(0xFF263B34) else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if(active) Green else Muted)
+        }
+        Text(label, color = if(active) Green else Muted, fontSize = 10.sp)
     }
 }
