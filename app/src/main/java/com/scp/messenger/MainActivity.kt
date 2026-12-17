@@ -64,13 +64,6 @@ private fun ScpTheme(content: @Composable () -> Unit) {
 }
 
 private data class Chat(val name: String, val message: String, val time: String, val online: Boolean, val unread: Int, val symbol: String)
-private val demoChats = listOf(
-    Chat("O5-Command", "Документы получены. Принято.", "12:48", true, 2, "O5"),
-    Chat("Dr. Bright", "Ты видел последний отчёт?", "11:32", true, 0, "DB"),
-    Chat("MTF Epsilon-11", "Задача выполнена.", "Вчера", false, 0, "E11"),
-    Chat("Dr. Kondraki", "Фото прикрепил к сообщению", "Вчера", false, 0, "DK"),
-    Chat("Site-19", "Новый участник присоединился", "Пн", true, 0, "19")
-)
 
 @Composable
 private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () -> Unit) {
@@ -80,7 +73,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     var showNewChat by remember { mutableStateOf(false) }
-    val chats = demoChats.filter { it.name.contains(query, true) || it.message.contains(query, true) }
+    var peers by remember { mutableStateOf(store.contacts()) }
+    var newPeer by remember { mutableStateOf("") }
+    val chats = peers.filter { it.contains(query, true) }.map { peer ->
+        Chat(peer, store.history(peer).lastOrNull()?.body ?: "Локальный контакт", "", false, 0, peer.take(2).uppercase())
+    }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize()) {
@@ -115,7 +112,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         }
                     } else {
                         when(selected) {
-                            1 -> EmptyPanel(Icons.Default.People, "Контакты появятся здесь", "В этой версии пока доступен только макет.")
+                            1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> EmptyPanel(Icons.Default.Folder, "Локальные файлы", "Здесь будут храниться фотографии и документы на устройстве.")
                             else -> SettingsPanel(user, onLogout)
                         }
@@ -133,7 +130,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     IconButton(onClick = { selectedChat = null }) { Icon(Icons.Default.ArrowBack, null, tint = White) }
                     Column(Modifier.weight(1f)) {
                         Text(chat.name, fontWeight = FontWeight.SemiBold)
-                        Text(if(chat.online) "В сети" else "Не в сети", color = if(chat.online) Green else Muted, fontSize = 11.sp)
+                        Text(if(chat.online) "В сети" else "Статус неизвестен", color = if(chat.online) Green else Muted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.MoreVert, null, tint = Muted)
                 }
@@ -142,7 +139,6 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         Text("КОНЕЦ ЗАЩИЩЁННОГО СЕГМЕНТА", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                     }
                     sent.forEach { Bubble(it.body + if (it.state == "pending") "\nВ очереди" else "", it.outgoing) }
-                    Bubble(chat.message, false)
                     Bubble("Локальный режим: сообщения сохраняются на устройстве, но пока не передаются.", false)
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,9 +149,19 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
             }
         }
     }
-    if(showNewChat) AlertDialog(onDismissRequest = { showNewChat = false }, title = { Text("Новый чат") }, text = { Text("Создание чатов и подключение устройств появятся в следующей версии.") }, confirmButton = { TextButton(onClick = { showNewChat = false }) { Text("Понятно") } }, containerColor = Panel)
+    if(showNewChat) AlertDialog(onDismissRequest = { showNewChat = false }, title = { Text("Новый локальный контакт") }, text = {
+        OutlinedTextField(newPeer, { newPeer = it }, label = { Text("Никнейм") }, singleLine = true)
+    }, confirmButton = {
+        val name = newPeer.trim().removePrefix("@")
+        TextButton(enabled = name.matches(Regex("[a-zA-Z0-9_]{3,32}")) && !name.equals(user.optString("username"), true), onClick = {
+            store.addContact(name)
+            peers = store.contacts()
+            newPeer = ""
+            showNewChat = false
+        }) { Text("Добавить") }
+    }, dismissButton = { TextButton(onClick = { showNewChat = false }) { Text("Отмена") } }, containerColor = Panel)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-        if(selectedChat == null && selected == 0) FloatingActionButton(onClick = { showNewChat = true }, modifier = Modifier.padding(end = 20.dp, bottom = 78.dp), containerColor = White, contentColor = Bg) { Icon(Icons.Default.Add, "Новый чат") }
+        if(selectedChat == null && selected in 0..1) FloatingActionButton(onClick = { showNewChat = true }, modifier = Modifier.padding(end = 20.dp, bottom = 78.dp), containerColor = White, contentColor = Bg) { Icon(Icons.Default.Add, "Новый чат") }
     }
 }
 
