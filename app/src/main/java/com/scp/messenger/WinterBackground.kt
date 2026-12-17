@@ -9,11 +9,11 @@ import androidx.compose.ui.graphics.Path
 import kotlin.random.Random
 
 @Composable
-fun WinterBackground(modifier: Modifier = Modifier, weather: String = "snow") {
+fun WinterBackground(modifier: Modifier = Modifier, weather: String = "snow", landscape: Boolean = true) {
     val flakes = remember { List(70) { Random(it + 71).let { r -> FloatArray(4) { r.nextFloat() } } } }
     var seconds by remember { mutableStateOf(0f) }
     LaunchedEffect(weather) {
-        if (weather == "off") return@LaunchedEffect
+        if (weather == "off" || landscape) return@LaunchedEffect
         var start = 0L
         while (true) withFrameNanos { now ->
             if (start == 0L) start = now
@@ -23,6 +23,7 @@ fun WinterBackground(modifier: Modifier = Modifier, weather: String = "snow") {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
+        if (landscape) {
         drawRect(Color(0xFF10131B))
         for (i in 0..10) {
             val x = w * i / 10f
@@ -54,7 +55,8 @@ fun WinterBackground(modifier: Modifier = Modifier, weather: String = "snow") {
             lineTo(w, h); lineTo(0f, h); close()
         }
         drawPath(snow, Color(0xFFAAB3BF))
-        if (weather != "off") flakes.forEach { f ->
+        }
+        if (!landscape && weather != "off") flakes.forEach { f ->
             val y = ((f[1] + seconds * (.025f + f[2] * .045f)) % 1f) * h
             val x = ((f[0] + seconds * .004f) % 1f) * w
             if (weather == "rain") {
