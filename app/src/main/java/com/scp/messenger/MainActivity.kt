@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -134,7 +136,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (selectedChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                    Text("S", color = White, fontSize = 25.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                    Icon(painterResource(R.drawable.scp_logo), contentDescription = "SCP Foundation", tint = White, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -145,8 +147,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
             if (selectedChat == null) {
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
-                    Text(when(selected) { 1 -> "КОНТАКТЫ"; 2 -> "ФАЙЛЫ"; 3 -> "НАСТРОЙКИ"; else -> "СООБЩЕНИЯ" }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text("УРОВЕНЬ ДОСТУПА  •  " + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text(when(selected) { 1 -> "КОНТАКТЫ"; 2 -> "ФАЙЛЫ"; 3 -> "ЛИЧНОЕ ДЕЛО"; else -> "СООБЩЕНИЯ" }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("ЛОКАЛЬНЫЙ ДОПУСК  •  L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (selected in 0..1) {
                         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
@@ -283,22 +285,79 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
+    var weather by remember { mutableStateOf(prefs.getString("weather", "snow") ?: "snow") }
+    var showKey by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
-    LaunchedEffect(user.optString("id")) {
-        fingerprint = withContext(Dispatchers.IO) {
+    LaunchedEffect(showKey) {
+        if (showKey) fingerprint = withContext(Dispatchers.IO) {
             runCatching { PeerIdentity(user.getString("id")).fingerprint.chunked(4).joinToString(" ") }.getOrElse { "Ключ недоступен" }
         }
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = onLogout) { Text("Выйти из аккаунта") }
-        listOf("Профиль" to user.optString("username"), "Роль" to user.optString("role"), "Мой ID" to user.optString("id"), "Отпечаток ключа" to fingerprint, "Хранение" to "Локально на телефоне", "Сеть" to "P2P — в разработке", "Версия" to BuildConfig.VERSION_NAME).forEach { (a,b) ->
-            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                Text(a, color = Muted, fontSize = 10.sp)
-                Spacer(Modifier.height(4.dp))
-                SelectionContainer { Text(b, color = White, fontSize = 14.sp) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("FOUNDATION // PERSONNEL FILE", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
+            HorizontalDivider(color = Line)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).background(Bg, CircleShape).border(1.dp, Line, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.scp_logo), "SCP", tint = White, modifier = Modifier.size(44.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("@" + user.optString("username"), color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(user.optString("role").uppercase(), color = Green, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
+                }
+            }
+            Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+        }
+        Text("01 // БЕЗОПАСНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, null, tint = Green)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("Локальное хранилище", color = White, fontWeight = FontWeight.SemiBold)
+                    Text("Текст сообщений • AES-256-GCM", color = Muted, fontSize = 11.sp)
+                }
+            }
+            HorizontalDivider(color = Line)
+            TextButton(onClick = { showKey = !showKey }, contentPadding = PaddingValues(0.dp)) {
+                Text(if (showKey) "Скрыть отпечаток ключа" else "Проверка личности / отпечаток ключа", color = White)
+            }
+            if (showKey) {
+                Text("Это публичный отпечаток, не пароль. Сравнивайте его с собеседником по доверенному каналу.", color = Muted, fontSize = 11.sp)
+                SelectionContainer { Text(fingerprint, color = White, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
             }
         }
+        Text("02 // ОФОРМЛЕНИЕ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
+            Text("Погодные эффекты на входе", color = White, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("snow" to "Снег", "rain" to "Дождь", "off" to "Выкл.").forEach { (mode, label) ->
+                    TextButton(onClick = { weather = mode; prefs.edit().putString("weather", mode).apply() }) {
+                        Text(label, color = if (weather == mode) Green else Muted)
+                    }
+                }
+            }
+        }
+        Text("03 // СИСТЕМА", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Версия " + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
+            Text("Обнаружение в локальной сети • передача в разработке", color = Muted, fontSize = 12.sp)
+        }
+        OutlinedButton(onClick = { confirmLogout = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp)) {
+            Icon(Icons.Default.ExitToApp, null)
+            Spacer(Modifier.width(8.dp))
+            Text("ЗАВЕРШИТЬ СЕАНС")
+        }
     }
+    if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text("Завершить сеанс?") },
+        text = { Text("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.") },
+        confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("Выйти") } },
+        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Отмена") } })
 }
 
 @Composable

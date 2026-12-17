@@ -1,6 +1,7 @@
 package com.scp.messenger
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,13 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     var error by remember { mutableStateOf("") }
     var completed by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }
     val result = completed
+    DisposableEffect(result != null) {
+        val window = (context as? android.app.Activity)?.window
+        val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val alreadySecure = window?.attributes?.flags?.and(secure) != 0
+        if (result != null) window?.addFlags(secure)
+        onDispose { if (result != null && !alreadySecure) window?.clearFlags(secure) }
+    }
     var remaining by remember(result) { mutableStateOf(30) }
     fun finishRegistration() {
         val registration = completed ?: return
@@ -67,6 +75,7 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
     WinterBackground(Modifier.matchParentSize(), weather, landscape = true)
     Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(painterResource(R.drawable.scp_logo), "SCP Foundation", tint = Color.White, modifier = Modifier.size(56.dp))
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

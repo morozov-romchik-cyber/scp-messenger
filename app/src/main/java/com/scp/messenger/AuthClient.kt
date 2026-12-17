@@ -46,6 +46,22 @@ class LocalAuth(context: Context) {
     private fun codeHash(code: String): String = encode(MessageDigest.getInstance("SHA-256")
         .digest(code.trim().uppercase(Locale.ROOT).toByteArray(Charsets.UTF_8)))
 
+    private fun checkRateLimit() {
+        val remaining = prefs.getLong("auth_retry_after", 0L) - System.currentTimeMillis()
+        require(remaining <= 0L) { "Повторите через " + ((remaining + 999L) / 1000L) + " сек." }
+    }
+
+    private fun rejectCredentials(): Nothing {
+        val count = (prefs.getInt("auth_failed", 0) + 1).coerceAtMost(12)
+        val wait = if (count < 5) 0L else (30_000L * (1L shl (count - 5))).coerceAtMost(900_000L)
+        check(prefs.edit().putInt("auth_failed", count).putLong("auth_retry_after", System.currentTimeMillis() + wait).commit())
+        error("Неверные учётные данные" + if (wait > 0) ". Повторите через " + (wait / 1000L) + " сек." else "")
+    }
+
+    private fun resetRateLimit() {
+        check(prefs.edit().remove("auth_failed").remove("auth_retry_after").commit())
+    }
+
     private fun profile(): JSONObject = JSONObject(prefs.getString("profile", null) ?: error("Сначала зарегистрируйтесь"))
     private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
 
@@ -65,26 +81,29 @@ class LocalAuth(context: Context) {
     }
 
     @Synchronized fun login(username: String, password: String): AuthResult {
+        checkRateLimit()
         val user = profile()
-        require(user.getString("username").equals(username, true)) { "Неверный ник или пароль" }
         val salt = decode(prefs.getString("salt", "")!!)
         val verifier = decode(prefs.getString("verifier", "")!!)
-        require(MessageDigest.isEqual(verifier, hash(password, salt))) { "Неверный ник или пароль" }
+        val validPassword = MessageDigest.isEqual(verifier, hash(password, salt))
+        if (!validPassword || !user.getString("username").equals(username, true)) rejectCredentials()
+        resetRateLimit()
         return result(user)
     }
 
     @Synchronized fun recover(username: String, code: String, newPassword: String): AuthResult {
+        checkRateLimit()
         val user = profile()
-        require(user.getString("username").equals(username, true)) { "Неверный ник или код" }
+        if (!user.getString("username").equals(username, true)) rejectCredentials()
         require(newPassword.length >= 10) { "Пароль: минимум 10 символов" }
         val hashes = JSONArray(prefs.getString("recovery", "[]"))
         val candidate = codeHash(code)
         val index = (0 until hashes.length()).firstOrNull { MessageDigest.isEqual(hashes.getString(it).toByteArray(), candidate.toByteArray()) }
-            ?: error("Неверный или использованный код")
+            ?: rejectCredentials()
         hashes.remove(index)
         val salt = randomBytes(32)
         check(prefs.edit().putString("salt", encode(salt)).putString("verifier", encode(hash(newPassword, salt)))
-            .putString("recovery", hashes.toString()).commit())
+            .putString("recovery", hashes.toString()).remove("auth_failed").remove("auth_retry_after").commit())
         return result(user)
     }
 }
