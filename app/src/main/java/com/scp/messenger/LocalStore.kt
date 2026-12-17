@@ -8,14 +8,31 @@ import java.util.UUID
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String)
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 1) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Unsupported database migration: $oldVersion to $newVersion")
+        if (oldVersion == 1 && newVersion == 2) {
+            db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
+            db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
+        } else error("Unsupported database migration: $oldVersion to $newVersion")
+    }
+
+    fun addContact(peer: String) {
+        require(peer.matches(Regex("[a-zA-Z0-9_]{3,32}")))
+        writableDatabase.insertWithOnConflict("contacts", null, ContentValues().apply { put("peer", peer.lowercase(java.util.Locale.ROOT)) }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun contacts(): List<String> {
+        val result = mutableListOf<String>()
+        readableDatabase.query("contacts", arrayOf("peer"), null, null, null, null, "peer ASC").use {
+            while (it.moveToNext()) result.add(it.getString(0))
+        }
+        return result
     }
 
     fun enqueue(peer: String, body: String): LocalMessage {
