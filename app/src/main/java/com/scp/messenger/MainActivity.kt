@@ -150,8 +150,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                             items(matches, key = { it.id }) { peer ->
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                                     Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
-                                    Text("Обнаружен рядом • ID " + peer.id.take(8), color = Muted, fontSize = 11.sp)
-                                    Text("Личность не проверена. Передача пока недоступна.", color = Muted, fontSize = 11.sp)
+                                    Text("Подпись устройства проверена", color = Green, fontSize = 11.sp)
+                                    Text("Отпечаток ключа: " + peer.id.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                    Text("Никнейм не подтверждает личность. Сравните отпечаток с собеседником. Передача пока недоступна.", color = Muted, fontSize = 11.sp)
                                 }
                             }
                         }

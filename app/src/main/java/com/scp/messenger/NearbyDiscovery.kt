@@ -5,19 +5,17 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
 import java.net.SocketTimeoutException
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-data class NearbyPeer(val id: String, val username: String, val address: String)
+data class NearbyPeer(val id: String, val username: String, val address: String, val issuedAt: Long)
 
 // Presence only: no passwords, messages, roles or recovery codes leave the device.
-// Announcements are not proof of identity. Never trust a nickname as a cryptographic identity.
+// Signed announcements identify a signing key, not the human behind a nickname.
 class NearbyDiscovery(
     context: Context,
     private val id: String,
@@ -61,8 +59,7 @@ class NearbyDiscovery(
             s.timeToLive = 1
             s.soTimeout = 750
             s.joinGroup(address)
-            val payload = JSONObject().put("protocol", "scp-presence-1")
-                .put("id", id).put("username", username).toString().toByteArray(Charsets.UTF_8)
+            val identity = PeerIdentity(id)
             val peers = mutableMapOf<String, Seen>()
             var nextAnnouncement = 0L
             val buffer = ByteArray(1024)
@@ -70,6 +67,7 @@ class NearbyDiscovery(
             while (!stopped.get()) {
                 val now = SystemClock.elapsedRealtime()
                 if (now >= nextAnnouncement) {
+                    val payload = identity.announcement(username)
                     s.send(DatagramPacket(payload, payload.size, address, port))
                     nextAnnouncement = now + 2500L
                 }
@@ -78,13 +76,12 @@ class NearbyDiscovery(
                     s.receive(packet)
                     if (packet.length < buffer.size) {
                         runCatching {
-                            val obj = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
-                            require(obj.getString("protocol") == "scp-presence-1")
-                            val peerId = UUID.fromString(obj.getString("id")).toString()
-                            val name = obj.getString("username")
-                            require(name.matches(Regex("[a-zA-Z0-9_]{3,32}")))
-                            if (peerId != id && (peers.size < 256 || peers.containsKey(peerId))) {
-                                peers[peerId] = Seen(NearbyPeer(peerId, name, packet.address.hostAddress ?: ""), SystemClock.elapsedRealtime())
+                            val peer = PeerIdentity.verify(packet.data.copyOfRange(packet.offset, packet.offset + packet.length), packet.address.hostAddress ?: "")
+                            val previous = peers[peer.id]
+                            if (peer.id != identity.fingerprint &&
+                                (previous != null || peers.size < 256) &&
+                                (previous == null || peer.issuedAt > previous.peer.issuedAt)) {
+                                peers[peer.id] = Seen(peer, SystemClock.elapsedRealtime())
                             }
                         }
                     }
