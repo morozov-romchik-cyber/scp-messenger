@@ -34,7 +34,8 @@ private val Cyan = Color(0xFF00CCFF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ScpTheme { ScpApp() } }
+        val store = LocalStore(applicationContext)
+        setContent { ScpTheme { ScpApp(store) } }
     }
 }
 
@@ -57,12 +58,12 @@ private val demoChats = listOf(
 )
 
 @Composable
-private fun ScpApp() {
+private fun ScpApp(store: LocalStore) {
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var sent by remember { mutableStateOf(listOf<String>()) }
+    var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     var showNewChat by remember { mutableStateOf(false) }
     val chats = demoChats.filter { it.name.contains(query, true) || it.message.contains(query, true) }
 
@@ -95,7 +96,7 @@ private fun ScpApp() {
                         }
                         Spacer(Modifier.height(10.dp))
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = emptyList() } }
+                            items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } }
                         }
                     } else {
                         when(selected) {
@@ -125,14 +126,14 @@ private fun ScpApp() {
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
                         Text("КОНЕЦ ЗАЩИЩЁННОГО СЕГМЕНТА", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                     }
-                    sent.forEach { Bubble(it) }
+                    sent.forEach { Bubble(it.body + if (it.state == "pending") "\nВ очереди" else "", it.outgoing) }
                     Bubble(chat.message, false)
-                    Bubble("Это демонстрационный экран. Реальная отправка появится на следующем этапе.", false)
+                    Bubble("Локальный режим: сообщения сохраняются на устройстве, но пока не передаются.", false)
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {}) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
                     OutlinedTextField(value = message, onValueChange = { message = it }, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
-                    IconButton(onClick = { if(message.isNotBlank()) { sent = sent + message; message = "" } }) { Icon(Icons.Default.Send, "Отправить", tint = Green) }
+                    IconButton(onClick = { if(message.isNotBlank()) { store.enqueue(chat.name, message); sent = store.history(chat.name); message = "" } }) { Icon(Icons.Default.Send, "Отправить", tint = Green) }
                 }
             }
         }
