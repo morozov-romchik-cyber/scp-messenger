@@ -80,15 +80,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            if (selectedChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     Text("S", color = White, fontSize = 25.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("SCP FOUNDATION", fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, fontFamily = FontFamily.Monospace)
-                    Text("SECURE CHANNEL  •  PREVIEW", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
+                    Text("SECURE COMM CHANNEL", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
                 }
                 IconButton(onClick = { selected = 3 }) { Icon(Icons.Default.Settings, "Настройки", tint = Muted) }
             }
@@ -130,19 +130,20 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     IconButton(onClick = { selectedChat = null }) { Icon(Icons.Default.ArrowBack, null, tint = White) }
                     Column(Modifier.weight(1f)) {
                         Text(chat.name, fontWeight = FontWeight.SemiBold)
-                        Text(if(chat.online) "В сети" else "Статус неизвестен", color = if(chat.online) Green else Muted, fontSize = 11.sp)
+                        Text(if(chat.online) "В сети" else "P2P не подключён", color = if(chat.online) Green else Muted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.MoreVert, null, tint = Muted)
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
+                    item {
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("КОНЕЦ ЗАЩИЩЁННОГО СЕГМЕНТА", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                        Text("НАЧАЛО ЛОКАЛЬНОЙ ИСТОРИИ", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                     }
-                    sent.forEach { Bubble(it.body + if (it.state == "pending") "\nВ очереди" else "", it.outgoing) }
-                    Bubble("Локальный режим: сообщения сохраняются на устройстве, но пока не передаются.", false)
+                    }
+                    items(sent, key = { it.id }) { Bubble(it.body + if (it.state == "pending") "\nВ очереди" else "", it.outgoing) }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {}) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
+                    IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
                     OutlinedTextField(value = message, onValueChange = { message = it }, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     IconButton(onClick = { if(message.isNotBlank()) { store.enqueue(chat.name, message); sent = store.history(chat.name); message = "" } }) { Icon(Icons.Default.Send, "Отправить", tint = Green) }
                 }
@@ -160,7 +161,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
             showNewChat = false
         }) { Text("Добавить") }
     }, dismissButton = { TextButton(onClick = { showNewChat = false }) { Text("Отмена") } }, containerColor = Panel)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
         if(selectedChat == null && selected in 0..1) FloatingActionButton(onClick = { showNewChat = true }, modifier = Modifier.padding(end = 20.dp, bottom = 78.dp), containerColor = White, contentColor = Bg) { Icon(Icons.Default.Add, "Новый чат") }
     }
 }
