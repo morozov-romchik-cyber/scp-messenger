@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.res.painterResource
@@ -36,25 +38,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Bg = Color(0xFF0D1117)
-private val Panel = Color(0xFF161B22)
-private val Card = Color(0xFF1C2128)
-private val Line = Color(0xFF30363D)
-private val Muted = Color(0xFF8B949E)
-private val White = Color(0xFFE6EDF3)
-private val Green = Color(0xFF00FF9D)
-private val Cyan = Color(0xFF00CCFF)
+private val Bg = Color.Black
+private val Panel = Color(0xFF111111)
+private val Card = Color(0xFF202020)
+private val Line = Color(0xFF444444)
+private val Muted = Color(0xFFB0B0B0)
+private val White = Color.White
+private val Green = Color.White
+private val Cyan = Color.White
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             ScpTheme {
+                val appearance = remember { applicationContext.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
+                var weather by remember { mutableStateOf(appearance.getString("weather", "snow") ?: "snow") }
+                val changeWeather: (String) -> Unit = { mode ->
+                    if (mode in listOf("snow", "rain", "off")) { weather = mode; appearance.edit().putString("weather", mode).apply() }
+                }
                 val auth = remember { LocalAuth(applicationContext) }
                 var account by remember { mutableStateOf<Pair<String, AuthResult>?>(auth.restoreLogin()?.let { "local" to it }) }
                 val current = account
                 if (current == null) {
-                    AuthScreen { origin, result ->
+                    AuthScreen(weather = weather, onWeather = changeWeather) { origin, result ->
                         account = origin to result.copy(recoveryCodes = emptyList())
                         runCatching { auth.rememberLogin(result) }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось сохранить вход. Аккаунт сохранён.", android.widget.Toast.LENGTH_LONG).show()
@@ -67,7 +74,7 @@ class MainActivity : ComponentActivity() {
                         .joinToString("") { "%02x".format(it.toInt() and 255) }
                     val store = remember(accountKey) { LocalStore(applicationContext, accountKey) }
                     DisposableEffect(store) { onDispose { store.close() } }
-                    ScpApp(store, user) {
+                    ScpApp(store, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess { account = null }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
                         }
@@ -82,15 +89,17 @@ class MainActivity : ComponentActivity() {
 private fun ScpTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(
         background = Bg, surface = Panel, surfaceVariant = Card,
-        primary = White, secondary = Green, onBackground = White,
+        primary = White, onPrimary = Bg, secondary = White, onSecondary = Bg, onBackground = White,
         onSurface = White, onSurfaceVariant = Muted
     ), content = content)
 }
 
+private const val FAVORITES_ID = "local-favorites"
+
 private data class Chat(val name: String, val id: String = "", val message: String, val time: String, val online: Boolean, val unread: Int, val symbol: String)
 
 @Composable
-private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () -> Unit) {
+private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
@@ -98,6 +107,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()
+    val favorite = Chat(name = "Избранное", id = FAVORITES_ID, message = "Личный архив", time = "", online = false, unread = 0, symbol = "★")
     val scope = rememberCoroutineScope()
     var transport by remember { mutableStateOf<LanTransport?>(null) }
     var historyRevision by remember { mutableStateOf(0) }
@@ -182,6 +192,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                     Text("ЛОКАЛЬНЫЙ ДОПУСК  •  L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (selected in 0..1) {
+                        if (selected == 0) {
+                            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Star, "Избранное", tint = White, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) { Text("Избранное", color = White, fontWeight = FontWeight.Bold); Text("Личный архив • только на этом устройстве", color = Muted, fontSize = 11.sp) }
+                                Icon(Icons.Default.ChevronRight, null, tint = White)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
                         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,12 +239,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         when(selected) {
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> EmptyPanel(Icons.Default.Folder, "Локальные файлы", "Здесь будут храниться фотографии и документы на устройстве.")
-                            else -> SettingsPanel(user, onLogout)
+                            else -> SettingsPanel(user, weather, onWeather, onLogout)
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Panel).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                HorizontalDivider(color = Line)
+                Row(Modifier.fillMaxWidth().background(Bg).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     NavItem(Icons.Default.ChatBubble, "Чаты", selected == 0) { selected = 0 }
+                    NavItem(Icons.Default.Star, "Избранное", false) { selectedChat = favorite; sent = emptyList(); message = "" }
                     NavItem(Icons.Default.People, "Контакты", selected == 1) { selected = 1 }
                     NavItem(Icons.Default.Folder, "Файлы", selected == 2) { selected = 2 }
                     NavItem(Icons.Default.Settings, "Профиль", selected == 3) { selected = 3 }
@@ -235,24 +256,29 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                 Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { selectedChat = null; message = "" }) { Icon(Icons.Default.ArrowBack, null, tint = White) }
                     Column(Modifier.weight(1f)) {
-                        Text("@" + chat.name, fontWeight = FontWeight.SemiBold)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         val online = nearby.any { it.id == chat.id }
-                        Text(if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online) Green else Muted, fontSize = 11.sp)
+                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                     }
                 }
                 val listState = rememberLazyListState()
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.26f)))
+                WeatherLayer(Modifier.matchParentSize(), weather)
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
                             Text("ЛОКАЛЬНЫЙ АРХИВ // НАЧАЛО", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                            Text("Передача только после взаимной проверки ключей", color = Muted, fontSize = 10.sp)
+                            Text(if (chat.id == FAVORITES_ID) "Заметки не покидают устройство" else "Передача только после взаимной проверки ключей", color = White, fontSize = 10.sp)
                         }
                     }
                     }
                     items(sent, key = { it.id }) { MessageBubble(it) }
+                }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
@@ -261,7 +287,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, onLogout: () ->
                         val body = message
                         sending = true
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) { runCatching { store.enqueue(chat.id, body) }.isSuccess }
+                            val ok = withContext(Dispatchers.IO) { runCatching { if (chat.id == FAVORITES_ID) store.saveFavorite(body) else store.enqueue(chat.id, body) }.isSuccess }
                             if (ok) { if (message == body) message = ""; historyRevision++ }
                             else android.widget.Toast.makeText(context, "Не удалось сохранить сообщение", android.widget.Toast.LENGTH_SHORT).show()
                             sending = false
@@ -320,12 +346,12 @@ private fun MessageBubble(message: LocalMessage) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color(0xFF20332E) else Panel, shape).border(1.dp, if (mine) Color(0xFF344C43) else Line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(message.body, color = White, fontSize = 14.sp)
+        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(1.dp, if (mine) Color.White else Line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = Muted, fontSize = 10.sp)
-                if (mine) {
-                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else "В очереди", tint = if (message.state == "delivered") Green else Muted, modifier = Modifier.size(14.dp))
+                Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
+                if (mine && message.peer != FAVORITES_ID) {
+                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else "В очереди", tint = Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -344,10 +370,7 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
-    var weather by remember { mutableStateOf(prefs.getString("weather", "snow") ?: "snow") }
+private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
@@ -394,12 +417,14 @@ private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
         }
         Text("02 // ОФОРМЛЕНИЕ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Text("Погодные эффекты на входе", color = White, fontWeight = FontWeight.SemiBold)
+            Text("Погодные эффекты • вход и переписки", color = White, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.fillMaxWidth().height(100.dp).background(Color.Black, RoundedCornerShape(6.dp)).border(1.dp, Line, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                WeatherLayer(Modifier.matchParentSize(), weather)
+                Text(when(weather) { "snow" -> "СНЕГ"; "rain" -> "ДОЖДЬ"; else -> "ЭФФЕКТЫ ВЫКЛ." }, color = White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 listOf("snow" to "Снег", "rain" to "Дождь", "off" to "Выкл.").forEach { (mode, label) ->
-                    TextButton(onClick = { weather = mode; prefs.edit().putString("weather", mode).apply() }) {
-                        Text(label, color = if (weather == mode) Green else Muted)
-                    }
+                    FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(label) })
                 }
             }
         }
@@ -422,10 +447,10 @@ private fun SettingsPanel(user: org.json.JSONObject, onLogout: () -> Unit) {
 
 @Composable
 private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.width(48.dp).height(32.dp).background(if (active) Color(0xFF263B34) else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if(active) Green else Muted)
+    Column(Modifier.clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.width(42.dp).height(32.dp).background(if (active) Color.White else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if(active) Color.Black else Color.White)
         }
-        Text(label, color = if(active) Green else Muted, fontSize = 10.sp)
+        Text(label, color = Color.White, fontSize = 9.sp)
     }
 }

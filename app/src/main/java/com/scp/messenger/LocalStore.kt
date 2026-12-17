@@ -67,6 +67,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return message
     }
 
+    fun saveFavorite(body: String): LocalMessage {
+        require(body.isNotBlank())
+        val message = LocalMessage(UUID.randomUUID().toString(), "local-favorites", body, true, System.currentTimeMillis(), "saved")
+        check(insert(message)) { "Не удалось сохранить заметку" }
+        return message
+    }
+
     fun insert(message: LocalMessage): Boolean {
         val values = ContentValues().apply {
             put("id", message.id)

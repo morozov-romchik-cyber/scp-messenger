@@ -29,15 +29,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
+fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (String, AuthResult) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val localAuth = remember { LocalAuth(context) }
     val origin = "local"
-    val weatherPrefs = remember { context.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
-    var weather by remember { mutableStateOf(weatherPrefs.getString("weather", "snow") ?: "snow") }
     var username by remember { mutableStateOf(localAuth.registeredUsername().orEmpty()) }
     var password by remember { mutableStateOf("") }
     var recoveryCode by remember { mutableStateOf("") }
@@ -71,31 +69,29 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF10131B)), contentAlignment = Alignment.Center) {
-    WinterBackground(Modifier.matchParentSize(), weather, landscape = true)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF000000)), contentAlignment = Alignment.Center) {
+
     Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
-    Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(painterResource(R.drawable.scp_logo), "SCP Foundation", tint = Color.White, modifier = Modifier.size(56.dp))
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("snow" to "Снег", "rain" to "Дождь", "off" to "Выкл.").forEach { (mode, title) ->
-                TextButton(onClick = { weather = mode; weatherPrefs.edit().putString("weather", mode).apply() }, contentPadding = PaddingValues(4.dp)) {
-                    Text(title, color = if (weather == mode) Color.White else Color.Gray)
-                }
+                FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(title) })
             }
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF10131B), RoundedCornerShape(6.dp))) {
-            TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (!register) Color(0xFF282E39) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text("ВХОД", color = if (!register) Color.White else Color.Gray) }
-            TextButton(onClick = { register = true; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF282E39) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text("РЕГИСТРАЦИЯ", color = if (register) Color.White else Color.Gray) }
+        Row(Modifier.fillMaxWidth().background(Color(0xFF000000), RoundedCornerShape(6.dp))) {
+            TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (!register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text("ВХОД", color = if (!register) Color.White else Color.Gray) }
+            TextButton(onClick = { register = true; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text("РЕГИСТРАЦИЯ", color = if (register) Color.White else Color.Gray) }
         }
         OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("username") }, singleLine = true, enabled = !busy && result == null)
         OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("пароль (мин. 10 символов)") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), singleLine = true, enabled = !busy && result == null)
         if (result != null) {
             Text("⚠ СОХРАНИТЕ КОДЫ", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
-            Text("До скрытия: $remaining сек.", color = Color(0xFF00FF9D), modifier = Modifier.fillMaxWidth())
-            LinearProgressIndicator(progress = { remaining / 30f }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF00FF9D))
-            Column(Modifier.fillMaxWidth().height(170.dp).background(Color(0xFF10131B), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF8B949E), RoundedCornerShape(6.dp)).verticalScroll(rememberScrollState()).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("До скрытия: $remaining сек.", color = Color(0xFFFFFFFF), modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(progress = { remaining / 30f }, modifier = Modifier.fillMaxWidth(), color = Color(0xFFFFFFFF))
+            Column(Modifier.fillMaxWidth().height(170.dp).background(Color(0xFF000000), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF8B949E), RoundedCornerShape(6.dp)).verticalScroll(rememberScrollState()).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 result.second.recoveryCodes.forEach { code -> Text(code, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 12.sp, textAlign = TextAlign.Center) }
             }
             Text("Прокрутите список, чтобы увидеть все 12 кодов.", color = Color(0xFFB8C0CC), fontSize = 11.sp)
@@ -138,6 +134,6 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
         if (result == null) OutlinedButton(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), enabled = !busy, onClick = { recovering = !recovering; register = false; password = ""; recoveryCode = ""; error = "" }) { Text(if (recovering) "ВЕРНУТЬСЯ КО ВХОДУ" else "ВОССТАНОВИТЬ ПО КОДУ", color = Color.White) }
     }
     }
-    WinterBackground(Modifier.matchParentSize(), weather, landscape = false)
+    WeatherLayer(Modifier.matchParentSize(), weather)
     }
 }
