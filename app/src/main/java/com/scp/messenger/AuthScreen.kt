@@ -45,7 +45,9 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
         }
         return
     }
-    Box(Modifier.fillMaxSize().background(Color(0xFF10131B)).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF10131B)), contentAlignment = Alignment.Center) {
+    WinterBackground(Modifier.matchParentSize())
+    Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF171B23), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
@@ -89,6 +91,7 @@ fun AuthScreen(onAuthenticated: (String, AuthResult) -> Unit) {
             }
         }) { Text(if (busy) "Проверка..." else if (recovering) "ВОССТАНОВИТЬ" else if (register) "РЕГИСТРАЦИЯ" else "ВОЙТИ") }
         if (!register) TextButton(enabled = !busy, onClick = { recovering = !recovering; password = ""; recoveryCode = ""; error = "" }) { Text(if (recovering) "Вернуться ко входу" else "Забыли пароль?", color = Color.White) }
+    }
     }
     }
 }
