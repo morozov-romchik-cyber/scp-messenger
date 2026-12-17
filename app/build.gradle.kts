@@ -19,6 +19,24 @@ android {
         versionCode = scpVersionCode
         versionName = scpVersionName
     }
+    val signingPath = providers.environmentVariable("SCP_KEYSTORE_PATH").orNull
+    val signingPassword = providers.environmentVariable("SCP_KEYSTORE_PASSWORD").orNull
+    signingConfigs {
+        if (!signingPath.isNullOrBlank() && !signingPassword.isNullOrBlank()) {
+            create("scpPermanent") {
+                storeFile = file(signingPath)
+                storeType = "PKCS12"
+                storePassword = signingPassword
+                keyAlias = "scp-messenger"
+                keyPassword = signingPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfigs.findByName("scpPermanent")?.let { signingConfig = it }
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

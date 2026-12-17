@@ -39,10 +39,43 @@ jobs:
           version=$(printf "%s" "$digits" | sed 's/./&./g; s/\.$//')
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "### SCP Messenger $version" >> "$GITHUB_STEP_SUMMARY"
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Restore permanent signing key
+        env:
+          SCP_SIGNING_SECRET: ${{ secrets.SCP_ANDROID_SIGNING }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SCP_SIGNING_SECRET" || "$SCP_SIGNING_SECRET" != *:* ]]; then
+            echo "::error::Set repository secret SCP_ANDROID_SIGNING before building an installable APK."
+            exit 1
+          fi
+          password="${SCP_SIGNING_SECRET%%:*}"
+          encoded="${SCP_SIGNING_SECRET#*:}"
+          echo "::add-mask::$password"
+          echo "::add-mask::$encoded"
+          umask 077
+          keyfile="$RUNNER_TEMP/scp-signing.p12"
+          printf '%s' "$encoded" | base64 --decode > "$keyfile"
+          export SCP_KEYSTORE_PASSWORD="$password"
+          keytool -list -keystore "$keyfile" -storetype PKCS12 -storepass:env SCP_KEYSTORE_PASSWORD -alias scp-messenger >/dev/null
+          printf 'SCP_KEYSTORE_PATH=%s\nSCP_KEYSTORE_PASSWORD=%s\n' "$keyfile" "$password" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        run: gradle --no-daemon assembleRelease
+      - name: Verify APK certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          expected=$(keytool -exportcert -keystore "$SCP_KEYSTORE_PATH" -storetype PKCS12 -storepass:env SCP_KEYSTORE_PASSWORD -alias scp-messenger | sha256sum | cut -d' ' -f1)
+          actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$actual" == "$expected" ]]
+          echo "Signing certificate SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/scp-signing.p12"
       - name: Name APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "SCP-Messenger-${{ steps.version.outputs.name }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "SCP-Messenger-${{ steps.version.outputs.name }}.apk"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
