@@ -14,4 +14,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test android-directory/test/protocol.test.mjs
+      - run: node --test android-directory/test/*.test.mjs

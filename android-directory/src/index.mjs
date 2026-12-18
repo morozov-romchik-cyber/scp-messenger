@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { normalize, verifyClaim } from "./protocol.mjs";
+import { initSignals, handleSignal } from "./signals.mjs";
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
-async function smallJson(request) {
+async function smallJson(request, max=2048) {
   if (!request.body) throw new Error("empty_body");
   const reader=request.body.getReader();
-  const bytes=new Uint8Array(2048); let pos=0;
+  const bytes=new Uint8Array(max); let pos=0;
   try {
     while(true) {
       const {done,value}=await reader.read();
@@ -19,7 +20,9 @@ export class Registry extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env);
     this.sql=ctx.storage.sql;
+    this.state=ctx;
     this.sql.exec("CREATE TABLE IF NOT EXISTS names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+    initSignals(this.sql);
   }
   async fetch(request) {
     const url=new URL(request.url);
@@ -28,6 +31,14 @@ export class Registry extends DurableObject {
       try {name=normalize(url.searchParams.get("username"));} catch {return json({error:"invalid_username"},400);}
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
       return row ? json(row) : json({error:"not_found"},404);
+    }
+    if(request.method==="POST" && url.pathname==="/v1/signal") {
+      let body;
+      try {body=await smallJson(request,24576);} catch {return json({error:"invalid_signal"},400);}
+      const response=await handleSignal(this.sql,fn=>this.state.storage.transactionSync(fn),body);
+      // Expired signaling metadata is purged even if traffic stops.
+      if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
+      return json(response.body,response.status);
     }
     if(request.method==="POST" && url.pathname==="/v1/claim") {
       let claim;
@@ -46,11 +57,18 @@ export class Registry extends DurableObject {
     }
     return json({error:"not_found"},404);
   }
+  async alarm() {
+    this.sql.exec("DELETE FROM signals WHERE expires <= ?",Date.now());
+    this.sql.exec("DELETE FROM signal_nonces WHERE expires <= ?",Date.now());
+    if(this.sql.exec("SELECT 1 FROM signal_nonces LIMIT 1").toArray().length ||
+       this.sql.exec("SELECT 1 FROM signals LIMIT 1").toArray().length)
+      await this.state.storage.setAlarm(Date.now()+120000);
+  }
 }
 export default {
   async fetch(request,env) {
     const url=new URL(request.url);
-    if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&url.pathname==="/v1/claim"))) return json({error:"not_found"},404);
+    if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&["/v1/claim","/v1/signal"].includes(url.pathname)))) return json({error:"not_found"},404);
     return env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);
   }
 };
