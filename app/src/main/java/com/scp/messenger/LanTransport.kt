@@ -4,6 +4,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
@@ -116,21 +117,29 @@ internal class LanTransport(
             output.flush()
             return
         }
-        require(protocol == PROTOCOL || protocol == FILE_PROTOCOL)
+        require(protocol in setOf(PROTOCOL,TEXT_PROTOCOL,FILE_PROTOCOL,LEGACY_OFFER,CONTROL_PROTOCOL))
         val time = input.readLong()
         require(allowed())
-        if (protocol == FILE_PROTOCOL) {
+        if (protocol == FILE_PROTOCOL || protocol == LEGACY_OFFER) {
             val filename = LocalStore.safeFileName(input.readUTF())
             val size = input.readLong()
-            require(store.receiveOffer(LocalMessage(id,remote,filename,false,time,"offered","file",false,size)))
+            val forwarded = if(protocol==FILE_PROTOCOL) input.readBoolean() else false
+            require(store.receiveOffer(LocalMessage(id,remote,filename,false,time,"offered","file",false,size,forwarded=forwarded)))
         } else {
             val length = input.readInt()
-            require(length in 1..MAX_BYTES)
+            require(length in 1..(if(protocol==TEXT_PROTOCOL) MAX_ENVELOPE else MAX_BYTES))
             val bytes = ByteArray(length).also { input.readFully(it) }
-            val body = String(bytes, Charsets.UTF_8)
-            require(body.isNotBlank())
-            val saved = store.insert(LocalMessage(id, remote, body, false, time, "delivered"))
-            if (!saved) require(store.message(remote,id)?.let { !it.outgoing && it.kind == "text" && it.body == body } == true)
+            val raw = String(bytes, Charsets.UTF_8)
+            require(allowed())
+            if(protocol==CONTROL_PROTOCOL) require(store.receiveControl(remote,id,time,raw))
+            else {
+                val envelope=if(protocol==TEXT_PROTOCOL) JSONObject(raw) else null
+                val body=envelope?.getString("body") ?: raw
+                require(body.isNotBlank() && body.toByteArray(Charsets.UTF_8).size<=MAX_BYTES)
+                val replyTo=envelope?.optString("replyTo")?.takeIf{it.isNotEmpty()}?.let{UUID.fromString(it).toString()}
+                val preview=envelope?.optString("replyPreview")?.takeIf{replyTo!=null}?.take(160)
+                require(store.receiveText(LocalMessage(id,remote,body,false,time,"delivered",replyTo=replyTo,replyPreview=preview,forwarded=envelope?.optBoolean("forwarded")?:false)))
+            }
         }
         output.writeUTF(id)
         output.flush()
@@ -156,18 +165,23 @@ internal class LanTransport(
     fun send(peer: NearbyPeer, message: LocalMessage): Boolean = runCatching {
         require(peer.id == message.peer && message.outgoing)
         val file = message.kind == "file"
-        if (file) require(store.filePending(message))
+        require(store.isPending(message))
+        val protocol=when { file -> FILE_PROTOCOL; message.kind=="control" -> CONTROL_PROTOCOL; message.replyTo!=null || message.forwarded -> TEXT_PROTOCOL; else -> PROTOCOL }
         connect(peer) {
             val output = DataOutputStream(it.outputStream)
-            output.writeUTF(if(file) FILE_PROTOCOL else PROTOCOL)
+            output.writeUTF(protocol)
             output.writeUTF(message.id)
             output.writeLong(message.createdAt)
             if(file) {
                 output.writeUTF(message.body)
                 output.writeLong(message.size)
+                output.writeBoolean(message.forwarded)
             } else {
-                val bytes = message.body.toByteArray(Charsets.UTF_8)
-                require(bytes.size in 1..MAX_BYTES)
+                val content=if(protocol==TEXT_PROTOCOL) JSONObject().put("body",message.body)
+                    .put("replyTo",message.replyTo.orEmpty()).put("replyPreview",message.replyPreview.orEmpty())
+                    .put("forwarded",message.forwarded).toString() else message.body
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                require(bytes.size in 1..(if(protocol==TEXT_PROTOCOL) MAX_ENVELOPE else MAX_BYTES))
                 output.writeInt(bytes.size)
                 output.write(bytes)
             }
@@ -245,7 +259,11 @@ internal class LanTransport(
     companion object {
         private const val PORT = 43784
         private const val PROTOCOL = "scp-lan-message-1"
-        private const val FILE_PROTOCOL = "scp-lan-file-offer-3"
+        private const val FILE_PROTOCOL = "scp-lan-file-offer-4"
+        private const val LEGACY_OFFER = "scp-lan-file-offer-3"
+        private const val TEXT_PROTOCOL = "scp-lan-message-2"
+        private const val CONTROL_PROTOCOL = "scp-lan-control-1"
+        private const val MAX_ENVELOPE = 128 * 1024
         private const val PULL_PROTOCOL = "scp-lan-file-pull-3"
         const val MAX_BYTES = 16384
     }
