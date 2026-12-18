@@ -52,5 +52,27 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   assert.deepEqual((await poll(a)).accepted,[]);
   assert.deepEqual((await poll(b)).requests,[]);
   assert.equal((await call(a,"invite",b.id)).body.state,"declined");
+  // Legacy client sends before its contact invitation is accepted.
+  // Server must reconcile an already authenticated conversation, without
+  // accepting unrelated or explicitly declined contacts.
+  assert.equal((await call(a,"key","","",rsa)).status,200);
+  assert.equal((await call(c,"invite",a.id)).body.state,"pending");
+  assert.deepEqual((await poll(c)).accepted,[]);
+  const legacy=randomUUID();
+  const cKey=generateKeyPairSync("rsa",{modulusLength:2048}).publicKey.export({type:"spki",format:"der"}).toString("base64");
+  assert.equal((await call(c,"key","","",cKey)).status,200);
+  assert.equal((await call(a,"send",c.id,legacy,data)).status,201);
+  assert.equal((await poll(c)).item.id,legacy);
+  assert.equal((await call(c,"ack",a.id,legacy)).status,200);
+  assert.deepEqual((await poll(c)).accepted,[a.id]);
+  assert.deepEqual((await poll(a)).accepted,[c.id]);
+  assert.deepEqual((await poll(c)).online,[a.id]);
+  assert.equal((await call(c,"send",a.id,randomUUID(),data)).status,201);
+  assert.equal((await call(a,"invite",b.id)).body.state,"declined");
+  // Two explicit invitations must also establish mutual consent.
+  assert.equal((await call(b,"invite",c.id)).body.state,"pending");
+  assert.equal((await call(c,"invite",b.id)).body.state,"accepted");
+  assert.ok((await poll(b)).accepted.includes(c.id));
+  assert.ok((await poll(c)).accepted.includes(b.id));
   db.close();
 });

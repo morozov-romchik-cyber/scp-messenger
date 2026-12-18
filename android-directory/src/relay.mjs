@@ -62,16 +62,36 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    const row=sql.exec("SELECT relay_keys.proof,names.public_key FROM relay_keys JOIN names ON names.fingerprint=relay_keys.owner WHERE relay_keys.owner=?",recipient).toArray()[0];
    return row?result({proof:JSON.parse(row.proof),key:row.public_key}):result({error:"key_unavailable"},404);
   }
+  // A signed, successfully queued envelope from the invited account back to
+  // the inviter is evidence that it initiated communication. This reconciles
+  // existing trusted conversations with clients predating contact invitations.
+  // Never reopen an explicitly declined invitation.
+  function reconcileInvites(owner){
+   sql.exec(`UPDATE relay_links SET state='accepted',expires=0
+     WHERE sender=? AND state='pending' AND (
+       EXISTS(SELECT 1 FROM relay_items WHERE relay_items.sender=relay_links.recipient AND relay_items.recipient=relay_links.sender)
+       OR EXISTS(SELECT 1 FROM relay_receipts WHERE relay_receipts.sender=relay_links.recipient AND relay_receipts.recipient=relay_links.sender)
+     )`,owner);
+  }
   if(action==="invite"){
    if(!sql.exec("SELECT 1 FROM names WHERE fingerprint=?",recipient).toArray().length)return result({error:"recipient_unavailable"},404);
+   reconcileInvites(sender);
    const existing=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",sender,recipient).toArray()[0];
-   if(existing)return result({ok:true,state:existing.state});
    const reverse=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",recipient,sender).toArray()[0];
-   if(reverse?.state==="accepted")return result({ok:true,state:"accepted"});
+   if(existing?.state==="declined"||reverse?.state==="declined")return result({ok:true,state:"declined"});
+   if(reverse?.state==="pending"){
+    sql.exec("UPDATE relay_links SET state='accepted',expires=0 WHERE sender=? AND recipient=?",recipient,sender);
+    if(existing?.state==="pending")sql.exec("DELETE FROM relay_links WHERE sender=? AND recipient=?",sender,recipient);
+    return result({ok:true,state:"accepted"});
+   }
+   if(reverse?.state==="accepted"||existing?.state==="accepted")return result({ok:true,state:"accepted"});
+   if(existing)return result({ok:true,state:existing.state});
    if(sql.exec("SELECT COUNT(*) AS n FROM relay_links WHERE sender=?",sender).toArray()[0].n>=200||
       sql.exec("SELECT COUNT(*) AS n FROM relay_links WHERE recipient=?",recipient).toArray()[0].n>=200)return result({error:"contact_limit"},429);
    sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",sender,recipient,"pending",now+ttl);
-   return result({ok:true,state:"pending"});
+   reconcileInvites(sender);
+   const state=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",sender,recipient).toArray()[0].state;
+   return result({ok:true,state});
   }
   if(action==="accept"){
    const link=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",recipient,sender).toArray()[0];
@@ -85,6 +105,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    return result({ok:true});
   }
   if(action==="poll"){
+   reconcileInvites(sender);
    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires",sender,now+45000);
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();

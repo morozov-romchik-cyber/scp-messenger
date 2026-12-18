@@ -249,7 +249,7 @@ internal class InternetTransport(
                 peerStatuses = peerStatuses + (peer.id to reason)
                 continue
             }
-            if (peerStatuses[peer.id]?.startsWith("Запрос") == true || peerStatuses[peer.id]?.startsWith("Ожидает") == true) peerStatuses = peerStatuses - peer.id
+            if (peer.id in acceptedPeers && peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
             val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
