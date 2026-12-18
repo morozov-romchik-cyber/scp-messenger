@@ -179,6 +179,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         require(message.kind == "file" && !message.outgoing && message.body == safeFileName(message.body))
         val old = history(message.peer).firstOrNull { it.id == message.id }
         if (old != null && (old.kind != "file" || old.outgoing != message.outgoing || old.body != message.body)) return false
+        // Keep a tombstone: a retry after local deletion must not recreate the file.
+        if (old?.state in setOf("file_deleted", "file_delete_pending")) {
+            val buffer = ByteArray(65536)
+            while (data.read(buffer) >= 0) { /* consume authenticated transport until EOF */ }
+            return true
+        }
         check(attachments.isDirectory || attachments.mkdirs())
         val target = attachmentPath(message.id)
         if (old == null && target.exists()) return false
@@ -205,8 +211,35 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally { temp.delete() }
     }
 
+    private fun fileState(message: LocalMessage): String? =
+        readableDatabase.query("messages", arrayOf("state"), "id = ? AND peer = ? AND kind = 'file'",
+            arrayOf(message.id, message.peer), null, null, null).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+
+    fun filePending(message: LocalMessage): Boolean = fileState(message) == "pending"
+
+    /** Only delete app-owned encrypted blobs. Never delete the document URI or an exported file.
+     * A durable tombstone prevents queued retries and incoming duplicates from restoring it.
+     */
+    @Synchronized fun deleteAttachment(message: LocalMessage) {
+        require(message.kind == "file")
+        val db = writableDatabase
+        val args = arrayOf(message.id, message.peer)
+        val state = fileState(message) ?: error("Файл не найден")
+        if (state == "file_deleted") return
+        val mark = ContentValues().apply { put("state", "file_delete_pending"); putNull("source") }
+        check(db.update("messages", mark, "id = ? AND peer = ? AND kind = 'file'", args) == 1)
+        val target = attachmentPath(message.id)
+        if (target.exists()) check(target.delete() || !target.exists()) { "Не удалось удалить локальную копию" }
+        check(db.update("messages", ContentValues().apply { put("state", "file_deleted") },
+            "id = ? AND peer = ? AND state = 'file_delete_pending'", args) == 1)
+    }
+
     fun writeAttachment(message: LocalMessage, output: OutputStream) {
         require(message.kind == "file")
+        val state = fileState(message)
+        check(state != null && state !in setOf("file_deleted", "file_delete_pending")) { "Файл удалён с устройства" }
         val source = original(message)
         if (source != null) {
             // Validate before transmitting, then verify the exact bytes streamed.
@@ -233,10 +266,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     fun acknowledge(peer: String, id: String): Boolean {
         val values = ContentValues().apply { put("state", "delivered") }
-        return writableDatabase.update("messages", values, "peer = ? AND id = ? AND outgoing = 1", arrayOf(peer, id)) == 1
+        return writableDatabase.update("messages", values, "peer = ? AND id = ? AND outgoing = 1 AND state = 'pending'", arrayOf(peer, id)) == 1
     }
 
-    fun files(): List<LocalMessage> = read("kind = ?", arrayOf("file")).asReversed()
+    fun files(): List<LocalMessage> = read("kind = ? AND state != ?", arrayOf("file", "file_deleted")).asReversed()
 
     fun history(peer: String): List<LocalMessage> = read("peer = ?", arrayOf(peer))
 

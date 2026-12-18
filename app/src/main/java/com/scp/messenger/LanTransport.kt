@@ -126,6 +126,7 @@ internal class LanTransport(
         require(!stopped.get() && peer.id == message.peer && message.outgoing)
         require(trusted.list().any { it.id == peer.id })
         val file = message.kind == "file"
+        if (file) require(store.filePending(message))
         val bytes = if (file) null else message.body.toByteArray(Charsets.UTF_8)
         if (bytes != null) require(bytes.size in 1..MAX_BYTES)
         val socket = context(peer.id).socketFactory.createSocket() as SSLSocket
@@ -143,7 +144,7 @@ internal class LanTransport(
             output.writeLong(message.createdAt)
             if (file) {
                 output.writeUTF(message.body)
-                val framed = ChunkOutput(output) { check(!stopped.get() && trusted.list().any { p -> p.id == peer.id }) }
+                val framed = ChunkOutput(output) { check(!stopped.get() && store.filePending(message) && trusted.list().any { p -> p.id == peer.id }) }
                 try {
                     store.writeAttachment(message, framed)
                 } catch (e: LocalStore.SourceUnavailable) {
@@ -151,7 +152,8 @@ internal class LanTransport(
                     changed()
                     throw e
                 }
-                // Only complete the receiver's file after the source hash was verified.
+                // Only complete the receiver's file after source verification and a final queue check.
+                require(store.filePending(message))
                 output.writeInt(0)
             } else {
                 val text = requireNotNull(bytes)

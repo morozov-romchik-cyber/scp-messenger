@@ -144,6 +144,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     }
     var attachTarget by remember { mutableStateOf<String?>(null) }
     var exportTarget by remember { mutableStateOf<LocalMessage?>(null) }
+    var deletingFile by remember { mutableStateOf<LocalMessage?>(null) }
+    var deleteFileBusy by remember { mutableStateOf(false) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val peer = attachTarget
         attachTarget = null
@@ -369,11 +371,16 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.body, color = White, maxLines = 2)
                                                     Text(if (item.peer == FAVORITES_ID) "Избранное" else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
-                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
                                                     Text(if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
-                                            TextButton(onClick = { openOrExport(item) }) { Text(if (item.linked) "Открыть оригинал" else "Сохранить на устройство") }
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                                TextButton(onClick = { openOrExport(item) }, enabled = item.state != "file_delete_pending" && !deleteFileBusy, modifier = Modifier.weight(1f, fill = false)) { Text(if (item.linked) "Открыть оригинал" else "Сохранить на устройство") }
+                                                IconButton(onClick = { deletingFile = item }, enabled = !deleteFileBusy) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить файл " + item.body, tint = White)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -463,6 +470,30 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             }) { Text("Отпечаток совпадает") }
         }, dismissButton = { TextButton(onClick = { approving = null }) { Text("Отмена") } })
     }
+    deletingFile?.let { item ->
+        AlertDialog(onDismissRequest = { if (!deleteFileBusy) deletingFile = null },
+            title = { Text("Удалить файл?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(item.body, fontWeight = FontWeight.SemiBold)
+                    Text(if (item.linked) "Будет удалена только ссылка из мессенджера. Оригинал на телефоне останется." else "Будет удалена локальная копия из мессенджера. Сохранённые вне приложения файлы и копии у собеседника останутся.")
+                    if (item.state == "pending") Text("Отправка из очереди будет отменена. Уже переданные данные отозвать нельзя.", color = Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !deleteFileBusy, onClick = {
+                    deleteFileBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { store.deleteAttachment(item) } }
+                        historyRevision++
+                        result.onSuccess { deletingFile = null; filesError = "" }
+                            .onFailure { deletingFile = null; android.widget.Toast.makeText(context, "Не удалось удалить файл. Попробуйте ещё раз.", android.widget.Toast.LENGTH_LONG).show() }
+                        deleteFileBusy = false
+                    }
+                }) { Text(if (deleteFileBusy) "Удаление…" else "Удалить") }
+            },
+            dismissButton = { TextButton(enabled = !deleteFileBusy, onClick = { deletingFile = null }) { Text("Отмена") } })
+    }
     removing?.let { peer ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
             text = { Text("Контакт @" + peer.username + " больше не будет считаться проверенным.") },
@@ -504,12 +535,14 @@ private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
-                TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(if (message.linked) "Открыть оригинал" else "Сохранить файл") }
+                if (message.state in setOf("file_deleted", "file_delete_pending")) {
+                    Text("Удалён с устройства", color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
+                } else TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(if (message.linked) "Открыть оригинал" else "Сохранить файл") }
             } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
-                if (mine && message.peer != FAVORITES_ID) {
+                if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
                     Icon(if (message.state == "delivered") Icons.Default.DoneAll else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else if (message.state == "source_unavailable") "Оригинал недоступен" else "В очереди", tint = Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
