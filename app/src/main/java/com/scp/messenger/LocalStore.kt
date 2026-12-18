@@ -381,6 +381,26 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return insert(item)
     }
 
+    @Synchronized fun markVisibleRead(peer: String, ids: List<String>): Boolean {
+        if (peer == "local-favorites") return false
+        val db = writableDatabase
+        var changed = false
+        db.beginTransaction()
+        try {
+            for (id in ids.distinct().take(100)) {
+                val item = message(peer, id) ?: continue
+                if (item.outgoing || item.kind != "text" || item.state != "delivered") continue
+                if (db.update("messages", ContentValues().apply { put("state", "read") },
+                        "id = ? AND peer = ? AND outgoing = 0 AND state = 'delivered'", arrayOf(id, peer)) == 1) {
+                    queueControl(peer, "read", id)
+                    changed = true
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return changed
+    }
+
     private fun queueControl(peer: String, op: String, target: String, emoji: String = "", edit: String = "", revision: Long = 0L) {
         if(peer=="local-favorites") return
         val body=JSONObject().put("op",op).put("target",target).put("emoji",emoji).put("edit",edit).put("revision",revision).toString()
@@ -462,6 +482,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             if(target==null || target.outgoing || target.kind !in setOf("file","text")) return false
             val value=op.getString("edit")
             require(op.getLong("revision")>0 && value.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES && (target.kind=="file" || value.isNotBlank()))
+        } else if(action=="read") {
+            if (target == null || !target.outgoing || target.kind != "text") return false
         } else if(action=="reaction") {
             require(emoji.isEmpty() || emoji in REACTIONS)
             if(target==null || target.kind !in setOf("file","text")) return false
@@ -479,6 +501,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                     if(target.kind=="file") put("caption",cipher.encrypt(target.id+"-caption",peer,value)) else put("body",cipher.encrypt(target.id,peer,value))
                     put("revision",version)
                 },"id = ? AND peer = ? AND outgoing = 0",arrayOf(targetId,peer))==1)
+            } else if(action=="read" && target!=null) {
+                db.update("messages", ContentValues().apply { put("state","read") },
+                    "id = ? AND peer = ? AND outgoing = 1 AND state IN ('pending','delivered')", arrayOf(targetId,peer))
             } else if(action=="reaction" && target!=null && target.state !in setOf("hidden","revoked")) {
                 check(db.update("messages",ContentValues().apply { put("peer_reaction",emoji) },"id = ? AND peer = ?",arrayOf(targetId,peer))==1)
             }

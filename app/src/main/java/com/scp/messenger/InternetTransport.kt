@@ -185,8 +185,8 @@ internal class InternetTransport(
             if(runCatching{sendEnvelope(peer.id,item.id,body)}.getOrDefault(false)) {
                 submitted[item.id]=now
                 changed = store.acknowledge(peer.id,item.id) || changed
+                break
             }
-            break
         }
         return changed
     }
