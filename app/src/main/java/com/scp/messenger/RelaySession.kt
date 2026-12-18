@@ -57,10 +57,20 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         val peers=TrustedPeers(app,uid)
         var client: InternetTransport?=null
         var revision=view.value.revision
+        val networks=app.getSystemService(android.net.ConnectivityManager::class.java)
+        val reconnect=java.util.concurrent.atomic.AtomicBoolean(false)
+        val callback=object: android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network:android.net.Network) {
+                reconnect.set(true)
+                wake.trySend(Unit)
+            }
+        }
+        runCatching { networks?.registerDefaultNetworkCallback(callback) }
         try {
             while (currentCoroutineContext().isActive) {
                 val pause = try {
                     val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
+                    if (reconnect.getAndSet(false)) relay.reconnect()
                     val bg = !MessageAlerts.visible
                     val type = typingRequest.getAndSet(null)
                     val ask = profileRequest.getAndSet(null)
@@ -79,7 +89,11 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                 }
                 withTimeoutOrNull(pause.coerceAtLeast(20L)) { wake.receive() }
             }
-        } finally { storage.alertAccount=null; storage.close() }
+        } finally {
+            runCatching { networks?.unregisterNetworkCallback(callback) }
+            storage.alertAccount=null
+            storage.close()
+        }
     }
     companion object {
         @Volatile private var active: RelaySession?=null

@@ -224,6 +224,35 @@ internal class InternetTransport(
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
+    fun reconnect() {
+        nextPoll=0L
+        retryAfter.clear()
+        receiptRetry.clear()
+    }
+
+    // Persist delivery work before removing the inbox item. Even a full
+    // reverse mailbox can no longer prevent the recipient draining its inbox.
+    private val receiptRetry = mutableMapOf<String,Long>()
+    private fun queueReceipt(sender:String,target:String) {
+        check(store.receipts.edit().putString(receiptId(sender,target),sender+":"+target).commit())
+    }
+    private fun deliverReceipt() {
+        if (clock()<blockedUntil) return
+        val pending = store.receipts.all.entries.firstOrNull { (receiptRetry[it.key] ?: 0L) <= clock() } ?: return
+        val key = pending.key
+        val parts = pending.value.toString().split(":")
+        val sender = parts.first()
+        if (parts.size!=2 || trust.isBlocked(sender) || trust.list().none { it.id==sender }) {
+            store.receipts.edit().remove(key).apply()
+            return
+        }
+        runCatching {
+            sendEnvelope(sender,key,JSONObject().put("kind","receipt").put("target",parts.last()))
+        }.onSuccess {
+            receiptRetry.remove(key)
+            store.receipts.edit().remove(key).apply()
+        }.onFailure { receiptRetry[key]=clock()+3500L }
+    }
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
     private fun clipId(target:String,index:Int) =
         UUID.nameUUIDFromBytes("scp-clip-v1:$target:$index".toByteArray(Charsets.UTF_8)).toString()
@@ -324,7 +353,7 @@ internal class InternetTransport(
                 val bytes = Base64.getUrlDecoder().decode(payload.getString("block"))
                 if (store.collectVideo(note,index,bytes)) {
                     historyChanged = true
-                    sendEnvelope(sender,receiptId(sender,target),JSONObject().put("kind","receipt").put("target",target))
+                    queueReceipt(sender,target)
                 }
             }
             "voice" -> {
@@ -333,7 +362,7 @@ internal class InternetTransport(
                 require(name.matches(Regex("voice-[0-9]+[.]m4a")) && bytes.size.toLong() in 1L..MAX_VOICE)
                 val note = LocalMessage(id,sender,name,false,payload.getLong("time"),"offered","file",false,bytes.size.toLong())
                 if (!store.receiveVoice(note,bytes)) { request("defer",sender,id); return false }
-                sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id))
+                queueReceipt(sender,id)
             }
             "text" -> {
                 typingUntil.remove(sender)
@@ -345,7 +374,7 @@ internal class InternetTransport(
                 val saved=store.receiveText(LocalMessage(id,sender,body,false,payload.getLong("time"),"delivered",
                     replyTo=reply,replyPreview=preview,forwarded=payload.optBoolean("forwarded"),revision=revision))
                 if(!saved){ request("defer",sender,id); return false }
-                if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
+                queueReceipt(sender,id)
             }
             "control" -> {
                 val control = payload.getString("body")
@@ -357,7 +386,7 @@ internal class InternetTransport(
                     request("defer",sender,id)
                     return false
                 }
-                if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
+                queueReceipt(sender,id)
             }
             else -> {request("ack",sender,id);return false}
         }
@@ -441,12 +470,14 @@ internal class InternetTransport(
                 else -> 1500L
             }
         }
+        deliverReceipt()
         if (sent > 0 && prefetched == null) {
             while (sent < 3 && flushOne()) sent++
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
             prefetched != null -> 20L
+            store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
             sent == 3 -> 33L
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
@@ -511,7 +542,7 @@ internal class InternetTransport(
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
             } else {
-                retryAfter[item.id] = clock() + 8000L
+                retryAfter[item.id] = clock() + 3000L
                 peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))
             }
         }

@@ -469,7 +469,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             val result = withContext(Dispatchers.IO) { runCatching { work() } }
             historyRevision++
             actionBusy = false
-            result.onSuccess { selectionIds = emptySet(); actionItem = null; forwardItems = emptyList(); deleteItems = emptyList() }
+            result.onSuccess { wakeRelay.trySend(Unit); selectionIds = emptySet(); actionItem = null; forwardItems = emptyList(); deleteItems = emptyList() }
                 .onFailure { android.widget.Toast.makeText(context, it.message?.take(160) ?: "Не удалось выполнить действие", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
@@ -787,7 +787,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
                     }.collect { ids ->
                         val changed = withContext(Dispatchers.IO) { runCatching { store.markVisibleRead(chat.id, ids) }.getOrDefault(false) }
-                        if (changed) historyRevision++
+                        if (changed) { wakeRelay.trySend(Unit); historyRevision++ }
                     }
                 }
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
@@ -1205,6 +1205,18 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             if (!granted) profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,profileContext.packageName))
         }
+        var blocked by remember(uid) { mutableStateOf(false) }
+        DisposableEffect(profileContext,uid) {
+            val owner=profileContext as? androidx.lifecycle.LifecycleOwner
+            val observer=LifecycleEventObserver { _, event ->
+                if (event==Lifecycle.Event.ON_RESUME) {
+                    val nm=profileContext.getSystemService(android.app.NotificationManager::class.java)
+                    blocked=nm?.areNotificationsEnabled()!=true || nm?.getNotificationChannel("incoming")?.importance==android.app.NotificationManager.IMPORTANCE_NONE
+                }
+            }
+            owner?.lifecycle?.addObserver(observer)
+            onDispose { owner?.lifecycle?.removeObserver(observer) }
+        }
         Text("УВЕДОМЛЕНИЯ",color=Muted,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -1212,9 +1224,14 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 Switch(checked=enabled,onCheckedChange={ value ->
                     enabled=value
                     notices.edit().putBoolean("enabled",value).apply()
+                    if (!value) {
+                        val nm=profileContext.getSystemService(android.app.NotificationManager::class.java)
+                        nm?.activeNotifications?.filter { it.id==1 }?.forEach { nm?.cancel(it.tag,it.id) }
+                    }
                     if (value && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 })
             }
+            if (enabled && blocked) Text("Android блокирует уведомления о сообщениях. Разрешите их в системных настройках.", color=MaterialTheme.colorScheme.error,fontSize=12.sp)
             Text("Колокольчик в чате отключает уведомления только для него.",color=Muted,fontSize=12.sp)
             TextButton(onClick = {
                 profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)

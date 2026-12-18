@@ -20,6 +20,7 @@ data class LocalMessage(val id: String, val peer: String, val body: String, val 
 class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 8) {
     private val app = context.applicationContext
     @Volatile var alertAccount: String? = null
+    internal val receipts = app.getSharedPreferences("receipt_queue_"+accountKey,Context.MODE_PRIVATE)
     val clipProgress = app.getSharedPreferences("clip_queue_"+accountKey,Context.MODE_PRIVATE)
     private val resolver = context.applicationContext.contentResolver
     private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
