@@ -35,6 +35,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -122,6 +124,23 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var storageError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    val wallpaper = remember { ChatWallpaper(context.applicationContext) }
+    var customWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+    var wallpaperError by remember { mutableStateOf("") }
+    var wallpaperBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(wallpaper) {
+        customWallpaper = withContext(Dispatchers.IO) { runCatching { wallpaper.load()?.asImageBitmap() }.getOrNull() }
+    }
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !wallpaperBusy) {
+            wallpaperBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { wallpaper.save(uri).asImageBitmap() } }
+                result.onSuccess { customWallpaper = it; wallpaperError = "" }.onFailure { wallpaperError = "Не удалось загрузить фон" }
+                wallpaperBusy = false
+            }
+        }
+    }
     var attachTarget by remember { mutableStateOf<String?>(null) }
     var exportTarget by remember { mutableStateOf<LocalMessage?>(null) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -289,7 +308,17 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         when(selected) {
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> EmptyPanel(Icons.Default.Folder, "Локальные файлы", "Здесь будут храниться фотографии и документы на устройстве.")
-                            else -> SettingsPanel(user, weather, onWeather, onLogout)
+                            else -> SettingsPanel(user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
+                                { wallpaperPicker.launch(arrayOf("image/*")) }, {
+                                    if (!wallpaperBusy) {
+                                        wallpaperBusy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching { wallpaper.reset() } }
+                                            result.onSuccess { customWallpaper = null; wallpaperError = "" }.onFailure { wallpaperError = "Не удалось сбросить фон" }
+                                            wallpaperBusy = false
+                                        }
+                                    }
+                                })
                         }
                     }
                 }
@@ -314,7 +343,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 val listState = rememberLazyListState()
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                val image = customWallpaper
+                if (image != null) Image(image, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                else Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.26f)))
                 WeatherLayer(Modifier.matchParentSize(), weather)
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -427,7 +458,9 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
+private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
+                          customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
+                          onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
@@ -484,6 +517,13 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(label) })
                 }
             }
+        }
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
+            Text("Фон переписок", color = White, fontWeight = FontWeight.SemiBold)
+            Text(if (customWallpaper) "Своё изображение • оригинал сохранён" else "Стандартный SCP-фон", color = Muted, fontSize = 11.sp)
+            OutlinedButton(onClick = onChooseWallpaper, enabled = !wallpaperBusy, modifier = Modifier.fillMaxWidth()) { Text("Выбрать изображение") }
+            if (customWallpaper) TextButton(onClick = onResetWallpaper, enabled = !wallpaperBusy) { Text("Вернуть стандартный фон") }
+            if (wallpaperError.isNotBlank()) Text(wallpaperError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
         }
         Text("03 // СИСТЕМА", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
