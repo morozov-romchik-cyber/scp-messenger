@@ -60,6 +60,8 @@ jobs:
           keytool -list -keystore "$keyfile" -storetype PKCS12 -storepass:env SCP_KEYSTORE_PASSWORD -alias scp-messenger >/dev/null
           printf 'SCP_KEYSTORE_PATH=%s\nSCP_KEYSTORE_PASSWORD=%s\n' "$keyfile" "$password" >> "$GITHUB_ENV"
       - name: Build signed APK
+        env:
+          SCP_DIRECTORY_ORIGIN: ${{ vars.SCP_DIRECTORY_ORIGIN }}
         run: gradle --no-daemon assembleRelease
       - name: Verify APK certificate
         shell: bash

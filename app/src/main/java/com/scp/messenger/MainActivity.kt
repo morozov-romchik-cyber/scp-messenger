@@ -479,6 +479,11 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     var showKey by remember { mutableStateOf(false) }
+    val directory = remember { DirectoryClient() }
+    val directoryScope = rememberCoroutineScope()
+    var directoryBusy by remember { mutableStateOf(false) }
+    var directoryStatus by remember { mutableStateOf("Никнейм зарегистрирован локально") }
+    var confirmClaim by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
     LaunchedEffect(showKey) {
@@ -522,6 +527,12 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 SelectionContainer { Text(fingerprint, color = White, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
             }
         }
+        Text("ГЛОБАЛЬНЫЙ НИКНЕЙМ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
+            Text(if (directory.configured) directoryStatus else "Глобальный реестр не подключён", color = White)
+            Text("Без общего реестра никнейм уникален только на этом устройстве.", color = Muted, fontSize = 11.sp)
+            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy, modifier = Modifier.fillMaxWidth()) { Text("Зарезервировать никнейм") }
+        }
         Text("02 // ОФОРМЛЕНИЕ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
             Text("Погодные эффекты • вход и переписки", color = White, fontWeight = FontWeight.SemiBold)
@@ -553,6 +564,17 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text("ЗАВЕРШИТЬ СЕАНС")
         }
     }
+    if (confirmClaim) AlertDialog(onDismissRequest = { confirmClaim = false }, title = { Text("Зарезервировать никнейм?") }, text = { Text("В общий реестр будут отправлены никнейм, публичный ключ и его цифровая подпись. Пароль и переписки не передаются.") }, confirmButton = {
+        TextButton(onClick = {
+            confirmClaim = false
+            directoryBusy = true
+            directoryScope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { directory.claim(user.getString("username"), PeerIdentity(user.getString("id"))) } }
+                directoryStatus = result.fold({ "Глобальный никнейм подтверждён: @" + it.username }, { it.message ?: "Реестр недоступен" })
+                directoryBusy = false
+            }
+        }) { Text("Подтвердить") }
+    }, dismissButton = { TextButton(onClick = { confirmClaim = false }) { Text("Отмена") } })
     if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text("Завершить сеанс?") },
         text = { Text("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.") },
         confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("Выйти") } },

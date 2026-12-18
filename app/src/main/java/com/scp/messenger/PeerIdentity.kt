@@ -37,6 +37,19 @@ internal class PeerIdentity(accountId: String) {
     private val publicBytes = keyStore.getCertificate(alias).publicKey.encoded
     val fingerprint = fingerprint(publicBytes)
 
+    fun directoryClaim(username: String): JSONObject {
+        require(validName(username))
+        val name = username.lowercase(java.util.Locale.ROOT)
+        val time = System.currentTimeMillis()
+        val signature = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(keyStore.getKey(alias, null) as java.security.PrivateKey)
+            update(("scp-directory-claim-v1\n" + name + "\n" + time).toByteArray(Charsets.UTF_8))
+        }.sign()
+        return JSONObject().put("username", name).put("issuedAt", time)
+            .put("key", Base64.getEncoder().encodeToString(publicBytes))
+            .put("signature", Base64.getEncoder().encodeToString(signature))
+    }
+
     fun announcement(username: String): ByteArray {
         require(validName(username))
         val time = System.currentTimeMillis()

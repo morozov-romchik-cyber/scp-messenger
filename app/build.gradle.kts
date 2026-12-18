@@ -9,6 +9,11 @@ val scpBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
 val scpVersionCode = 100 + scpBuildNumber
 val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
 
+val directoryOrigin = providers.environmentVariable("SCP_DIRECTORY_ORIGIN").orNull.orEmpty().trimEnd('/')
+require(directoryOrigin.isEmpty() || directoryOrigin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?"))) {
+    "SCP_DIRECTORY_ORIGIN must be an HTTPS origin"
+}
+
 android {
     namespace = "com.scp.messenger"
     compileSdk = 35
@@ -18,6 +23,7 @@ android {
         targetSdk = 35
         versionCode = scpVersionCode
         versionName = scpVersionName
+        buildConfigField("String", "DIRECTORY_ORIGIN", "\"" + directoryOrigin + "\"")
     }
     val signingPath = providers.environmentVariable("SCP_KEYSTORE_PATH").orNull
     val signingPassword = providers.environmentVariable("SCP_KEYSTORE_PASSWORD").orNull
