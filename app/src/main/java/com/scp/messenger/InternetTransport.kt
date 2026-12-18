@@ -182,7 +182,10 @@ internal class InternetTransport(
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
                 .put("forwarded",item.forwarded).put("revision",item.revision)
-            if(runCatching{sendEnvelope(peer.id,item.id,body)}.getOrDefault(false))submitted[item.id]=now
+            if(runCatching{sendEnvelope(peer.id,item.id,body)}.getOrDefault(false)) {
+                submitted[item.id]=now
+                changed = store.acknowledge(peer.id,item.id) || changed
+            }
             break
         }
         return changed

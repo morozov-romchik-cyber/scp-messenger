@@ -981,7 +981,7 @@ private fun MessageBubble(message: LocalMessage, playing: Boolean, paused: Boole
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
-                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") tr("Доставлено") else if (message.state == "source_unavailable") "Оригинал недоступен" else tr("В очереди"), tint = Color.DarkGray, modifier = Modifier.size(14.dp))
+                    Icon(if (message.state == "delivered") Icons.Default.Done else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Отправлено" else if (message.state == "source_unavailable") "Оригинал недоступен" else tr("В очереди"), tint = Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }
