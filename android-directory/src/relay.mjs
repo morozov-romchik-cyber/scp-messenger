@@ -111,8 +111,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
    const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
-   const row=sql.exec("SELECT relay_items.*,names.public_key FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
-   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key}:null,requests,outgoing,accepted,online});
+   const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
+   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key,username:row.username}:null,requests,outgoing,accepted,online});
   }
   if(action==="ack"){
    const item=sql.exec("SELECT 1 FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id).toArray()[0];

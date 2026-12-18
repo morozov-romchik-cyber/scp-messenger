@@ -195,9 +195,7 @@ internal class InternetTransport(
         val item=response.optJSONObject("item")?:return false
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
         require(sender.matches(Regex("[0-9a-f]{64}")) && item.getString("recipient")==identity.fingerprint)
-        if(trust.list().none{it.id==sender}){
-            request("ack",sender,id);return false
-        }
+        if(trust.isBlocked(sender)){ request("ack",sender,id);return false }
         val payload=runCatching{
             val proof=JSONObject(item.getString("signature"))
             val signed=JSONObject().put("action","send").put("sender",sender).put("recipient",identity.fingerprint)
@@ -207,6 +205,18 @@ internal class InternetTransport(
             decrypt(sender,id,item.getString("data"))
         }.getOrNull()
         if(payload==null){request("ack",sender,id);return false}
+        val known = trust.list().any { it.id == sender }
+        if (!known) {
+            if (payload.optString("kind") != "text") { request("ack",sender,id); return false }
+            val name = item.optString("username").ifBlank { payload.optString("username") }
+            if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { request("ack",sender,id); return false }
+            val text = payload.optString("body")
+            if (text.isBlank() || text.toByteArray(Charsets.UTF_8).size > LanTransport.MAX_BYTES) { request("ack",sender,id); return false }
+            val registered = directory.lookup(name)
+            if (registered?.fingerprint != sender || !trust.addIncoming(TrustedPeer(sender,name))) {
+                request("ack",sender,id); return false
+            }
+        }
         when(payload.getString("kind")){
             "receipt" -> {
                 val target=UUID.fromString(payload.getString("target")).toString()
@@ -240,20 +250,16 @@ internal class InternetTransport(
         syncContacts()
         val now=android.os.SystemClock.elapsedRealtime()
         for(peer in trust.list()){
-            if (contactsSupported && peer.id !in acceptedPeers) {
-                val reason = when(outgoingInvites[peer.id]) {
-                    "pending" -> "Запрос отправлен: собеседнику нужно принять его в контактах"
-                    "declined" -> "Собеседник отклонил запрос"
-                    else -> peerStatuses[peer.id] ?: "Ожидает отправки запроса на общение"
-                }
-                peerStatuses = peerStatuses + (peer.id to reason)
+            if (trust.isBlocked(peer.id)) continue
+            if (outgoingInvites[peer.id] == "declined" && peer.id !in acceptedPeers) {
+                peerStatuses = peerStatuses + (peer.id to "Контакт ограничил общение")
                 continue
             }
-            if (peer.id in acceptedPeers && peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
+            if (peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
             val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
-                .put("forwarded",item.forwarded).put("revision",item.revision)
+                .put("forwarded",item.forwarded).put("revision",item.revision).put("username",username)
             val attempt=runCatching{sendEnvelope(peer.id,item.id,body)}
             if(attempt.getOrDefault(false)) {
                 peerStatuses = peerStatuses - peer.id

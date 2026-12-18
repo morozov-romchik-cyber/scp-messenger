@@ -458,6 +458,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             val result=withContext(Dispatchers.IO){runCatching{internet.step()}}
             if(result.isSuccess) {
                 globalOnline = internet.onlinePeers
+                trusted = trust.list()
                 globalRequests = internet.incomingRequests
                 globalPeerStatuses = internet.peerStatuses
                 globalTransportStatus = if(internet.contactsSupported) "Интернет-канал подключён" else "Интернет-канал: требуется обновление реестра"
@@ -564,9 +565,20 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Text("Интернет-канал доступен после подтверждения глобального никнейма.", color = Muted, fontSize = 11.sp)
                                     val already=trusted.any{it.id==entry.fingerprint}
                                     val conflict=trusted.any{it.id!=entry.fingerprint && it.username.equals(entry.username,true)}
-                                    if(already) Text("Контакт уже добавлен",color=White,fontSize=12.sp)
-                                    else if(conflict) Text("Никнейм связан с другим доверенным ключом",color=MaterialTheme.colorScheme.error,fontSize=12.sp)
-                                    else if(!entry.username.equals(user.optString("username"),true)) TextButton(onClick={approvingGlobal=entry}){Text(tr("Проверить и добавить"))}
+                                    if(conflict) Text("Никнейм связан с другим доверенным ключом",color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+                                    else if(!entry.username.equals(user.optString("username"),true)) {
+                                        TextButton(onClick={
+                                            runCatching { trust.approveIdentity(TrustedPeer(entry.fingerprint,entry.username)) }
+                                                .onSuccess {
+                                                    trusted = trust.list()
+                                                    message = ""
+                                                    selectedChat = Chat(name=entry.username,id=entry.fingerprint,message="",time="",online=entry.fingerprint in globalOnline,unread=0,symbol=entry.username.take(2).uppercase())
+                                                    sent = emptyList()
+                                                    trustError = ""
+                                                }.onFailure { trustError = "Не удалось открыть чат" }
+                                        }) { Text("Написать") }
+                                        TextButton(onClick={approvingGlobal=entry}) { Text("Сверить отпечаток ключа") }
+                                    }
                                 }
                             }
                         }
@@ -583,16 +595,6 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (tab == 1) items(globalRequests.filter { req -> req.fingerprint !in trustedIds && req.fingerprint !in trust.pendingGlobalRemovals() }, key = { "invite-"+it.fingerprint }) { req ->
-                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                                    Text("Запрос на общение от @"+req.username, color=White, fontWeight=FontWeight.SemiBold)
-                                    Text("Проверьте отпечаток ключа перед добавлением.", color=Muted, fontSize=11.sp)
-                                    Row {
-                                        TextButton(onClick={approvingGlobal=req}) { Text("Проверить и принять") }
-                                        TextButton(onClick={trust.rejectGlobal(req.fingerprint); globalRequests=globalRequests.filter { it.fingerprint!=req.fingerprint }}) { Text("Отклонить") }
-                                    }
-                                }
-                            }
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
                                 val online = nearby.any { it.id == peer.id } || peer.id in globalOnline
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
@@ -713,7 +715,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
                             Text("ЛОКАЛЬНЫЙ АРХИВ // НАЧАЛО", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                            Text(if (chat.id == FAVORITES_ID) "Заметки не покидают устройство" else "Передача только после взаимной проверки ключей", color = White, fontSize = 10.sp)
+                            Text(if (chat.id == FAVORITES_ID) "Заметки не покидают устройство" else "Сообщения защищены шифрованием; личность можно проверить по отпечатку ключа", color = White, fontSize = 10.sp)
                         }
                     }
                     }
@@ -922,7 +924,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     }
     removing?.let { peer ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
-            text = { Text("Контакт @" + peer.username + " больше не будет считаться проверенным.") },
+            text = { Text("Контакт @" + peer.username + " будет удалён, новые сообщения от него будут заблокированы до повторного добавления.") },
             confirmButton = { TextButton(onClick = {
                 runCatching { trust.remove(peer.id) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
                 removing = null

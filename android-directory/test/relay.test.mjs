@@ -44,7 +44,9 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   const id=randomUUID(), data=Buffer.from("opaque encrypted envelope").toString("base64");
   assert.equal((await call(a,"send",b.id,id,data)).status,201);
   assert.equal((await poll(c)).item,null);
-  assert.equal((await poll(b)).item.id,id);
+  const received=(await poll(b)).item;
+  assert.equal(received.id,id);
+  assert.equal(received.username,"aaa");
   assert.equal((await call(b,"ack",a.id,id)).status,200);
   assert.equal((await poll(b)).item,null);
   assert.equal((await call(a,"send",b.id,id,data)).body.consumed,true);
