@@ -1091,7 +1091,10 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
     val directory = remember { DirectoryClient() }
     val directoryScope = rememberCoroutineScope()
     var directoryBusy by remember { mutableStateOf(false) }
-    var directoryStatus by remember(user.optString("id")) { mutableStateOf("Проверка глобального никнейма…") }
+    val directoryCache = remember(profileContext) { profileContext.getSharedPreferences("scp_directory_status", android.content.Context.MODE_PRIVATE) }
+    val cacheKey = BuildConfig.DIRECTORY_ORIGIN + "|" + user.optString("id") + "|" + user.optString("username")
+    var directoryConfirmed by remember(cacheKey) { mutableStateOf(false) }
+    var directoryStatus by remember(cacheKey) { mutableStateOf("Проверка глобального никнейма…") }
     LaunchedEffect(directory, user.optString("id"), user.optString("username")) {
         if (directory.configured) {
             directoryBusy = true
@@ -1100,13 +1103,21 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     val identity = PeerIdentity(user.getString("id"))
                     val entry = directory.lookup(user.getString("username"))
                     when {
-                        entry == null -> "Никнейм зарегистрирован локально"
-                        entry.fingerprint == identity.fingerprint -> "Глобальный никнейм подтверждён: @" + entry.username
-                        else -> "Никнейм принадлежит другому ключу"
+                        entry == null -> false to "Никнейм не найден в глобальном реестре"
+                        entry.fingerprint == identity.fingerprint -> true to ("Глобальный никнейм подтверждён: @" + entry.username)
+                        else -> false to "Никнейм принадлежит другому ключу"
                     }
                 }
             }
-            directoryStatus = result.getOrElse { "Не удалось проверить глобальный никнейм" }
+            result.onSuccess { (confirmed, status) ->
+                directoryConfirmed = confirmed
+                directoryCache.edit().putBoolean(cacheKey, confirmed).apply()
+                directoryStatus = status
+            }.onFailure {
+                directoryConfirmed = false
+                val previous = directoryCache.getBoolean(cacheKey, false)
+                directoryStatus = (if (previous) "Ранее подтверждён; сейчас проверка недоступна. " else "Не удалось проверить никнейм. ") + (it.message ?: "Ошибка сети")
+            }
             directoryBusy = false
         }
     }
@@ -1177,7 +1188,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
             Text(if (directory.configured) directoryStatus else tr("Глобальный реестр не подключён"), color = White)
             Text("Без общего реестра никнейм уникален только на этом устройстве.", color = Muted, fontSize = 11.sp)
-            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Зарезервировать никнейм")) }
+            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy && !directoryConfirmed, modifier = Modifier.fillMaxWidth()) { Text(if (directoryBusy) "Проверка…" else if (directoryConfirmed) "Никнейм подтверждён" else tr("Зарезервировать никнейм")) }
         }
         Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
@@ -1243,7 +1254,15 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             confirmClaim = false
             directoryBusy = true
             directoryScope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching { directory.claim(user.getString("username"), PeerIdentity(user.getString("id"))) } }
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    val identity = PeerIdentity(user.getString("id"))
+                    val claimed = directory.claim(user.getString("username"), identity)
+                    directoryCache.edit().putBoolean(cacheKey, true).apply()
+                    val verified = directory.lookup(claimed.username)
+                    require(verified?.fingerprint == identity.fingerprint) { "Реестр принял резервирование, но повторный поиск не подтвердил запись" }
+                    claimed
+                } }
+                directoryConfirmed = result.isSuccess
                 directoryStatus = result.fold({ "Глобальный никнейм подтверждён: @" + it.username }, { it.message ?: "Реестр недоступен" })
                 directoryBusy = false
             }
