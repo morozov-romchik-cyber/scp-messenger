@@ -639,7 +639,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                     }
                     items(sent, key = { it.id }) { item ->
-                        MessageBubble(item, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        MessageBubble(item, playing = playingVoice == item.id, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -678,7 +678,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             if (!sending) awaitEachGesture {
                                 val down = awaitFirstDown()
                                 down.consume()
-                                val early = withTimeoutOrNull(1500L) {
+                                val early = withTimeoutOrNull(1000L) {
                                     var released = false
                                     while (!released) {
                                         val event = awaitPointerEvent()
@@ -695,7 +695,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                 } else if (recordMode == 2) beginVideo()
                             }
                         }, contentAlignment = Alignment.Center
-                    ) { Icon(when(recordMode) { 1 -> Icons.Default.Mic; 2 -> Icons.Default.Videocam; else -> Icons.Default.Send }, "Нажмите для смены режима, удерживайте 1,5 секунды для записи", tint = White) }
+                    ) { Icon(when(recordMode) { 1 -> Icons.Default.Mic; 2 -> Icons.Default.Videocam; else -> Icons.Default.Send }, "Нажмите для смены режима, удерживайте 1 секунду для записи", tint = White) }
                     else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
@@ -873,7 +873,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(message: LocalMessage, playing: Boolean, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
@@ -889,7 +889,22 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
                     Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
                 }
             }
-            if (message.kind == "file") {
+            if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
+                val ink = if (mine) Color.Black else White
+                val unavailable = message.state in setOf("file_deleted", "file_delete_pending")
+                val needsDownload = message.state in setOf("offered", "download_requested", "download_unavailable")
+                Row(Modifier.width(220.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(onClick = onExport, enabled = !unavailable && message.state != "download_requested", modifier = Modifier.size(44.dp).background(ink.copy(alpha = 0.12f), CircleShape)) {
+                        Icon(when { unavailable -> Icons.Default.Block; needsDownload -> Icons.Default.Download; playing -> Icons.Default.Stop; else -> Icons.Default.PlayArrow }, "Голосовое сообщение", tint = ink)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        // Neutral track until real waveform metadata is available.
+                        LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(4.dp), color = ink, trackColor = ink.copy(alpha = 0.25f))
+                        Spacer(Modifier.height(6.dp))
+                        Text(when { unavailable -> "Запись удалена"; needsDownload -> attachmentAction(message); playing -> "Воспроизведение"; else -> "Голосовое сообщение" }, color = ink, fontSize = 11.sp)
+                    }
+                }
+            } else if (message.kind == "file") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
