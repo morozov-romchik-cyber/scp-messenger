@@ -265,6 +265,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         } else start()
         onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
     }
+    val chatsScroll = rememberLazyListState()
+    val contactsScroll = rememberLazyListState()
+    val filesScroll = rememberLazyListState()
     val globalDirectory = remember { DirectoryClient() }
     var globalResult by remember { mutableStateOf<DirectoryEntry?>(null) }
     var globalStatus by remember { mutableStateOf("") }
@@ -416,7 +419,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
                                 val online = nearby.any { it.id == peer.id }
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
@@ -446,7 +449,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                 Spacer(Modifier.height(10.dp))
                                 if (filesError.isNotBlank()) Text(filesError, color = MaterialTheme.colorScheme.error)
                                 if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, tr("Архив пуст"), "Прикрепите файл в переписке или в «Избранном».")
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyColumn(state = filesScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(localFiles, key = { it.id }) { item ->
                                         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(12.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
