@@ -163,46 +163,25 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val context = LocalContext.current
     var videoMode by remember { mutableStateOf(false) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
-    val videoCapture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val peer = videoPeer
-        videoPeer = null
-        val uri = result.data?.data
-        if (result.resultCode == android.app.Activity.RESULT_OK && peer != null && uri != null) {
-            sending = true
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) { runCatching {
-                    val temp = java.io.File.createTempFile("round-", ".mp4", context.cacheDir)
-                    try {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            temp.outputStream().use { output ->
-                                val buffer = ByteArray(65536)
-                                var total = 0L
-                                while (true) {
-                                    val n = input.read(buffer)
-                                    if (n < 0) break
-                                    total += n
-                                    require(total <= 32_000_000L)
-                                    output.write(buffer, 0, n)
-                                }
-                            }
-                        } ?: error("No video")
-                        store.saveVoice(peer, temp, true)
-                    } finally { temp.delete() }
-                } }
-                sending = false
-                saved.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить видеосообщение" }
-            }
-        }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.all { it }) videoPeer = selectedChat?.id
+        else storageError = "Разрешите доступ к камере и микрофону"
     }
     fun beginVideo() {
-        videoPeer = selectedChat?.id ?: return
-        runCatching {
-            videoCapture.launch(android.content.Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 60)
-                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 0)
-                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 32_000_000L)
-            })
-        }.onFailure { videoPeer = null; storageError = "Камера недоступна" }
+        val permissions = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+        if (permissions.all { androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) videoPeer = selectedChat?.id
+        else cameraPermission.launch(permissions)
+    }
+    videoPeer?.let { peer ->
+        RoundCameraDialog(onCancel = { videoPeer = null }, onVideo = { file ->
+            videoPeer = null
+            sending = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { try { runCatching { store.saveVoice(peer, file, true) } } finally { file.delete() } }
+                sending = false
+                result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить видеосообщение" }
+            }
+        })
     }
     val voice = remember { VoiceRecorder(context.applicationContext) }
     var voicePeer by remember { mutableStateOf<String?>(null) }
