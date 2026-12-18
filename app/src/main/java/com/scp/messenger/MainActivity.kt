@@ -539,6 +539,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
     var directoryStatus by remember { mutableStateOf("Никнейм зарегистрирован локально") }
     var confirmClaim by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var showUpdateHistory by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
     LaunchedEffect(showKey) {
         if (showKey) fingerprint = withContext(Dispatchers.IO) {
@@ -611,6 +612,16 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Версия " + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
             Text("Локальная сеть • экспериментальный TLS-канал", color = Muted, fontSize = 12.sp)
+            HorizontalDivider(color = Line)
+            Row(Modifier.fillMaxWidth().clickable { showUpdateHistory = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.History, "История обновлений", tint = White)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("История обновлений", color = White, fontWeight = FontWeight.SemiBold)
+                    Text("Последние 3 версии • журнал изменений", color = Muted, fontSize = 11.sp)
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = White)
+            }
         }
         OutlinedButton(onClick = { confirmLogout = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp)) {
             Icon(Icons.Default.ExitToApp, null)
@@ -618,6 +629,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text("ЗАВЕРШИТЬ СЕАНС")
         }
     }
+    if (showUpdateHistory) UpdateHistoryDialog { showUpdateHistory = false }
     if (confirmClaim) AlertDialog(onDismissRequest = { confirmClaim = false }, title = { Text("Зарезервировать никнейм?") }, text = { Text("В общий реестр будут отправлены никнейм, публичный ключ и его цифровая подпись. Пароль и переписки не передаются.") }, confirmButton = {
         TextButton(onClick = {
             confirmClaim = false
