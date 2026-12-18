@@ -144,7 +144,14 @@ internal class LanTransport(
             if (file) {
                 output.writeUTF(message.body)
                 val framed = ChunkOutput(output) { check(!stopped.get() && trusted.list().any { p -> p.id == peer.id }) }
-                store.writeAttachment(message, framed)
+                try {
+                    store.writeAttachment(message, framed)
+                } catch (e: LocalStore.SourceUnavailable) {
+                    store.markSourceUnavailable(message)
+                    changed()
+                    throw e
+                }
+                // Only complete the receiver's file after the source hash was verified.
                 output.writeInt(0)
             } else {
                 val text = requireNotNull(bytes)

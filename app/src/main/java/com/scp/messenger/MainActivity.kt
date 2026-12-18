@@ -152,11 +152,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching {
                     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        store.saveAttachment(peer, name, input)
-                    } ?: error("Файл недоступен")
+                    store.saveAttachment(peer, name, uri)
                 } }
-                result.onSuccess { historyRevision++; storageError = "" }.onFailure { storageError = if (it.message == "Недостаточно свободного места") "Недостаточно свободного места" else "Не удалось сохранить файл (" + it.javaClass.simpleName + ")" }
+                result.onSuccess { historyRevision++; storageError = "" }.onFailure {
+                    storageError = when {
+                        it is LocalStore.SourceUnavailable -> "Исходный файл недоступен"
+                        it.message == "Выберите файл из постоянного хранилища телефона" -> it.message.orEmpty()
+                        else -> "Не удалось прикрепить файл (" + it.javaClass.simpleName + ")"
+                    }
+                }
                 sending = false
             }
         }
@@ -169,6 +173,27 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 context.contentResolver.openOutputStream(uri, "wt")?.use { store.writeAttachment(item, it) } ?: error("Файл недоступен")
             } }
             result.onSuccess { android.widget.Toast.makeText(context, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show() }.onFailure { storageError = "Не удалось экспортировать файл" }
+        }
+    }
+    fun openOrExport(item: LocalMessage) {
+        if (!item.linked) {
+            exportTarget = item
+            exportPicker.launch(item.body)
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { store.originalUri(item) } }
+            result.onSuccess { uri ->
+                runCatching {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, context.contentResolver.getType(uri) ?: "application/octet-stream")
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(intent)
+                }.onFailure { android.widget.Toast.makeText(context, "Нет приложения для открытия файла", android.widget.Toast.LENGTH_LONG).show() }
+            }.onFailure {
+                android.widget.Toast.makeText(context, "Оригинал файла недоступен или изменён", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
     val trust = remember(user.getString("id")) { TrustedPeers(context, user.getString("id")) }
@@ -344,10 +369,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.body, color = White, maxLines = 2)
                                                     Text(if (item.peer == FAVORITES_ID) "Избранное" else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
-                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                    Text(if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
-                                            TextButton(onClick = { exportTarget = item; exportPicker.launch(item.body) }) { Text("Сохранить на устройство") }
+                                            TextButton(onClick = { openOrExport(item) }) { Text(if (item.linked) "Открыть оригинал" else "Сохранить на устройство") }
                                         }
                                     }
                                 }
@@ -402,7 +428,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         }
                     }
                     }
-                    items(sent, key = { it.id }) { item -> MessageBubble(item) { exportTarget = item; exportPicker.launch(item.body) } }
+                    items(sent, key = { it.id }) { item -> MessageBubble(item) { openOrExport(item) } }
                 }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -478,12 +504,13 @@ private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
-                TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text("Сохранить файл") }
+                TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(if (message.linked) "Открыть оригинал" else "Сохранить файл") }
             } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
+                if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID) {
-                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else "В очереди", tint = Color.DarkGray, modifier = Modifier.size(14.dp))
+                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else if (message.state == "source_unavailable") "Оригинал недоступен" else "В очереди", tint = Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }
