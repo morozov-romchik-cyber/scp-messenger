@@ -627,7 +627,7 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
-    val holdConfiguration = remember(configuration) { object : ViewConfiguration by configuration { override val longPressTimeoutMillis: Long = 1000L } }
+    val holdConfiguration = remember(configuration) { object : ViewConfiguration by configuration { override val longPressTimeoutMillis: Long = 600L } }
     CompositionLocalProvider(LocalViewConfiguration provides holdConfiguration) {
     Row(Modifier.fillMaxWidth().background(if(selected) Color.White.copy(alpha = 0.18f) else Color.Transparent), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
         if(selecting) Checkbox(checked = selected, onCheckedChange = { onTap() })
@@ -679,6 +679,28 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
+    val profileContext = LocalContext.current
+    val profileStore = remember(user.getString("id")) { ProfileAppearance(profileContext.applicationContext,user.getString("id")) }
+    val profileScope = rememberCoroutineScope()
+    var displayName by remember(profileStore) { mutableStateOf(profileStore.name(user.optString("username"))) }
+    var avatar by remember(profileStore) { mutableStateOf<ImageBitmap?>(null) }
+    var editName by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+    var profileBusy by remember { mutableStateOf(false) }
+    var profileError by remember { mutableStateOf("") }
+    LaunchedEffect(profileStore) {
+        avatar = withContext(Dispatchers.IO) { runCatching { profileStore.loadAvatar()?.asImageBitmap() }.getOrNull() }
+    }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri != null && !profileBusy) {
+            profileBusy = true
+            profileScope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { profileStore.saveAvatar(uri).asImageBitmap() } }
+                result.onSuccess { avatar = it; profileError = "" }.onFailure { profileError = "Не удалось загрузить аватар" }
+                profileBusy = false
+            }
+        }
+    }
     var showKey by remember { mutableStateOf(false) }
     val directory = remember { DirectoryClient() }
     val directoryScope = rememberCoroutineScope()
@@ -698,16 +720,32 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text("FOUNDATION // PERSONNEL FILE", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
             HorizontalDivider(color = Line)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp).background(Bg, CircleShape).border(1.dp, Line, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.scp_logo), "SCP", tint = White, modifier = Modifier.size(44.dp))
+                Box(Modifier.size(76.dp).clickable(enabled = !profileBusy) { avatarPicker.launch(arrayOf("image/*")) }, contentAlignment = Alignment.Center) {
+                    ProfileAvatar(avatar, Modifier.size(72.dp))
+                    Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(Color.Black,CircleShape).border(1.dp,White,CircleShape),contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Edit,"Изменить аватар",tint = White,modifier = Modifier.size(14.dp))
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("@" + user.optString("username"), color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(user.optString("role").uppercase(), color = Green, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
+                    RolePlate(user.optString("role"))
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
+            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить никнейм") }
+            OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить аватар") }
+            if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
+                profileBusy = true
+                profileScope.launch {
+                    val result = withContext(Dispatchers.IO) { runCatching { profileStore.clearAvatar() } }
+                    result.onSuccess { avatar = null; profileError = "" }.onFailure { profileError = "Не удалось удалить аватар" }
+                    profileBusy = false
+                }
+            }) { Text("Убрать аватар") }
+            Text("Никнейм и аватар пока видны только на этом устройстве. @username для входа и поиска не меняется.", color = Muted,fontSize = 11.sp)
+            if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
             Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
         Text("01 // БЕЗОПАСНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -776,6 +814,20 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text("ЗАВЕРШИТЬ СЕАНС")
         }
     }
+    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text("Изменить никнейм") },text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text("Отображаемое имя") },singleLine = true)
+            Text("До 48 символов. @username остаётся прежним.",color = Muted,fontSize = 12.sp)
+        }
+    },confirmButton = { TextButton(enabled = draftName.isNotBlank() && !profileBusy,onClick = {
+        profileBusy = true
+        val name = draftName.trim()
+        profileScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { profileStore.saveName(name) } }
+            result.onSuccess { displayName = name; editName = false; profileError = "" }.onFailure { profileError = "Не удалось сохранить никнейм"; editName = false }
+            profileBusy = false
+        }
+    }) { Text("Сохранить") } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text("Отмена") } })
     if (showUpdateHistory) UpdateHistoryDialog { showUpdateHistory = false }
     if (confirmClaim) AlertDialog(onDismissRequest = { confirmClaim = false }, title = { Text("Зарезервировать никнейм?") }, text = { Text("В общий реестр будут отправлены никнейм, публичный ключ и его цифровая подпись. Пароль и переписки не передаются.") }, confirmButton = {
         TextButton(onClick = {
