@@ -62,7 +62,7 @@ class LocalAuth(context: Context) {
         check(prefs.edit().remove("auth_failed").remove("auth_retry_after").commit())
     }
 
-    private fun profile(): JSONObject = JSONObject(prefs.getString("profile", null) ?: error("Сначала зарегистрируйтесь"))
+    private fun profile(): JSONObject = JSONObject(prefs.getString("profile", null) ?: error("На этом телефоне нет сохранённого аккаунта. Создайте локальный аккаунт; вход с другого телефона пока не поддерживается."))
     private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
 
     @Synchronized fun register(username: String, password: String): AuthResult {
@@ -85,7 +85,8 @@ class LocalAuth(context: Context) {
         val hashes = JSONArray(codes.map { codeHash(it) })
         val verifier = encode(hash(password, salt))
         // Reserve before committing registration. Retry retains the same key if the response was lost.
-        if (directory.configured) directory.claim(normalized, PeerIdentity(id))
+        // The local administrator has no global administrative authority.
+        if (directory.configured && !admin) directory.claim(normalized, PeerIdentity(id))
         check(prefs.edit().putString("profile", user.toString()).putString("salt", encode(salt))
             .putString("verifier", verifier).putString("recovery", hashes.toString()).remove(pendingKey).commit())
         return result(user, codes)

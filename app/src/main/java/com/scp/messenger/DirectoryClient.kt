@@ -22,8 +22,8 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         require(url.protocol == "https" && url.userInfo == null)
         val c = url.openConnection() as HttpsURLConnection
         try {
-            c.connectTimeout = 8000
-            c.readTimeout = 8000
+            c.connectTimeout = 15000
+            c.readTimeout = 20000
             c.instanceFollowRedirects = false
             c.useCaches = false
             c.setRequestProperty("Accept", "application/json")
@@ -50,6 +50,10 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
                 JSONObject(String(buffer, 0, n, Charsets.UTF_8))
             } ?: JSONObject()
             return status to result
+        } catch (e: java.net.SocketTimeoutException) {
+            throw IllegalStateException("Глобальный реестр не ответил. Проверьте интернет и повторите попытку с тем же никнеймом.", e)
+        } catch (e: java.net.UnknownHostException) {
+            throw IllegalStateException("Не удалось найти адрес глобального реестра. Проверьте интернет.", e)
         } finally { c.disconnect() }
     }
 
