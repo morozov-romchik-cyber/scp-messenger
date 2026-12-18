@@ -13,7 +13,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
-        db.execSQL("PRAGMA secure_delete = ON")
+        // This PRAGMA returns a result row; execSQL can reject it on Android SQLite.
+        db.rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -63,7 +64,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     fun enqueue(peer: String, body: String): LocalMessage {
         require(peer.isNotBlank() && body.isNotBlank())
         val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), "pending")
-        insert(message)
+        check(insert(message)) { "Не удалось сохранить сообщение" }
         return message
     }
 

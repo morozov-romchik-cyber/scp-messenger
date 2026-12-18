@@ -13,11 +13,11 @@ import javax.crypto.spec.GCMParameterSpec
 internal class HistoryCipher(accountKey: String) {
     private val alias = "scp_history_v1_" + accountKey
 
-    @Synchronized private fun key(create: Boolean): SecretKey {
+    private fun key(create: Boolean): SecretKey = synchronized(HistoryCipher::class.java) {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return@synchronized it }
         check(create) { "Ключ локальной истории недоступен" }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

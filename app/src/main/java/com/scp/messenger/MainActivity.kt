@@ -2,6 +2,7 @@ package com.scp.messenger
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -50,6 +51,8 @@ private val Cyan = Color.White
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setContent {
             ScpTheme {
                 val appearance = remember { applicationContext.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
@@ -112,6 +115,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var transport by remember { mutableStateOf<LanTransport?>(null) }
     var historyRevision by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
     val trust = remember(user.getString("id")) { TrustedPeers(context, user.getString("id")) }
@@ -149,13 +153,16 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         } else start()
         onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
     }
-    val search = query.trim().removePrefix("@")
+    val search = if (selected == 1) query.trim().removePrefix("@") else ""
     val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
     val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
     val trustedIds = trusted.map { it.id }.toSet()
     val activeChatId = selectedChat?.id
     LaunchedEffect(activeChatId, historyRevision) {
-        if (activeChatId != null) sent = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) }.getOrDefault(emptyList()) }
+        if (activeChatId != null) {
+            val result = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) } }
+            result.onSuccess { sent = it; storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
+        }
     }
     LaunchedEffect(transport) {
         val channel = transport ?: return@LaunchedEffect
@@ -173,7 +180,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     BackHandler(selectedChat != null) { selectedChat = null; message = "" }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
             if (selectedChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.scp_logo), contentDescription = "SCP Foundation", tint = White, modifier = Modifier.size(32.dp))
@@ -201,7 +208,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             }
                             Spacer(Modifier.height(12.dp))
                         }
-                        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                        if (selected == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).background(Muted, CircleShape))
@@ -211,7 +218,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Text("КОНТАКТЫ: " + trusted.size + "  /  РЯДОМ: " + nearby.size, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
-                        else if (search.isBlank() && shownTrusted.isEmpty()) Text("Введите никнейм для поиска в общей Wi-Fi сети", color = Muted, fontSize = 12.sp)
+                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (selected == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
@@ -245,9 +252,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
                 HorizontalDivider(color = Line)
                 Row(Modifier.fillMaxWidth().background(Bg).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    NavItem(Icons.Default.ChatBubble, "Чаты", selected == 0) { selected = 0 }
-                    NavItem(Icons.Default.Star, "Избранное", false) { selectedChat = favorite; sent = emptyList(); message = "" }
-                    NavItem(Icons.Default.People, "Контакты", selected == 1) { selected = 1 }
+                    NavItem(Icons.Default.ChatBubble, "Чаты", selected == 0) { selected = 0; query = "" }
+                    NavItem(Icons.Default.People, "Контакты", selected == 1) { selected = 1; query = "" }
                     NavItem(Icons.Default.Folder, "Файлы", selected == 2) { selected = 2 }
                     NavItem(Icons.Default.Settings, "Профиль", selected == 3) { selected = 3 }
                 }
@@ -261,6 +267,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                     }
                 }
+                if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -287,9 +294,10 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         val body = message
                         sending = true
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) { runCatching { if (chat.id == FAVORITES_ID) store.saveFavorite(body) else store.enqueue(chat.id, body) }.isSuccess }
-                            if (ok) { if (message == body) message = ""; historyRevision++ }
-                            else android.widget.Toast.makeText(context, "Не удалось сохранить сообщение", android.widget.Toast.LENGTH_SHORT).show()
+                            val result = withContext(Dispatchers.IO) { runCatching { if (chat.id == FAVORITES_ID) store.saveFavorite(body) else store.enqueue(chat.id, body) } }
+                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) message = ""; storageError = ""; historyRevision++ }.onFailure {
+                                storageError = "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
+                            }
                             sending = false
                         }
                     }) { Icon(Icons.Default.Send, "Отправить", tint = Green) }
