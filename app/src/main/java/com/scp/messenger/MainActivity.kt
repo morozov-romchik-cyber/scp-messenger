@@ -160,6 +160,41 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    val voice = remember { VoiceRecorder(context.applicationContext) }
+    var voicePeer by remember { mutableStateOf<String?>(null) }
+    var voiceSeconds by remember { mutableStateOf(0) }
+    var playingVoice by remember { mutableStateOf<String?>(null) }
+    val player = remember { VoicePlayer() }
+    DisposableEffect(voice, player) { onDispose { voice.cancel(); player.stop() } }
+    fun beginVoice() {
+        val peer = selectedChat?.id ?: return
+        runCatching { voice.start() }.onSuccess { voicePeer = peer; voiceSeconds = 0 }.onFailure { storageError = "Не удалось начать запись" }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) beginVoice() else storageError = "Разрешите доступ к микрофону"
+    }
+    fun finishVoice() {
+        val peer = voicePeer ?: return
+        voicePeer = null
+        val file = runCatching { voice.finish() }.getOrElse { storageError = "Запись слишком короткая"; return }
+        sending = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { try { runCatching { store.saveVoice(peer, file) } } finally { file.delete() } }
+            sending = false
+            result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить голосовое сообщение" }
+        }
+    }
+    LaunchedEffect(voicePeer) {
+        while (voicePeer != null) {
+            delay(1000)
+            voiceSeconds++
+            if (voiceSeconds >= 60) finishVoice()
+        }
+    }
+    LaunchedEffect(selectedChat?.id) {
+        if (voicePeer != null && voicePeer != selectedChat?.id) { voice.cancel(); voicePeer = null }
+        player.stop(); playingVoice = null
+    }
     val ownAppearance = remember(user.getString("id")) { ProfileAppearance(context.applicationContext,user.getString("id")) }
     val wallpaper = remember { ChatWallpaper(context.applicationContext) }
     var customWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -213,6 +248,21 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             return
         }
         if (item.state == "download_requested") return
+        if (item.body.matches(Regex("voice-[0-9]+[.]m4a")) && !item.linked) {
+            if (playingVoice == item.id) { player.stop(); playingVoice = null; return }
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    require(item.size in 1..8_000_000L)
+                    val output = java.io.ByteArrayOutputStream()
+                    store.writeAttachment(item, output)
+                    output.toByteArray()
+                } }
+                result.onSuccess { bytes ->
+                    runCatching { player.play(bytes) { playingVoice = null } }.onSuccess { playingVoice = item.id }.onFailure { storageError = "Не удалось воспроизвести запись" }
+                }.onFailure { storageError = "Запись недоступна" }
+            }
+            return
+        }
         if (!item.linked) {
             exportTarget = item
             exportPicker.launch(item.body)
@@ -591,10 +641,18 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,tr("Отменить ответ"), tint = White) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (voicePeer == chat.id) Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("●  %02d:%02d".format(voiceSeconds / 60, voiceSeconds % 60), modifier = Modifier.weight(1f), color = White)
+                    TextButton(onClick = { voice.cancel(); voicePeer = null }) { Text(tr("Отмена")) }
+                    IconButton(onClick = { finishVoice() }) { Icon(Icons.Default.Send, tr("Отправить")) }
+                } else Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
-                    IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
+                    if (message.isBlank() && editingItem == null) IconButton(enabled = !sending, onClick = {
+                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
+                        else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }) { Icon(Icons.Default.Mic, "Голосовое сообщение", tint = White) }
+                    else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
                         val edit = editingItem
@@ -759,11 +817,14 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
     }
 }
 
-private fun attachmentAction(item: LocalMessage): String = when (item.state) {
+private fun attachmentAction(item: LocalMessage): String = when {
+    item.body.matches(Regex("voice-[0-9]+[.]m4a")) && item.state in setOf("saved","pending","delivered") -> "▶ / ■"
+    else -> when (item.state) {
     "offered" -> tr("Скачать")
     "download_requested" -> tr("Ожидание загрузки…")
     "download_unavailable" -> tr("Повторить загрузку")
     else -> if (item.linked) tr("Открыть оригинал") else tr("Сохранить файл")
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

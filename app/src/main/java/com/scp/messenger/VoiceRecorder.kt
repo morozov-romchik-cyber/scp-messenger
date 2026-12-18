@@ -1,0 +1,67 @@
+package com.scp.messenger
+
+import android.content.Context
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.media.MediaDataSource
+import java.io.File
+
+internal class VoiceRecorder(private val context: Context) {
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+    fun start() {
+        cancel()
+        val target = File.createTempFile("voice-", ".m4a", context.cacheDir)
+        val r = MediaRecorder()
+        file = target
+        recorder = r
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(22050)
+            r.setAudioEncodingBitRate(32000)
+            r.setOutputFile(target.absolutePath)
+            r.prepare()
+            r.start()
+        } catch(e: Exception) { cancel(); throw e }
+    }
+    fun finish(): File {
+        val r = recorder ?: error("No recording")
+        val target = file ?: error("No file")
+        recorder = null
+        file = null
+        try { r.stop(); return target } catch(e: Exception) { target.delete(); throw e } finally { r.release() }
+    }
+    fun cancel() {
+        recorder?.let { runCatching { it.stop() }; it.release() }
+        recorder = null
+        file?.delete()
+        file = null
+    }
+}
+internal class VoicePlayer {
+    private var player: MediaPlayer? = null
+    fun stop() { player?.release(); player = null }
+    fun play(bytes: ByteArray, done: () -> Unit) {
+        stop()
+        val p = MediaPlayer()
+        player = p
+        try {
+            p.setDataSource(object : MediaDataSource() {
+                override fun getSize() = bytes.size.toLong()
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= bytes.size) return -1
+                    val n = minOf(size, bytes.size - position.toInt())
+                    bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
+                    return n
+                }
+                override fun close() { bytes.fill(0) }
+            })
+            p.setOnCompletionListener { stop(); done() }
+            p.setOnErrorListener { _, _, _ -> stop(); done(); true }
+            p.prepare()
+            p.start()
+        } catch(e: Exception) { stop(); throw e }
+    }
+}

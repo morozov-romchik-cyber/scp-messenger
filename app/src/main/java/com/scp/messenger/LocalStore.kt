@@ -187,6 +187,21 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return message
     }
 
+    fun saveVoice(peer: String, file: File): LocalMessage {
+        require(file.length() in 1..8_000_000L)
+        val item = LocalMessage(UUID.randomUUID().toString(), peer, "voice-" + System.currentTimeMillis() + ".m4a", true,
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length())
+        check(attachments.isDirectory || attachments.mkdirs())
+        val target = attachmentPath(item.id)
+        try {
+            file.inputStream().use { input -> target.outputStream().use { output ->
+                cipher.encryptStream(item.id, peer, input, output) { check(attachments.usableSpace > 32L * 1024 * 1024) }
+            } }
+            check(insert(item))
+            return item
+        } catch(e: Exception) { target.delete(); throw e }
+    }
+
     fun originalUri(message: LocalMessage): Uri {
         val source = original(message) ?: throw SourceUnavailable()
         if (!MessageDigest.isEqual(digestOriginal(source.uri), source.hash)) throw SourceUnavailable()
