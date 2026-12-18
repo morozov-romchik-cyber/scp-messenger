@@ -316,6 +316,7 @@ internal class InternetTransport(
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
+            "rtc" -> store.incomingCall(sender,payload)
             "fanout" -> {
                 val data=JSONObject(payload.getString("body"))
                 val room=Room.parse(data)
@@ -489,6 +490,14 @@ internal class InternetTransport(
         ensureReady()
         warning = null
         // Wake-ups from the composer flush immediately, without an extra poll.
+        LiveCall.next()?.let { packet ->
+            if(!trust.isBlocked(packet.peer) && trust.list().any{it.id==packet.peer}) {
+                runCatching { sendEnvelope(packet.peer,UUID.randomUUID().toString(),packet.payload) }
+                    .onFailure { LiveCall.retry(packet) }
+                activeUntil=clock()+15000L
+                nextPoll=clock()
+            }
+        }
         var sent = 0
         if (flushOne()) sent++
         if (!background) runCatching { sendSignals() }.onFailure {

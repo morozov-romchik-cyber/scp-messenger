@@ -28,7 +28,7 @@ internal object MessageAlerts {
         }
         return PendingIntent.getActivity(c,peer?.hashCode() ?: 0,i,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
-    fun post(c: Context,id: String,peer: String,chat:String=peer,group:String?=null) {
+    fun post(c: Context,id: String,peer: String,chat:String=peer,group:String?=null,call:Boolean=false) {
         if (RelaySession.current()?.uid != id) return
         val p = prefs(c,id)
         if ((visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
@@ -39,8 +39,8 @@ internal object MessageAlerts {
             if (it.equals(name,true)) "@"+name else it+" (@"+name+")"
         } ?: "@"+name
         val note = Notification.Builder(c,"incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle(group ?: sender).setContentText("Новое сообщение от @"+name)
-            .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
+            .setContentTitle(group ?: sender).setContentText((if(call)"Входящий звонок от @" else "Новое сообщение от @")+name)
+            .setCategory(if(call) Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,chat)).build()
         c.getSystemService(NotificationManager::class.java)?.notify(chat,1,note)
     }

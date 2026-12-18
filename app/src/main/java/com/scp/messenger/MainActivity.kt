@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     ScpApp(store, session, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess {
                             store.alertAccount = null
+                            LiveCall.logout()
                             RelaySession.clear()
                             MessageAlerts.stop(applicationContext)
                             getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
@@ -176,6 +177,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    CallWindow(context)
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
     val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
@@ -401,6 +403,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         fun stop() {
             MessageAlerts.visible = false
+            LiveCall.stopMedia()
             session.hold(true,false)
             transport?.close()
             transport = null
@@ -774,6 +777,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
+                        IconButton(onClick={ LiveCall.dial(chat.id,chat.name) }) {
+                            Icon(Icons.Default.Call,"Голосовой звонок",tint=White)
+                        }
                         var muted by remember(chat.id) { mutableStateOf(alerts.getBoolean(chat.id,false)) }
                         IconButton(onClick = {
                             muted = !muted

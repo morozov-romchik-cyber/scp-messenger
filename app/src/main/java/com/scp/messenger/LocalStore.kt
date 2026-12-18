@@ -27,6 +27,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private val cipher = HistoryCipher(accountKey)
 
     private val cards = app.getSharedPreferences("profile_cache_"+accountKey,Context.MODE_PRIVATE)
+    internal fun incomingCall(peer:String,body:JSONObject) {
+        alertAccount?.let { LiveCall.receive(app,it,peer,body) }
+    }
     internal fun myProfile(username:String):JSONObject =
         ProfileAppearance(app,requireNotNull(alertAccount)).publicProfile(username)
     internal fun cacheProfile(peer:String,json:JSONObject) {
