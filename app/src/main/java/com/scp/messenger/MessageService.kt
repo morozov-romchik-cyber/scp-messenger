@@ -9,6 +9,7 @@ import kotlinx.coroutines.*
 internal object MessageAlerts {
     val relayLock = Any()
     @Volatile var visible = false
+    @Volatile var resumed = false
     @Volatile var openPeer: String? = null
     val tapped = androidx.compose.runtime.mutableStateOf<String?>(null)
     fun prefs(c: Context, id: String) = c.getSharedPreferences("alerts_" + id, Context.MODE_PRIVATE)
@@ -19,17 +20,25 @@ internal object MessageAlerts {
     }
     fun open(c: Context, peer: String? = null): PendingIntent {
         val i = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (peer != null) i.putExtra("peer",peer)
+        if (peer != null) {
+            i.putExtra("peer",peer)
+            i.action="com.scp.messenger.CHAT."+peer
+        }
         return PendingIntent.getActivity(c,peer?.hashCode() ?: 0,i,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
     fun post(c: Context,id: String,peer: String) {
+        if (RelaySession.current()?.uid != id) return
         val p = prefs(c,id)
-        if ((visible && openPeer == peer) || !p.getBoolean("enabled",true) || p.getBoolean(peer,false)) return
+        if ((visible && resumed && openPeer == peer) || !p.getBoolean("enabled",true) || p.getBoolean(peer,false)) return
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val name = TrustedPeers(c,id).list().find { it.id == peer }?.username ?: return
         channels(c)
+        val sender = RelaySession.current()?.view?.value?.profiles?.get(peer)?.name?.let {
+            if (it.equals(name,true)) "@"+name else it+" (@"+name+")"
+        } ?: "@"+name
         val note = Notification.Builder(c,"incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle("@"+name).setContentText("Новое сообщение").setAutoCancel(true)
+            .setContentTitle(sender).setContentText("Новое сообщение от @"+name)
+            .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,peer)).build()
         c.getSystemService(NotificationManager::class.java)?.notify(peer,1,note)
     }
@@ -47,8 +56,8 @@ internal object MessageAlerts {
 
 class MessageService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var worker: Job? = null
-    private var owner: String? = null
+    private var session: RelaySession? = null
+    private var restoring: Job? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         MessageAlerts.channels(this)
@@ -57,39 +66,39 @@ class MessageService : Service() {
             .setContentText("Фоновый приём сообщений включён").setOngoing(true)
             .setContentIntent(MessageAlerts.open(this)).build())
         val requested = intent?.getStringExtra("account")
-        if (worker?.isActive == true && requested == owner) return START_STICKY
-        worker?.cancel()
-        owner = requested
-        worker = scope.launch {
-            val user = runCatching { LocalAuth(applicationContext).restoreLogin()?.user }.getOrNull()
-            if (user == null || (requested != null && user.getString("id") != requested)) {
-                stopSelf(startId)
-                return@launch
-            }
-            val id = user.getString("id")
-            val prefs = MessageAlerts.prefs(applicationContext,id)
-            val key = java.security.MessageDigest.getInstance("SHA-256").digest(("local\n"+id).toByteArray())
-                .joinToString("") { "%02x".format(it.toInt() and 255) }
-            val store = LocalStore(applicationContext,key)
-            store.alertAccount = id
-            try {
-                var client: InternetTransport? = null
-                while (isActive && prefs.getBoolean("background",true)) {
-                    if (MessageAlerts.visible) { client = null; delay(1500); continue }
-                    val pause = runCatching {
-                        val relay = client ?: InternetTransport(id,user.getString("username"),DirectoryClient(),
-                            TrustedPeers(applicationContext,id),store).also { client = it }
-                        synchronized(MessageAlerts.relayLock) {
-                            if (!MessageAlerts.visible && isActive) relay.step(background = true)
-                        }
-                        relay.sleepMs
-                    }.getOrDefault(10000L)
-                    delay(pause.coerceAtLeast(100L))
+        restoring?.cancel()
+        val running = RelaySession.current()
+        if (running != null && (requested == null || running.uid == requested)) {
+            attach(running,startId)
+        } else {
+            restoring=scope.launch {
+                val user=runCatching { LocalAuth(applicationContext).restoreLogin()?.user }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (user == null || (requested != null && requested != user.getString("id"))) {
+                        stopSelf(startId)
+                    } else {
+                        val id=user.getString("id")
+                        val key=java.security.MessageDigest.getInstance("SHA-256").digest(("local\n"+id).toByteArray())
+                            .joinToString("") { "%02x".format(it.toInt() and 255) }
+                        attach(RelaySession.connect(applicationContext,id,user.getString("username"),key),startId)
+                    }
                 }
-            } finally { store.close() }
-            stopSelf(startId)
+            }
         }
         return START_STICKY
     }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    private fun attach(next: RelaySession,startId:Int) {
+        if (!MessageAlerts.prefs(this,next.uid).getBoolean("background",true)) {
+            stopSelf(startId)
+            return
+        }
+        if (session !== next) session?.hold(false,false)
+        session=next
+        next.hold(false,true)
+    }
+    override fun onDestroy() {
+        session?.hold(false,false)
+        scope.cancel()
+        super.onDestroy()
+    }
 }

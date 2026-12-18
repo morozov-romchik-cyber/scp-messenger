@@ -108,9 +108,11 @@ class MainActivity : ComponentActivity() {
                         .joinToString("") { "%02x".format(it.toInt() and 255) }
                     val store = remember(accountKey) { LocalStore(applicationContext, accountKey).apply { alertAccount = user.getString("id") } }
                     DisposableEffect(store) { onDispose { store.close() } }
-                    ScpApp(store, user, weather, changeWeather) {
+                    val session = remember(accountKey) { RelaySession.connect(applicationContext,user.getString("id"),user.getString("username"),accountKey) }
+                    ScpApp(store, session, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess {
                             store.alertAccount = null
+                            RelaySession.clear()
                             MessageAlerts.stop(applicationContext)
                             getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
                             account = null }.onFailure {
@@ -138,7 +140,7 @@ private data class Chat(val name: String, val id: String = "", val message: Stri
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
+private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
@@ -165,7 +167,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val favorite = Chat(name = tr("Избранное"), id = FAVORITES_ID, message = tr("Личный архив"), time = "", online = false, unread = 0, symbol = "★")
     val scope = rememberCoroutineScope()
     var transport by remember { mutableStateOf<LanTransport?>(null) }
-    val wakeRelay = remember(store) { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+    val wakeRelay = session.wake
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var historyRevision by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
@@ -389,6 +391,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         var discovery: NearbyDiscovery? = null
         fun start() {
             MessageAlerts.visible = true
+            session.hold(true,true)
             MessageAlerts.start(context,user.getString("id"))
             trusted = trust.list()
             historyRevision++
@@ -398,6 +401,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
         fun stop() {
             MessageAlerts.visible = false
+            session.hold(true,false)
             transport?.close()
             transport = null
             discovery?.close()
@@ -406,6 +410,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_RESUME -> MessageAlerts.resumed = true
+                Lifecycle.Event.ON_PAUSE -> MessageAlerts.resumed = false
                 Lifecycle.Event.ON_START -> start()
                 Lifecycle.Event.ON_STOP -> stop()
                 else -> Unit
@@ -447,6 +453,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
     }
     val activeChatId = selectedChat?.id
+    LaunchedEffect(activeChatId) {
+        if (activeChatId != null && activeChatId != FAVORITES_ID) session.profile(activeChatId)
+    }
     LaunchedEffect(activeChatId) { selectionIds = emptySet(); replyItem = null; actionItem = null; editingItem = null; pendingAttachment = null; pendingAttachmentPeer = null }
     LaunchedEffect(replyItem?.id, editingItem?.id) { if(replyItem != null || editingItem != null) composerFocus.requestFocus() }
     fun cancelEditing() { editingItem = null; message = savedDraft; savedDraft = "" }
@@ -489,29 +498,31 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             delay(3000)
         }
     }
-    LaunchedEffect(transport, globalDirectory.configured) {
-        if(transport==null || !globalDirectory.configured) {
-            globalOnline = emptySet()
-            return@LaunchedEffect
+    var typingDeadlines by remember(session) { mutableStateOf(emptyMap<String,Long>()) }
+    var typingPeers by remember(session) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(typingDeadlines) {
+        while (true) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val pending = typingDeadlines.filterValues { it > now }
+            typingPeers = pending.keys.toSet()
+            val next = pending.values.minOrNull() ?: break
+            delay((next - now).coerceAtLeast(1L))
         }
-        val created=withContext(Dispatchers.IO){runCatching{InternetTransport(user.getString("id"),user.getString("username"),globalDirectory,trust,store)}}
-        val internet=created.getOrElse { globalTransportStatus = "Интернет-канал: " + (it.message ?: "ошибка ключа"); return@LaunchedEffect }
-        while(true){
-            val result=withContext(Dispatchers.IO){runCatching{ synchronized(MessageAlerts.relayLock) { internet.step() } }}
-            if(result.isSuccess) {
-                onRelay = internet.acceptedIds()
-                globalOnline = internet.onlinePeers
+    }
+    LaunchedEffect(session) {
+        var seen = -1L
+        session.view.collect { state ->
+            onRelay = state.accepted
+            globalOnline = state.online
+            globalRequests = state.requests
+            globalPeerStatuses = state.statuses
+            globalTransportStatus = state.status
+            typingDeadlines = state.typing
+            if (state.profiles.isNotEmpty()) publicProfiles = publicProfiles + state.profiles
+            if (seen != state.revision) {
+                seen = state.revision
                 trusted = trust.list()
-                globalRequests = internet.incomingRequests
-                globalPeerStatuses = internet.peerStatuses
-                globalTransportStatus = "Ваш адрес: @" + internet.networkName + (internet.warning?.let { " • " + it } ?: " • Интернет-канал подключён")
-                if(result.getOrDefault(false)) historyRevision++
-            } else {
-                globalOnline = emptySet()
-                globalTransportStatus = "Интернет-канал: " + (result.exceptionOrNull()?.message ?: "нет ответа").take(160)
-            }
-            kotlinx.coroutines.withTimeoutOrNull(if (result.isSuccess) internet.sleepMs else 8000L) {
-                wakeRelay.receive()
+                historyRevision++
             }
         }
     }
@@ -665,7 +676,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text(if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
+                                        Text(if (peer.id in typingPeers) "Печатает…" else if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
                                         Text("SECURE CHANNEL", color = Muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                     }
                                     if (tab == 1) IconButton(onClick = { removing = peer }) {
@@ -752,7 +763,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
                         val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
-                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
+                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (chat.id in typingPeers) "Печатает…" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
@@ -840,7 +851,10 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     IconButton(onClick = { finishVoice() }) { Icon(Icons.Default.Send, tr("Отправить")) }
                 } else Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
-                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
+                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
+                        message = it
+                        if (it.isNotBlank() && chat.id != FAVORITES_ID && showOnline) session.typing(chat.id)
+                    } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
                         Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
                             if (!sending) awaitEachGesture {
@@ -895,13 +909,19 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     }
     profileTarget?.let { target ->
         val profile = publicProfiles[target.id]
+        var waiting by remember(target.id) { mutableStateOf(true) }
+        LaunchedEffect(target.id) {
+            session.profile(target.id)
+            delay(12000L)
+            waiting = false
+        }
         AlertDialog(onDismissRequest={profileTarget=null},title={Text(tr("Профиль"))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
                 Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Text("@"+target.name,color=Muted)
                 if(profile?.description?.isNotBlank()==true) Text(profile.description,color=White)
-                if(profile==null) Text("Профиль пока не получен. Собеседник должен быть в сети.",color=Muted,fontSize=12.sp)
+                if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
         },confirmButton={TextButton(onClick={profileTarget=null}){Text(tr("Закрыть"))}})
     }
@@ -1196,6 +1216,11 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 })
             }
             Text("Колокольчик в чате отключает уведомления только для него.",color=Muted,fontSize=12.sp)
+            TextButton(onClick = {
+                profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,profileContext.packageName)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,"incoming"))
+            }) { Text("Настройки сообщений в Android") }
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("Принимать в фоне",Modifier.weight(1f),color=White)
                 Switch(checked=background,onCheckedChange={ value ->

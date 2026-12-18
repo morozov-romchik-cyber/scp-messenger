@@ -1,0 +1,97 @@
+package com.scp.messenger
+
+import android.content.Context
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+internal data class RelayView(
+    val revision: Long = 0,
+    val status: String = "Подключение…",
+    val accepted: Set<String> = emptySet(),
+    val online: Set<String> = emptySet(),
+    val requests: List<DirectoryEntry> = emptyList(),
+    val statuses: Map<String,String> = emptyMap(),
+    val typing: Map<String,Long> = emptyMap(),
+    val profiles: Map<String,PublicProfile> = emptyMap()
+)
+
+// One worker per signed-in account. A service and an activity can both hold it.
+internal class RelaySession(context: Context, val uid: String, val name: String, val dbKey: String) {
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private var worker: Job? = null
+    private var ui = false
+    private var service = false
+    val view = MutableStateFlow(RelayView())
+    val wake = Channel<Unit>(Channel.CONFLATED)
+    private val typingRequest = java.util.concurrent.atomic.AtomicReference<Pair<String,Long>?>(null)
+    private val profileRequest = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private var lastTyped = 0L
+    private var lastPeer = ""
+    fun typing(peer: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastPeer == peer && now-lastTyped < 3500L) return
+        lastPeer=peer
+        lastTyped=now
+        typingRequest.set(peer to now)
+        wake.trySend(Unit)
+    }
+    fun profile(peer: String) {
+        profileRequest.set(peer)
+        wake.trySend(Unit)
+    }
+    @Synchronized fun hold(foreground: Boolean, enabled: Boolean) {
+        if (foreground) ui=enabled else service=enabled
+        if (!ui && !service) {
+            worker?.cancel()
+            worker=null
+        } else if (worker?.isActive != true && scope.isActive) {
+            worker=scope.launch { runRelay() }
+        }
+        wake.trySend(Unit)
+    }
+    private suspend fun runRelay() {
+        val storage = LocalStore(app,dbKey)
+        storage.alertAccount=uid
+        val peers=TrustedPeers(app,uid)
+        var client: InternetTransport?=null
+        var revision=view.value.revision
+        try {
+            while (currentCoroutineContext().isActive) {
+                val pause = try {
+                    val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
+                    val bg = !MessageAlerts.visible
+                    val type = typingRequest.getAndSet(null)
+                    val ask = profileRequest.getAndSet(null)
+                    val changed = synchronized(MessageAlerts.relayLock) {
+                        if (storage.alertAccount == null) false else relay.step(bg,type,ask)
+                    }
+                    if (changed) revision++
+                    val label="Ваш адрес: @"+relay.networkName+" • "+(relay.warning ?: "Интернет-канал подключён")
+                    view.value=RelayView(revision,label,relay.acceptedIds(),relay.onlinePeers,relay.incomingRequests,
+                        relay.peerStatuses,relay.typingUntil.toMap(),relay.remoteProfiles.toMap())
+                    relay.sleepMs
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    view.value=view.value.copy(status="Интернет-канал: "+(e.message ?: "нет ответа").take(130),online=emptySet())
+                    3500L
+                }
+                withTimeoutOrNull(pause.coerceAtLeast(20L)) { wake.receive() }
+            }
+        } finally { storage.alertAccount=null; storage.close() }
+    }
+    companion object {
+        @Volatile private var active: RelaySession?=null
+        @Synchronized fun connect(c:Context,id:String,name:String,key:String):RelaySession {
+            active?.let { if (it.uid==id && it.dbKey==key) return it }
+            clear()
+            return RelaySession(c,id,name,key).also { active=it }
+        }
+        fun current()=active
+        @Synchronized fun clear() {
+            active?.scope?.cancel()
+            active=null
+        }
+    }
+}

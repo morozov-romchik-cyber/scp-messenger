@@ -99,5 +99,13 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   assert.equal(hidden.body.item.id,first.id);
   assert.equal(hidden.body.quietSupported,true);
   assert.ok(!(await poll(c)).online.includes(a.id));
+  const last=randomUUID();
+  assert.equal((await call(c,"send",a.id,last,data)).status,201);
+  assert.equal((await call(b,"ackNext",c.id,first.id)).body.item,null);
+  assert.equal((await poll(a)).item.id,first.id);
+  const chained=await call(a,"ackNext",c.id,first.id);
+  assert.equal(chained.body.item.id,last);
+  assert.equal((await poll(a)).item.id,last);
+  assert.equal((await call(a,"ackNext",c.id,last)).body.item,null);
   db.close();
 });

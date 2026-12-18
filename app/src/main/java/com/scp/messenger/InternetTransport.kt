@@ -39,6 +39,16 @@ internal class InternetTransport(
     private val oaep=OAEPParameterSpec("SHA-256","MGF1",MGF1ParameterSpec.SHA1,PSource.PSpecified.DEFAULT)
     private val keys=mutableMapOf<String,java.security.PublicKey>()
     companion object { const val MAX_VOICE = 88000L }
+    val typingUntil = mutableMapOf<String,Long>()
+    val remoteProfiles = mutableMapOf<String,PublicProfile>()
+    private val profileSent = mutableMapOf<String,Long>()
+    private val asked = mutableMapOf<String,Long>()
+    private var profilePending: String? = null
+    private var typed: Pair<String,Long>? = null
+    private var prefetched: JSONObject? = null
+    private var canChain = false
+    private var chainCount = 0
+    private var wasBackground = false
     private var nextPoll = 0L
     private var activeUntil = 0L
     private var blockedUntil = 0L
@@ -142,7 +152,11 @@ internal class InternetTransport(
         check(clock() >= blockedUntil) { "Сервер занят, повторим автоматически" }
         val result = directory.request("/v1/relay",b,262144)
         recent.addLast(clock())
-        while (recent.isNotEmpty() && clock() - recent.first > 241000L) recent.removeFirst()
+        while (recent.isNotEmpty() && clock() - recent.first > 60000L) recent.removeFirst()
+        if (result.first == 429 && result.second.optString("error") == "mailbox_full") {
+            // A full outbox must not prevent polling and acknowledging incoming items.
+            error("Очередь сервера заполнена")
+        }
         if (result.first == 429) {
             blockedUntil = clock() + 6000L
             error(if (result.second.optString("error") == "mailbox_full") "Очередь сервера заполнена" else "Лимит запросов сервера, повторим автоматически")
@@ -213,8 +227,13 @@ internal class InternetTransport(
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
     private fun clipId(target:String,index:Int) =
         UUID.nameUUIDFromBytes("scp-clip-v1:$target:$index".toByteArray(Charsets.UTF_8)).toString()
+    private var historyChanged = false
     private var quietSupported = true
     private fun poll(background:Boolean):Boolean{
+        val queued = prefetched
+        prefetched = null
+        if (queued != null) return consume(queued)
+        chainCount = 0
         val quiet = background && quietSupported
         val first = request(if (quiet) "quiet" else "poll")
         val (status,response) = if (quiet && first.first == 400) {
@@ -224,7 +243,10 @@ internal class InternetTransport(
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
         quietSupported = response.optBoolean("quietSupported")
         updateContacts(response)
-        val item=response.optJSONObject("item")?:return false
+        canChain = response.optBoolean("ackNext")
+        return consume(response.optJSONObject("item") ?: return false)
+    }
+    private fun consume(item:JSONObject):Boolean {
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
         require(sender.matches(Regex("[0-9a-f]{64}")) && item.getString("recipient")==identity.fingerprint)
         if(trust.isBlocked(sender)){ request("ack",sender,id);return false }
@@ -263,7 +285,30 @@ internal class InternetTransport(
                 request("defer",sender,id); return false
             }
         }
+        historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
+            "typing" -> {
+                val age = System.currentTimeMillis() - payload.optLong("time")
+                if (age in -3000L..5999L) typingUntil[sender] = clock() + 6000L - maxOf(0L,age)
+            }
+            "profileRequest" -> {
+                // Do not share the profile with an unknown key or a blocked contact.
+                if (known && clock() - (profileSent[sender] ?: -30000L) >= 10000L) {
+                    val profile = store.myProfile(networkName)
+                    sendEnvelope(sender,UUID.randomUUID().toString(),JSONObject()
+                        .put("kind","profile").put("card",profile))
+                    profileSent[sender] = clock()
+                }
+            }
+            "profile" -> {
+                val contact = trust.list().firstOrNull { it.id == sender }
+                if (contact != null) runCatching {
+                    val card = payload.getJSONObject("card")
+                    val parsed = PublicProfile.parse(card,contact.username)
+                    store.cacheProfile(sender,card)
+                    remoteProfiles[sender] = parsed
+                }
+            }
             "receipt" -> {
                 val target=UUID.fromString(payload.getString("target")).toString()
                 store.acknowledge(sender,target)
@@ -278,6 +323,7 @@ internal class InternetTransport(
                     "offered","file",false,payload.getLong("size"))
                 val bytes = Base64.getUrlDecoder().decode(payload.getString("block"))
                 if (store.collectVideo(note,index,bytes)) {
+                    historyChanged = true
                     sendEnvelope(sender,receiptId(sender,target),JSONObject().put("kind","receipt").put("target",target))
                 }
             }
@@ -290,6 +336,7 @@ internal class InternetTransport(
                 sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id))
             }
             "text" -> {
+                typingUntil.remove(sender)
                 val body=payload.getString("body")
                 require(body.isNotBlank() && body.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES)
                 val reply=payload.optString("replyTo").takeIf{it.isNotEmpty()}?.let{UUID.fromString(it).toString()}
@@ -314,11 +361,42 @@ internal class InternetTransport(
             }
             else -> {request("ack",sender,id);return false}
         }
-        val (ack,_)=request("ack",sender,id);require(ack==200)
+        val chain = canChain && chainCount < 8
+        val (ack,result)=request(if (chain) "ackNext" else "ack",sender,id)
+        require(ack==200)
+        if (chain) {
+            prefetched=result.optJSONObject("item")
+            chainCount++
+        }
         return true
     }
     /** Called serially on an IO dispatcher, shared between the UI and background service. */
-    fun step(background:Boolean = false):Boolean {
+    private fun sendSignals() {
+        if (blockedUntil > clock()) return
+        val requestPeer=profilePending
+        if (requestPeer != null) {
+            val peer=trust.list().find { it.id==requestPeer }
+            if (peer != null && !trust.isBlocked(peer.id)) {
+                if (remoteProfiles[peer.id] == null) store.cachedProfile(peer)?.let { remoteProfiles[peer.id]=it }
+                if (clock() - (asked[peer.id] ?: -15000L) >= 10000L) {
+                    sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","profileRequest"))
+                    asked[peer.id]=clock()
+                }
+            }
+            profilePending=null
+        }
+        val signal=typed ?: return
+        typed=null
+        val peer=signal.first
+        if (clock()-signal.second < 2500L && peer in onlinePeers && !trust.isBlocked(peer) && recent.size < 92) {
+            sendEnvelope(peer,UUID.randomUUID().toString(),JSONObject().put("kind","typing").put("time",System.currentTimeMillis()))
+        }
+    }
+    fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
+        if (background != wasBackground) { wasBackground=background; nextPoll=0L }
+        if (typing != null) typed=typing
+        if (profile != null) profilePending=profile
+        typingUntil.entries.removeAll { it.value <= clock() }
         sleepMs = 5000L
         if (clock() < blockedUntil) {
             sleepMs = blockedUntil - clock()
@@ -328,7 +406,13 @@ internal class InternetTransport(
         warning = null
         // Wake-ups from the composer flush immediately, without an extra poll.
         var sent = 0
-        while (sent < 3 && flushOne()) sent++
+        if (flushOne()) sent++
+        if (!background) runCatching { sendSignals() }.onFailure {
+            if (profilePending != null) {
+                profilePending = null
+                warning = "Не удалось запросить профиль"
+            }
+        }
         if (sent > 0) {
             activeUntil = clock() + 15000L
             if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+300L)
@@ -337,8 +421,9 @@ internal class InternetTransport(
         if (clock() >= nextPoll && clock() >= blockedUntil) {
             var received = false
             try {
+                historyChanged = false
                 received = poll(background)
-                changed = received
+                changed = historyChanged
                 if (received) activeUntil = clock() + 15000L
                 if (!received) syncContacts()
             } catch (e: Exception) {
@@ -348,15 +433,20 @@ internal class InternetTransport(
             nextPoll = clock() + when {
                 warning != null -> 4000L
                 received -> 25L
-                background -> 8000L
-                recent.size >= 90 -> 6500L
+                recent.size >= 105 -> 4000L
+                background -> 2200L
+                recent.size >= 90 -> 2100L
                 clock() < activeUntil -> 400L
-                recent.size < 55 -> 1500L
-                else -> 4500L
+                recent.size < 65 -> 1000L
+                else -> 1500L
             }
+        }
+        if (sent > 0 && prefetched == null) {
+            while (sent < 3 && flushOne()) sent++
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
+            prefetched != null -> 20L
             sent == 3 -> 33L
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
@@ -417,6 +507,7 @@ internal class InternetTransport(
                 if (complete) peerStatuses = peerStatuses - peer.id
                 lastSentPeer = peer.id
                 if (complete) submitted[item.id]=now
+                if (item.kind == "text" && typed?.first == peer.id) typed=null
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
             } else {

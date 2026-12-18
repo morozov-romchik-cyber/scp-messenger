@@ -25,6 +25,17 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
     private val cipher = HistoryCipher(accountKey)
 
+    private val cards = app.getSharedPreferences("profile_cache_"+accountKey,Context.MODE_PRIVATE)
+    internal fun myProfile(username:String):JSONObject =
+        ProfileAppearance(app,requireNotNull(alertAccount)).publicProfile(username)
+    internal fun cacheProfile(peer:String,json:JSONObject) {
+        cards.edit().putString(peer,cipher.encrypt("public-profile",peer,json.toString())).apply()
+    }
+    internal fun cachedProfile(peer:TrustedPeer):PublicProfile? = runCatching {
+        val data=cards.getString(peer.id,null) ?: return null
+        PublicProfile.parse(JSONObject(cipher.decrypt("public-profile",peer.id,data)),peer.username)
+    }.getOrNull()
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         // This PRAGMA returns a result row; execSQL can reject it on Android SQLite.
