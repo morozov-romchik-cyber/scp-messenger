@@ -32,9 +32,44 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
 
 @Composable
 internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth()) {
+    val owner=androidx.compose.ui.platform.LocalContext.current as? androidx.lifecycle.LifecycleOwner
+    var visible by remember(id,owner){mutableStateOf(owner==null)}
+    var self by remember(id){mutableStateOf<JSONObject?>(null)}
+    var opened by remember(id){mutableStateOf(false)}
+    DisposableEffect(owner,id) {
+        val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+            when(event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> visible=true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { visible=false;opened=false;self=null }
+                else -> Unit
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose {owner?.lifecycle?.removeObserver(observer)}
+    }
+    if(!visible)return
+    LaunchedEffect(id,opened) {
+        while(isActive) {
+            val record=withContext(Dispatchers.IO){runCatching { personnel(id,null,"inspect") }.getOrNull()}
+            self=record?.takeIf {
+                it.optString("actor") in setOf("sysadmin","admin","moderator") &&
+                    it.optString("actor")==it.optString("role") && it.optInt("blocked",1)==0
+            }
+            if(self==null)opened=false
+            delay(if(opened) 30000L else 90000L)
+        }
+    }
+    val verified=self ?: return
+    TerminalKey("02  //  STAFF","Админпанель",modifier){self=null;opened=true}
+    if(opened)key(id,verified.getString("actor")) {
+        StaffDialog(id,verified){opened=false}
+    }
+}
+
+@Composable
+private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
+    val actor=self.getString("actor")
     val scope=rememberCoroutineScope()
-    var self by remember(id) { mutableStateOf<JSONObject?>(null) }
-    var opened by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<DirectoryEntry?>(null) }
@@ -43,28 +78,6 @@ internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth())
     var level by remember { mutableStateOf(1) }
     var error by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    var retry by remember(id){mutableStateOf(0)}
-    var reason by remember(id){mutableStateOf("")}
-    TerminalKey("02  //  STAFF","Админпанель",modifier){opened=true}
-    if(!opened)return
-    LaunchedEffect(id,retry) {
-        reason=""
-        val result=withContext(Dispatchers.IO) { runCatching { personnel(id,null,"inspect") } }
-        self=result.getOrNull()
-        reason=result.exceptionOrNull()?.message.orEmpty()
-    }
-    fun closePanel(){opened=false;self=null;reason="";card=null;target=null;search="";error=""}
-    val actor=self?.optString("actor").orEmpty()
-    if(actor !in setOf("sysadmin","admin","moderator")) {
-        AlertDialog(onDismissRequest={closePanel()},containerColor=androidx.compose.ui.graphics.Color(0xff111111),
-            title={Column{TerminalCode("SCP FOUNDATION   //   STAFF");Text("Админпанель")}},
-            text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                if(reason.isEmpty()){Text("Проверяем доступ…");LinearProgressIndicator(Modifier.fillMaxWidth())}
-                else {Text(reason);Text("Нужны права модератора, администратора или владельца в реестре сервера. Локальный допуск L5 не открывает панель.") }
-            }},confirmButton={if(reason.isNotEmpty())TextButton(onClick={retry++}){Text("Повторить")}},
-            dismissButton={TextButton(onClick={closePanel()}){Text("Закрыть")}})
-        return
-    }
     fun runAction(action:String) {
         if(busy) return
         val selected=target
@@ -109,7 +122,7 @@ internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth())
                         Text("Уровень допуска L"+level)
                         Row {
                             TextButton(onClick={level--},enabled=level>1){Text("−")}
-                            TextButton(onClick={level++},enabled=level<(self?.optInt("clearance") ?: 1)){Text("+")}
+                            TextButton(onClick={level++},enabled=level<(self.optInt("clearance",1))){Text("+")}
                         }
                         Button(enabled=!busy,onClick={confirm=role+":"+level}) {Text("Сохранить права")}
                     }

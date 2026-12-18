@@ -41,5 +41,17 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(a,b,"admin:4")).body.clearance,4);
   assert.equal((await staff(b,c,"helper:5")).status,403);
   assert.equal((await staff(b,c,"helper:3")).status,200);
+  assert.equal((await staff(c,c,"inspect")).status,403);
+  for (const role of ["moderator","admin","user"]) {
+    assert.equal((await staff(a,b,role+":3")).status,200);
+    const probe=await staff(b,b,"inspect");
+    if(role==="user") assert.equal(probe.status,403);
+    else {
+      assert.equal(probe.body.actor,role);
+      assert.equal(probe.body.role,role);
+      assert.equal(probe.body.blocked,0);
+    }
+  }
+  assert.equal((await staff(a,a,"inspect")).body.actor,"sysadmin");
   db.close();
 });
