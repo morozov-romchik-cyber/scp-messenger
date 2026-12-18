@@ -1033,7 +1033,25 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
     val directory = remember { DirectoryClient() }
     val directoryScope = rememberCoroutineScope()
     var directoryBusy by remember { mutableStateOf(false) }
-    var directoryStatus by remember { mutableStateOf("Никнейм зарегистрирован локально") }
+    var directoryStatus by remember(user.optString("id")) { mutableStateOf("Проверка глобального никнейма…") }
+    LaunchedEffect(directory, user.optString("id"), user.optString("username")) {
+        if (directory.configured) {
+            directoryBusy = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val identity = PeerIdentity(user.getString("id"))
+                    val entry = directory.lookup(user.getString("username"))
+                    when {
+                        entry == null -> "Никнейм зарегистрирован локально"
+                        entry.fingerprint == identity.fingerprint -> "Глобальный никнейм подтверждён: @" + entry.username
+                        else -> "Никнейм принадлежит другому ключу"
+                    }
+                }
+            }
+            directoryStatus = result.getOrElse { "Не удалось проверить глобальный никнейм" }
+            directoryBusy = false
+        }
+    }
     var confirmClaim by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var showUpdateHistory by remember { mutableStateOf(false) }
