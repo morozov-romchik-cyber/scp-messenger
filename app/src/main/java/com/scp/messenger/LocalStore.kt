@@ -15,9 +15,9 @@ import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 
-data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L, val replyTo: String? = null, val replyPreview: String? = null, val reaction: String? = null, val peerReaction: String? = null, val forwarded: Boolean = false)
+data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L, val replyTo: String? = null, val replyPreview: String? = null, val reaction: String? = null, val peerReaction: String? = null, val forwarded: Boolean = false, val caption: String = "", val revision: Long = 0L)
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 7) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 8) {
     private val resolver = context.applicationContext.contentResolver
     private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
     private val cipher = HistoryCipher(accountKey)
@@ -29,13 +29,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT, file_size INTEGER NOT NULL DEFAULT -1, reply_to TEXT, reply_preview TEXT, reaction TEXT, peer_reaction TEXT, forwarded INTEGER NOT NULL DEFAULT 0, blob_ref TEXT, blob_peer TEXT)")
+        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT, file_size INTEGER NOT NULL DEFAULT -1, reply_to TEXT, reply_preview TEXT, reaction TEXT, peer_reaction TEXT, forwarded INTEGER NOT NULL DEFAULT 0, blob_ref TEXT, blob_peer TEXT, caption TEXT, revision INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..6 && newVersion == 7) { "Unsupported database migration" }
+        require(oldVersion in 1..7 && newVersion == 8) { "Unsupported database migration" }
         if (oldVersion == 1) {
             db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
             db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
@@ -62,6 +62,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if (oldVersion < 4) db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
         if (oldVersion < 5) db.execSQL("ALTER TABLE messages ADD COLUMN source TEXT")
         if (oldVersion < 6) db.execSQL("ALTER TABLE messages ADD COLUMN file_size INTEGER NOT NULL DEFAULT -1")
+        if (oldVersion < 7) {
         db.execSQL("ALTER TABLE messages ADD COLUMN reply_to TEXT")
         db.execSQL("ALTER TABLE messages ADD COLUMN reply_preview TEXT")
         db.execSQL("ALTER TABLE messages ADD COLUMN reaction TEXT")
@@ -69,6 +70,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         db.execSQL("ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE messages ADD COLUMN blob_ref TEXT")
         db.execSQL("ALTER TABLE messages ADD COLUMN blob_peer TEXT")
+        }
+        db.execSQL("ALTER TABLE messages ADD COLUMN caption TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
     }
 
     fun addContact(peer: String) {
@@ -112,6 +116,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             message.replyTo?.let { put("reply_to", it) }
             message.replyPreview?.let { put("reply_preview", cipher.encrypt(message.id + "-reply",message.peer,it)) }
             put("forwarded", if (message.forwarded) 1 else 0)
+            if(message.caption.isNotEmpty()) put("caption",cipher.encrypt(message.id+"-caption",message.peer,message.caption))
+            put("revision",message.revision)
             blob?.let { put("blob_ref",it.first); put("blob_peer",it.second) }
             if (source != null) put("source", source)
         }
@@ -164,7 +170,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private fun digestOriginal(uri: Uri): ByteArray = scanOriginal(uri).first
 
     /** Outgoing files and favorites retain a read-only document reference, never a private copy. */
-    fun saveAttachment(peer: String, name: String, uri: Uri): LocalMessage {
+    fun saveAttachment(peer: String, name: String, uri: Uri, caption: String = "", reply: LocalMessage? = null): LocalMessage {
+        require(caption.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES && (reply == null || reply.peer == peer))
         require(uri.scheme == "content")
         try {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -173,7 +180,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         val (hash, size) = scanOriginal(uri)
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
-            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size)
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.body?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())
         check(insert(message, encrypted)) { "Не удалось сохранить ссылку на файл" }
@@ -278,7 +285,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         require(current.kind=="file")
         val fresh = current.copy(id=UUID.randomUUID().toString(),peer=destination,outgoing=true,
             createdAt=System.currentTimeMillis(),state=if(destination=="local-favorites") "saved" else "pending",
-            replyTo=null,replyPreview=null,reaction=null,peerReaction=null,forwarded=true)
+            replyTo=null,replyPreview=null,reaction=null,peerReaction=null,forwarded=true,revision=0L)
         val original = original(current)
         if(original!=null) {
             require(MessageDigest.isEqual(digestOriginal(original.uri),original.hash)) { "Оригинал недоступен" }
@@ -355,13 +362,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         require(!item.outgoing && item.kind == "text")
         val old = message(item.peer,item.id)
         if (old != null) return !old.outgoing && (old.state in setOf("hidden","revoked") ||
-            (old.kind=="text" && old.body==item.body && old.replyTo==item.replyTo && old.replyPreview==item.replyPreview && old.forwarded==item.forwarded))
+            (old.kind=="text" && (old.revision>item.revision || old.body==item.body) && old.replyTo==item.replyTo && old.replyPreview==item.replyPreview && old.forwarded==item.forwarded))
         return insert(item)
     }
 
-    private fun queueControl(peer: String, op: String, target: String, emoji: String = "") {
+    private fun queueControl(peer: String, op: String, target: String, emoji: String = "", edit: String = "", revision: Long = 0L) {
         if(peer=="local-favorites") return
-        val body=JSONObject().put("op",op).put("target",target).put("emoji",emoji).toString()
+        val body=JSONObject().put("op",op).put("target",target).put("emoji",emoji).put("edit",edit).put("revision",revision).toString()
         check(insert(LocalMessage(UUID.randomUUID().toString(),peer,body,true,System.currentTimeMillis(),"pending","control")))
     }
 
@@ -369,7 +376,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(item.kind=="file" && item.state !in setOf("file_deleted","hidden","revoked")) deleteAttachment(item)
         check(writableDatabase.update("messages",ContentValues().apply {
             put("state",state); put("body",cipher.encrypt(item.id,item.peer,""))
-            putNull("reply_preview"); putNull("reaction"); putNull("peer_reaction"); putNull("source")
+            putNull("reply_preview"); putNull("reaction"); putNull("peer_reaction"); putNull("source"); putNull("caption")
         },"id = ? AND peer = ?",arrayOf(item.id,item.peer))==1)
     }
 
@@ -384,6 +391,27 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         try {
             hide(current.copy(state=if(current.kind=="file") "file_deleted" else current.state),if(everyone) "revoked" else "hidden")
             if(everyone) queueControl(current.peer,"delete",current.id)
+            db.setTransactionSuccessful()
+        } finally {db.endTransaction()}
+    }
+
+    @Synchronized fun editMessage(item: LocalMessage, replacement: String) {
+        val current=message(item.peer,item.id) ?: error("Сообщение не найдено")
+        require(current.outgoing && current.kind in setOf("text","file") && current.state !in setOf("hidden","revoked"))
+        require(replacement.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES && (current.kind=="file" || replacement.isNotBlank()))
+        if(replacement == (if(current.kind=="file") current.caption else current.body)) return
+        val version=current.revision+1
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val values=ContentValues().apply {
+                if(current.kind=="file") put("caption",cipher.encrypt(current.id+"-caption",current.peer,replacement))
+                else put("body",cipher.encrypt(current.id,current.peer,replacement))
+                put("revision",version)
+            }
+            check(db.update("messages",values,"id = ? AND peer = ? AND outgoing = 1",arrayOf(current.id,current.peer))==1)
+            // Always enqueue an edit, even for pending messages: an earlier send may be in flight.
+            queueControl(current.peer,"edit",current.id,edit=replacement,revision=version)
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
     }
@@ -415,6 +443,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             // A peer may revoke only its own incoming message, never ours or another chat's.
             if(target!=null && (target.outgoing || target.kind !in setOf("file","text"))) return false
             if(target?.kind=="file" && target.state !in setOf("file_deleted","hidden","revoked")) deleteAttachment(target)
+        } else if(action=="edit") {
+            if(target==null || target.outgoing || target.kind !in setOf("file","text")) return false
+            val value=op.getString("edit")
+            require(op.getLong("revision")>0 && value.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES && (target.kind=="file" || value.isNotBlank()))
         } else if(action=="reaction") {
             require(emoji.isEmpty() || emoji in REACTIONS)
             if(target==null || target.kind !in setOf("file","text")) return false
@@ -425,7 +457,14 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             if(action=="delete") {
                 if(target==null) check(insert(LocalMessage(targetId,peer,"",false,time,"revoked")))
                 else hide(target.copy(state=if(target.kind=="file") "file_deleted" else target.state),"revoked")
-            } else if(target!=null && target.state !in setOf("hidden","revoked")) {
+            } else if(action=="edit" && target!=null && target.state !in setOf("hidden","revoked")) {
+                val version=op.getLong("revision")
+                if(version>target.revision) check(db.update("messages",ContentValues().apply {
+                    val value=op.getString("edit")
+                    if(target.kind=="file") put("caption",cipher.encrypt(target.id+"-caption",peer,value)) else put("body",cipher.encrypt(target.id,peer,value))
+                    put("revision",version)
+                },"id = ? AND peer = ? AND outgoing = 0",arrayOf(targetId,peer))==1)
+            } else if(action=="reaction" && target!=null && target.state !in setOf("hidden","revoked")) {
                 check(db.update("messages",ContentValues().apply { put("peer_reaction",emoji) },"id = ? AND peer = ?",arrayOf(targetId,peer))==1)
             }
             check(insert(LocalMessage(id,peer,body,false,time,"delivered","control")))
@@ -436,9 +475,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     private fun read(selection: String, args: Array<String>): List<LocalMessage> {
         val result = mutableListOf<LocalMessage>()
-        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size", "reply_to", "reply_preview", "reaction", "peer_reaction", "forwarded"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
+        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size", "reply_to", "reply_preview", "reaction", "peer_reaction", "forwarded", "caption", "revision"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
             while (cursor.moveToNext()) {
-                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6), !cursor.isNull(7), cursor.getLong(8), cursor.getString(9), if(cursor.isNull(10)) null else cipher.decrypt(cursor.getString(0)+"-reply",cursor.getString(1),cursor.getString(10)), cursor.getString(11)?.takeIf { it.isNotEmpty() }, cursor.getString(12)?.takeIf { it.isNotEmpty() }, cursor.getInt(13)!=0))
+                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6), !cursor.isNull(7), cursor.getLong(8), cursor.getString(9), if(cursor.isNull(10)) null else cipher.decrypt(cursor.getString(0)+"-reply",cursor.getString(1),cursor.getString(10)), cursor.getString(11)?.takeIf { it.isNotEmpty() }, cursor.getString(12)?.takeIf { it.isNotEmpty() }, cursor.getInt(13)!=0, if(cursor.isNull(14)) "" else cipher.decrypt(cursor.getString(0)+"-caption",cursor.getString(1),cursor.getString(14)), cursor.getLong(15)))
             }
         }
         return result
