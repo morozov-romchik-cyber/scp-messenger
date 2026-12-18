@@ -34,7 +34,10 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             c.instanceFollowRedirects = false
             c.useCaches = false
             c.setRequestProperty("Accept", "application/json")
-            if (supabase) c.setRequestProperty("Authorization", "Bearer " + BuildConfig.SUPABASE_ANON_KEY)
+            if (supabase) {
+                c.setRequestProperty("Authorization", "Bearer " + BuildConfig.SUPABASE_ANON_KEY)
+                c.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            }
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 c.requestMethod = "POST"
@@ -55,7 +58,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
                     n += read
                 }
                 require(n <= maxResponse) { "Ответ реестра слишком большой" }
-                JSONObject(String(buffer, 0, n, Charsets.UTF_8))
+                runCatching { JSONObject(String(buffer, 0, n, Charsets.UTF_8)) }.getOrElse { error("Некорректный ответ реестра (HTTP $status)") }
             } ?: JSONObject()
             return status to result
         } catch (e: java.net.SocketTimeoutException) {
@@ -80,8 +83,8 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
     fun lookup(username: String): DirectoryEntry? {
         val name = normalize(username)
         val (status, body) = request("/v1/lookup?username=" + URLEncoder.encode(name, "UTF-8"))
-        if (status == 404) return null
-        require(status == 200) { "Глобальный поиск недоступен" }
+        if (status == 404 && body.optString("error") == "not_found") return null
+        require(status == 200) { "Глобальный поиск недоступен (HTTP $status)" }
         return entry(body, name)
     }
 
@@ -92,7 +95,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             409 -> error("Никнейм занят или ключ уже зарегистрирован")
             403 -> error("Этот никнейм зарезервирован")
         }
-        require(status == 200 || status == 201) { "Не удалось подтвердить никнейм" }
+        require(status == 200 || status == 201) { "Не удалось подтвердить никнейм (HTTP $status)" }
         return entry(body, name).also { require(it.fingerprint == identity.fingerprint) }
     }
 }
