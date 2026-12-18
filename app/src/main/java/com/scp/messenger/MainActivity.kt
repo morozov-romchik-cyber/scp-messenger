@@ -225,6 +225,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val trust = remember(user.getString("id")) { TrustedPeers(context, user.getString("id")) }
     var trusted by remember(trust) { mutableStateOf(trust.list()) }
     var approving by remember { mutableStateOf<NearbyPeer?>(null) }
+    var approvingGlobal by remember { mutableStateOf<DirectoryEntry?>(null) }
     var removing by remember { mutableStateOf<TrustedPeer?>(null) }
     var trustError by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(emptyList<NearbyPeer>()) }
@@ -367,6 +368,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Text("Публичный ключ зарегистрирован; сетевой статус неизвестен", color = Muted, fontSize = 11.sp)
                                     Text("Ключ: " + entry.fingerprint.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                     Text("Подключение через интернет ещё не реализовано.", color = Muted, fontSize = 11.sp)
+                                    val already=trusted.any{it.id==entry.fingerprint}
+                                    val conflict=trusted.any{it.id!=entry.fingerprint && it.username.equals(entry.username,true)}
+                                    if(already) Text("Контакт уже добавлен",color=White,fontSize=12.sp)
+                                    else if(conflict) Text("Никнейм связан с другим доверенным ключом",color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+                                    else if(!entry.username.equals(user.optString("username"),true)) TextButton(onClick={approvingGlobal=entry}){Text(tr("Проверить и добавить"))}
                                 }
                             }
                         }
@@ -607,6 +613,18 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             text = { Text(tr("Выбрано: ") + batch.size + ". " + if(everyone) "Сообщения будут удалены у собеседника после доставки команды. Уже экспортированные файлы удалить нельзя." else "Сообщения исчезнут только на этом устройстве. Оригиналы файлов вне приложения останутся.") },
             confirmButton = { TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.deleteMessage(it,everyone) } } }) { Text(if(actionBusy) tr("Удаление…") else tr("Удалить")) } },
             dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text(tr("Отмена")) } })
+    }
+    approvingGlobal?.let { entry ->
+        AlertDialog(onDismissRequest={approvingGlobal=null},title={Text("Проверка @"+entry.username)},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("Сравните этот отпечаток с отпечатком в профиле друга через доверенный канал. Регистрация никнейма сама по себе не подтверждает личность.")
+                SelectionContainer{Text(entry.fingerprint.chunked(4).joinToString(" "),fontFamily=FontFamily.Monospace,fontSize=13.sp)}
+                Text("Контакт можно сохранить сейчас. Глобальный транспорт пока не подключён.",color=Muted,fontSize=12.sp)
+            }
+        },confirmButton={TextButton(enabled=trusted.none{it.id!=entry.fingerprint && it.username.equals(entry.username,true)},onClick={
+            runCatching{trust.approveIdentity(TrustedPeer(entry.fingerprint,entry.username))}.onSuccess{trusted=trust.list();trustError=""}.onFailure{trustError="Не удалось сохранить контакт"}
+            approvingGlobal=null
+        }){Text("Отпечаток совпадает")}},dismissButton={TextButton(onClick={approvingGlobal=null}){Text(tr("Отмена"))}})
     }
     approving?.let { peer ->
         AlertDialog(onDismissRequest = { approving = null }, title = { Text("Проверка @" + peer.username) }, text = {

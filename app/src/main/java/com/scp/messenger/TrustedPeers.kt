@@ -17,7 +17,9 @@ class TrustedPeers(context: Context, accountId: String) {
         TrustedPeer(id, name)
     }.sortedBy { it.username.lowercase() }
 
-    @Synchronized fun approve(peer: NearbyPeer) {
+    @Synchronized fun approve(peer: NearbyPeer) = approveIdentity(TrustedPeer(peer.id,peer.username))
+
+    @Synchronized fun approveIdentity(peer: TrustedPeer) {
         require(peer.id.matches(Regex("[0-9a-f]{64}")))
         require(peer.username.matches(Regex("[a-zA-Z0-9_]{3,32}")))
         require(list().none { it.id != peer.id && it.username.equals(peer.username, true) }) { "Никнейм уже связан с другим ключом" }
