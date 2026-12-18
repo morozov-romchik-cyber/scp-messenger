@@ -40,6 +40,51 @@ internal class InternetTransport(
     private val keys=mutableMapOf<String,java.security.PublicKey>()
     private val submitted=mutableMapOf<String,Long>()
     private var ready=false
+    var incomingRequests: List<DirectoryEntry> = emptyList()
+        private set
+    var onlinePeers: Set<String> = emptySet()
+        private set
+    private var acceptedPeers: Set<String> = emptySet()
+    private var outgoingInvites: Set<String> = emptySet()
+    private val lastInvite = mutableMapOf<String, Long>()
+    var contactsSupported = false
+        private set
+    private fun fingerprints(array: org.json.JSONArray?): Set<String> =
+        if (array == null) emptySet() else (0 until array.length()).mapNotNull { array.optString(it).takeIf { id -> id.matches(Regex("[0-9a-f]{64}")) } }.toSet()
+    private fun updateContacts(response: JSONObject) {
+        contactsSupported = response.has("accepted") && response.has("requests")
+        acceptedPeers = fingerprints(response.optJSONArray("accepted"))
+        onlinePeers = fingerprints(response.optJSONArray("online"))
+        val requests = response.optJSONArray("requests")
+        incomingRequests = if (requests == null) emptyList() else (0 until requests.length()).mapNotNull { i ->
+            val item = requests.optJSONObject(i) ?: return@mapNotNull null
+            val name = item.optString("username")
+            val id = item.optString("fingerprint")
+            if (name.matches(Regex("[a-zA-Z0-9_]{3,32}")) && id.matches(Regex("[0-9a-f]{64}"))) DirectoryEntry(name,id) else null
+        }
+        val outgoing = response.optJSONArray("outgoing")
+        outgoingInvites = if (outgoing == null) emptySet() else (0 until outgoing.length()).mapNotNull { outgoing.optJSONObject(it)?.optString("fingerprint") }.toSet()
+    }
+    private fun syncContacts() {
+        if (!contactsSupported) return
+        val removed = trust.pendingGlobalRemovals().firstOrNull()
+        if (removed != null) {
+            if (request("forget",removed).first == 200) trust.finishGlobalRemoval(removed)
+            return
+        }
+        val trusted = trust.list().map { it.id }.toSet()
+        val approved = incomingRequests.firstOrNull { it.fingerprint in trusted }
+        if (approved != null) {
+            if (request("accept",approved.fingerprint).first == 200) acceptedPeers = acceptedPeers + approved.fingerprint
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val peer = trusted.firstOrNull { it !in acceptedPeers && it !in outgoingInvites && now-(lastInvite[it] ?: -120000L)>60000L }
+        if (peer != null) {
+            lastInvite[peer] = now
+            request("invite",peer)
+        }
+    }
 
     init {
         synchronized(InternetTransport::class.java){
@@ -131,6 +176,7 @@ internal class InternetTransport(
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
     private fun poll():Boolean{
         val (status,response)=request("poll");require(status==200)
+        updateContacts(response)
         val item=response.optJSONObject("item")?:return false
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
         require(sender.matches(Regex("[0-9a-f]{64}")) && item.getString("recipient")==identity.fingerprint)
@@ -176,8 +222,10 @@ internal class InternetTransport(
     fun step():Boolean{
         ensureReady()
         var changed=poll()
+        syncContacts()
         val now=android.os.SystemClock.elapsedRealtime()
         for(peer in trust.list()){
+            if (contactsSupported && peer.id !in acceptedPeers) continue
             val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())

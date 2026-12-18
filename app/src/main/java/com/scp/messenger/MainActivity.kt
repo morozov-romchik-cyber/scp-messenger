@@ -354,6 +354,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var trustError by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(emptyList<NearbyPeer>()) }
     var networkStatus by remember { mutableStateOf("Локальная сеть не подключена") }
+    var globalOnline by remember { mutableStateOf(emptySet<String>()) }
+    var globalRequests by remember { mutableStateOf(emptyList<DirectoryEntry>()) }
+    var globalTransportStatus by remember { mutableStateOf("") }
     DisposableEffect(user.optString("id"), context) {
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
@@ -443,11 +446,23 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
     }
     LaunchedEffect(transport, globalDirectory.configured) {
-        if(transport==null || !globalDirectory.configured) return@LaunchedEffect
-        val internet=withContext(Dispatchers.IO){runCatching{InternetTransport(user.getString("id"),user.getString("username"),globalDirectory,trust,store)}.getOrNull()} ?: return@LaunchedEffect
+        if(transport==null || !globalDirectory.configured) {
+            globalOnline = emptySet()
+            return@LaunchedEffect
+        }
+        val created=withContext(Dispatchers.IO){runCatching{InternetTransport(user.getString("id"),user.getString("username"),globalDirectory,trust,store)}}
+        val internet=created.getOrElse { globalTransportStatus = "Интернет-канал: " + (it.message ?: "ошибка ключа"); return@LaunchedEffect }
         while(true){
             val result=withContext(Dispatchers.IO){runCatching{internet.step()}}
-            if(result.getOrDefault(false)) historyRevision++
+            if(result.isSuccess) {
+                globalOnline = internet.onlinePeers
+                globalRequests = internet.incomingRequests
+                globalTransportStatus = if(internet.contactsSupported) "Интернет-канал подключён" else "Интернет-канал: требуется обновление реестра"
+                if(result.getOrDefault(false)) historyRevision++
+            } else {
+                globalOnline = emptySet()
+                globalTransportStatus = "Интернет-канал: " + (result.exceptionOrNull()?.message ?: "нет ответа").take(160)
+            }
             delay(if(result.isSuccess) 5000L else 20000L)
         }
     }
@@ -558,17 +573,28 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             Spacer(Modifier.width(8.dp))
                             Text(networkStatus.uppercase(), color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
                         }
+                        if(globalTransportStatus.isNotBlank()) Text(globalTransportStatus, color=Muted, fontSize=11.sp)
                         Text("КОНТАКТЫ: " + trusted.size + "  /  РЯДОМ: " + nearby.size, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (tab == 1) items(globalRequests.filter { req -> req.fingerprint !in trustedIds && req.fingerprint !in trust.pendingGlobalRemovals() }, key = { "invite-"+it.fingerprint }) { req ->
+                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                                    Text("Запрос на общение от @"+req.username, color=White, fontWeight=FontWeight.SemiBold)
+                                    Text("Проверьте отпечаток ключа перед добавлением.", color=Muted, fontSize=11.sp)
+                                    Row {
+                                        TextButton(onClick={approvingGlobal=req}) { Text("Проверить и принять") }
+                                        TextButton(onClick={trust.rejectGlobal(req.fingerprint); globalRequests=globalRequests.filter { it.fingerprint!=req.fingerprint }}) { Text("Отклонить") }
+                                    }
+                                }
+                            }
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
-                                val online = nearby.any { it.id == peer.id }
+                                val online = nearby.any { it.id == peer.id } || peer.id in globalOnline
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                                     Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
-                                    Text(if (online) "Сохранённый контакт • обнаружен рядом" else "Сохранённый контакт • не обнаружен", color = if (online) Green else Muted, fontSize = 11.sp)
+                                    Text(if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online) Green else Muted, fontSize = 11.sp)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         TextButton(onClick = { message = ""; selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase()); sent = emptyList() }) { Text(tr("Открыть канал"), color = Green) }
                                         TextButton(onClick = { removing = peer }) { Text(tr("Удалить доверие"), color = Muted) }
@@ -652,8 +678,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
-                        val online = nearby.any { it.id == chat.id }
-                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
+                        val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
+                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                         }
                     }
                 }

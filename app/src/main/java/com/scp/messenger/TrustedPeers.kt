@@ -23,10 +23,16 @@ class TrustedPeers(context: Context, accountId: String) {
         require(peer.id.matches(Regex("[0-9a-f]{64}")))
         require(peer.username.matches(Regex("[a-zA-Z0-9_]{3,32}")))
         require(list().none { it.id != peer.id && it.username.equals(peer.username, true) }) { "Никнейм уже связан с другим ключом" }
-        check(prefs.edit().putString(peer.id, peer.username).commit()) { "Не удалось сохранить контакт" }
+        check(prefs.edit().putString(peer.id, peer.username).remove("global_forget_"+peer.id).commit()) { "Не удалось сохранить контакт" }
     }
 
+    @Synchronized fun pendingGlobalRemovals(): Set<String> = prefs.all.keys.filter { it.startsWith("global_forget_") }.map { it.removePrefix("global_forget_") }.filter { it.matches(Regex("[0-9a-f]{64}")) }.toSet()
+
+    @Synchronized fun finishGlobalRemoval(id: String) { prefs.edit().remove("global_forget_"+id).commit() }
+
+    @Synchronized fun rejectGlobal(id: String) { require(id.matches(Regex("[0-9a-f]{64}"))); check(prefs.edit().putBoolean("global_forget_"+id,true).commit()) }
+
     @Synchronized fun remove(id: String) {
-        check(prefs.edit().remove(id).commit()) { "Не удалось удалить контакт" }
+        check(prefs.edit().remove(id).putBoolean("global_forget_"+id,true).commit()) { "Не удалось удалить контакт" }
     }
 }

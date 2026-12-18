@@ -10,18 +10,23 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_inbox ON relay_items(recipient,expires)");
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_links (sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,recipient))");
+ sql.exec("CREATE INDEX IF NOT EXISTS relay_links_inbox ON relay_links(recipient,state)");
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_presence (owner TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_nonces (owner TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,nonce))");
 }
 export function purgeRelay(sql,now){
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
+ sql.exec("DELETE FROM relay_presence WHERE expires<=?",now);
+ sql.exec("DELETE FROM relay_links WHERE expires>0 AND expires<=?",now);
 }
 export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
- if(!["key","get","send","poll","ack"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(!["key","get","send","poll","ack","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
- else if(action==="get"){if(!fp.test(recipient)||id||data)throw Error("invalid");}
+ else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
  else if(action==="ack"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
  else if(recipient||id||data)throw Error("invalid");
@@ -57,9 +62,36 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    const row=sql.exec("SELECT relay_keys.proof,names.public_key FROM relay_keys JOIN names ON names.fingerprint=relay_keys.owner WHERE relay_keys.owner=?",recipient).toArray()[0];
    return row?result({proof:JSON.parse(row.proof),key:row.public_key}):result({error:"key_unavailable"},404);
   }
+  if(action==="invite"){
+   if(!sql.exec("SELECT 1 FROM names WHERE fingerprint=?",recipient).toArray().length)return result({error:"recipient_unavailable"},404);
+   const existing=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",sender,recipient).toArray()[0];
+   if(existing)return result({ok:true,state:existing.state});
+   const reverse=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",recipient,sender).toArray()[0];
+   if(reverse?.state==="accepted")return result({ok:true,state:"accepted"});
+   if(sql.exec("SELECT COUNT(*) AS n FROM relay_links WHERE sender=?",sender).toArray()[0].n>=200||
+      sql.exec("SELECT COUNT(*) AS n FROM relay_links WHERE recipient=?",recipient).toArray()[0].n>=200)return result({error:"contact_limit"},429);
+   sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",sender,recipient,"pending",now+ttl);
+   return result({ok:true,state:"pending"});
+  }
+  if(action==="accept"){
+   const link=sql.exec("SELECT state FROM relay_links WHERE sender=? AND recipient=?",recipient,sender).toArray()[0];
+   if(!link||link.state==="declined")return result({error:"no_pending_invite"},404);
+   sql.exec("UPDATE relay_links SET state='accepted',expires=0 WHERE sender=? AND recipient=?",recipient,sender);
+   return result({ok:true});
+  }
+  if(action==="forget"){
+   sql.exec("DELETE FROM relay_links WHERE sender=? AND recipient=?",sender,recipient);
+   sql.exec("UPDATE relay_links SET state='declined',expires=? WHERE sender=? AND recipient=?",now+ttl,recipient,sender);
+   return result({ok:true});
+  }
   if(action==="poll"){
+   sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires",sender,now+45000);
+   const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
+   const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
+   const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
+   const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
    const row=sql.exec("SELECT relay_items.*,names.public_key FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
-   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key}:null});
+   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key}:null,requests,outgoing,accepted,online});
   }
   if(action==="ack"){
    const item=sql.exec("SELECT 1 FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id).toArray()[0];
