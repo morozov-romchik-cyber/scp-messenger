@@ -20,6 +20,36 @@ internal object LiveCall {
     private val main=Handler(Looper.getMainLooper())
     private val queue=ConcurrentLinkedQueue<CallPacket>()
     private var factory:PeerConnectionFactory?=null
+    private var egl:EglBase?=null
+    private var capture:CameraVideoCapturer?=null
+    private var textures:SurfaceTextureHelper?=null
+    private var cameraSource:VideoSource?=null
+    private var cameraTrack:VideoTrack?=null
+    private var renderer:SurfaceViewRenderer?=null
+    private var incomingVideo:VideoTrack?=null
+    var video by mutableStateOf(false)
+    var cameraOn by mutableStateOf(false)
+    fun render(context:Context):SurfaceViewRenderer {
+        val surface=SurfaceViewRenderer(context)
+        surface.init(requireNotNull(egl).eglBaseContext,null)
+        surface.setEnableHardwareScaler(true)
+        renderer=surface
+        incomingVideo?.addSink(surface)
+        return surface
+    }
+    fun detachVideo() {
+        renderer?.let { surface ->
+            incomingVideo?.removeSink(surface)
+            surface.release()
+        }
+        renderer=null
+    }
+    fun flip() { capture?.switchCamera(null) }
+    fun toggleCamera() {
+        cameraOn=!cameraOn
+        cameraTrack?.setEnabled(cameraOn)
+        if(cameraOn) capture?.startCapture(640,480,24) else capture?.stopCapture()
+    }
     private var connection:PeerConnection?=null
     private var source:AudioSource?=null
     private var track:AudioTrack?=null
@@ -43,7 +73,7 @@ internal object LiveCall {
     fun retry(p:CallPacket) { queue.add(p) }
     private fun signal(event:String,sdp:String="") {
         queue.add(CallPacket(peer,JSONObject().put("kind","rtc").put("event",event)
-            .put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
+            .put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
@@ -55,7 +85,7 @@ internal object LiveCall {
             if(RelaySession.current()?.uid!=uid)return@post
             if(event=="offer" && stage.isEmpty() && sdp.startsWith("v=0")) {
                 val name=TrustedPeers(context,uid).list().find{it.id==sender}?.username ?: return@post
-                peer=sender;label=name;id=token;remote=sdp;stage="Входящий звонок"
+                peer=sender;label=name;id=token;remote=sdp;video=body.optBoolean("video");stage="Входящий звонок"
                 if (!MessageAlerts.resumed) MessageAlerts.post(context,uid,sender,call=true)
                 timeout(token)
             } else if (token==id && peer==sender) {
@@ -70,9 +100,9 @@ internal object LiveCall {
     private fun timeout(token:String) {
         main.postDelayed({ if(id==token && stage!="Соединено") end() },55000L)
     }
-    fun dial(contact:String,name:String) {
+    fun dial(contact:String,name:String,withVideo:Boolean=false) {
         if(stage.isNotEmpty())return
-        peer=contact;label=name;remote=null;id=UUID.randomUUID().toString()
+        peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
         stage="Начать звонок?"
     }
     private fun observer(token:String,after:()->Unit={})=object:SdpObserver {
@@ -92,7 +122,12 @@ internal object LiveCall {
             val app=context.applicationContext
             val engine=factory ?: run {
                 PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
-                PeerConnectionFactory.builder().createPeerConnectionFactory().also { factory=it }
+                val root=EglBase.create()
+                egl=root
+                PeerConnectionFactory.builder()
+                    .setVideoEncoderFactory(DefaultVideoEncoderFactory(root.eglBaseContext,true,true))
+                    .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
+                    .createPeerConnectionFactory().also { factory=it }
             }
             val config=PeerConnection.RTCConfiguration(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()))
             config.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -105,6 +140,16 @@ internal object LiveCall {
                 override fun onAddStream(stream:MediaStream) {}
                 override fun onRemoveStream(stream:MediaStream) {}
                 override fun onRenegotiationNeeded() {}
+                override fun onTrack(transceiver:RtpTransceiver) {
+                    val remoteTrack=transceiver.receiver.track() as? VideoTrack ?: return
+                    main.post {
+                        if (id==token && video) {
+                            renderer?.let { incomingVideo?.removeSink(it) }
+                            incomingVideo=remoteTrack
+                            renderer?.let { remoteTrack.addSink(it) }
+                        }
+                    }
+                }
                 override fun onDataChannel(channel:DataChannel) {}
                 override fun onIceGatheringChange(state:PeerConnection.IceGatheringState) {
                     if(state==PeerConnection.IceGatheringState.COMPLETE) main.post { publish(token) }
@@ -129,6 +174,22 @@ internal object LiveCall {
             val mic=engine.createAudioTrack("scp-mic",audio)
             track=mic
             pc.addTrack(mic,listOf("scp"))
+            if(video) {
+                val cameras:CameraEnumerator=if(Camera2Enumerator.isSupported(app)) Camera2Enumerator(app) else Camera1Enumerator(true)
+                val chosen=cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.first()
+                val cap=checkNotNull(cameras.createCapturer(chosen,null))
+                capture=cap
+                val helper=checkNotNull(SurfaceTextureHelper.create("SCP-Camera",requireNotNull(egl).eglBaseContext))
+                textures=helper
+                val src=engine.createVideoSource(false)
+                cameraSource=src
+                cap.initialize(helper,app,src.capturerObserver)
+                val vt=engine.createVideoTrack("scp-camera",src)
+                cameraTrack=vt
+                pc.addTrack(vt,listOf("scp"))
+                cap.startCapture(640,480,24)
+                cameraOn=true
+            }
             val offer=remote
             if(offer==null) pc.createOffer(observer(token),MediaConstraints())
             else pc.setRemoteDescription(observer(token) { pc.createAnswer(observer(token),MediaConstraints()) },
@@ -151,7 +212,15 @@ internal object LiveCall {
     fun end(notify:Boolean=true) {
         if(notify && id.isNotEmpty() && (remote!=null || localSent))signal("end")
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
+        detachVideo()
+        incomingVideo=null
+        runCatching { capture?.stopCapture() }
+        capture?.dispose();capture=null
+        cameraOn=false;video=false
         connection?.dispose();connection=null
+        cameraTrack?.dispose();cameraTrack=null
+        cameraSource?.dispose();cameraSource=null
+        textures?.dispose();textures=null
         track?.dispose();track=null
         source?.dispose();source=null
         manager?.let { it.isSpeakerphoneOn=oldSpeaker;it.mode=oldMode };manager=null
@@ -162,20 +231,28 @@ internal object LiveCall {
 
 @Composable
 internal fun CallWindow(context:Context) {
-    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if(granted)LiveCall.connect(context) else LiveCall.end()
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if(grants[android.Manifest.permission.RECORD_AUDIO]==true && (!LiveCall.video || grants[android.Manifest.permission.CAMERA]==true))LiveCall.connect(context) else LiveCall.end()
     }
     if(LiveCall.stage.isEmpty())return
     val asking=LiveCall.stage=="Входящий звонок" || LiveCall.stage=="Начать звонок?"
     AlertDialog(onDismissRequest={},title={Text("@"+LiveCall.label)},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text(LiveCall.stage)
+            Text((if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
+            if (LiveCall.video && !asking) {
+                androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxWidth().height(220.dp))
+                DisposableEffect(Unit) { onDispose { LiveCall.detachVideo() } }
+                Row {
+                    TextButton(onClick={LiveCall.toggleCamera()}) { Text(if(LiveCall.cameraOn)"Выкл. камеру" else "Вкл. камеру") }
+                    TextButton(enabled=LiveCall.cameraOn,onClick={LiveCall.flip()}) { Text("Сменить") }
+                }
+            }
             if(asking) Text("Прямое соединение через WebRTC. Собеседник и STUN-сервер Google могут видеть ваш IP. Звонок завершится при сворачивании.")
             else Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }
             }
         }
-    },confirmButton={if(asking) Button(onClick={permission.launch(android.Manifest.permission.RECORD_AUDIO)}){Text(if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить")}},
+    },confirmButton={if(asking) Button(onClick={permission.launch(if(LiveCall.video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO))}){Text(if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить")}},
     dismissButton={TextButton(onClick={LiveCall.end()}) {Text(if(asking)"Отмена" else "Завершить")}})
 }

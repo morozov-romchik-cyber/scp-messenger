@@ -777,6 +777,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
+                        IconButton(onClick={ LiveCall.dial(chat.id,chat.name,true) }) {
+                            Icon(Icons.Default.Videocam,"Видеозвонок",tint=White)
+                        }
                         IconButton(onClick={ LiveCall.dial(chat.id,chat.name) }) {
                             Icon(Icons.Default.Call,"Голосовой звонок",tint=White)
                         }
