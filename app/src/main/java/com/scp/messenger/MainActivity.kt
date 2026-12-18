@@ -3,6 +3,8 @@ package com.scp.messenger
 import androidx.compose.ui.input.pointer.pointerInput
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
@@ -161,7 +163,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
-    var videoMode by remember { mutableStateOf(false) }
+    var recordMode by remember { mutableStateOf(0) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants.values.all { it }) videoPeer = selectedChat?.id
@@ -672,14 +674,28 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
-                        Modifier.size(48.dp).combinedClickable(enabled = !sending,
-                            onLongClick = { videoMode = !videoMode },
-                            onClick = {
-                                if (videoMode) beginVideo()
-                                else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
-                                else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                            }), contentAlignment = Alignment.Center
-                    ) { Icon(if (videoMode) Icons.Default.Videocam else Icons.Default.Mic, if (videoMode) "Видеосообщение; удерживайте для смены режима" else "Голосовое сообщение; удерживайте для смены режима", tint = White) }
+                        Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
+                            if (!sending) awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                val early = withTimeoutOrNull(1500L) {
+                                    var released = false
+                                    while (!released) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        released = change == null || !change.pressed
+                                        change?.consume()
+                                    }
+                                    true
+                                }
+                                if (early == true) recordMode = (recordMode + 1) % 3
+                                else if (recordMode == 1) {
+                                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
+                                    else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                                } else if (recordMode == 2) beginVideo()
+                            }
+                        }, contentAlignment = Alignment.Center
+                    ) { Icon(when(recordMode) { 1 -> Icons.Default.Mic; 2 -> Icons.Default.Videocam; else -> Icons.Default.Send }, "Нажмите для смены режима, удерживайте 1,5 секунды для записи", tint = White) }
                     else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
