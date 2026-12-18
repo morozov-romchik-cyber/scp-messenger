@@ -42,6 +42,10 @@ internal class VoiceRecorder(private val context: Context) {
 }
 internal class VoicePlayer {
     private var player: MediaPlayer? = null
+    fun togglePause(): Boolean {
+        val p = player ?: return false
+        return if (p.isPlaying) { p.pause(); true } else { p.start(); false }
+    }
     fun duration(): Int = runCatching { player?.duration ?: 0 }.getOrDefault(0)
     fun position(): Int = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
     fun seek(ms: Int) { runCatching { player?.seekTo(ms.coerceIn(0, duration())) } }

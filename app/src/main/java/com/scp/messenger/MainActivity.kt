@@ -190,6 +190,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var voiceSeconds by remember { mutableStateOf(0) }
     var playingVoice by remember { mutableStateOf<String?>(null) }
     val player = remember { VoicePlayer() }
+    var voicePaused by remember { mutableStateOf(false) }
     var voicePosition by remember { mutableStateOf(0) }
     var voiceDuration by remember { mutableStateOf(0) }
     val knownDurations = remember { mutableStateMapOf<String, Int>() }
@@ -289,7 +290,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
         if (item.state == "download_requested") return
         if (item.body.matches(Regex("voice-[0-9]+[.]m4a")) && !item.linked) {
-            if (playingVoice == item.id) { player.stop(); playingVoice = null; return }
+            if (playingVoice == item.id) { voicePaused = player.togglePause(); return }
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching {
                     require(item.size in 1..8_000_000L)
@@ -298,7 +299,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     output.toByteArray()
                 } }
                 result.onSuccess { bytes ->
-                    runCatching { player.play(bytes) { playingVoice = null } }.onSuccess { playingVoice = item.id }.onFailure { storageError = "Не удалось воспроизвести запись" }
+                    runCatching { player.play(bytes) { playingVoice = null } }.onSuccess { voicePaused = false; playingVoice = item.id }.onFailure { storageError = "Не удалось воспроизвести запись" }
                 }.onFailure { storageError = "Запись недоступна" }
             }
             return
@@ -654,7 +655,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                     }
                     items(sent, key = { it.id }) { item ->
-                        MessageBubble(item, playing = playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        MessageBubble(item, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -888,7 +889,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, playing: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(message: LocalMessage, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
@@ -910,7 +911,7 @@ private fun MessageBubble(message: LocalMessage, playing: Boolean, audioPosition
                 val needsDownload = message.state in setOf("offered", "download_requested", "download_unavailable")
                 Row(Modifier.width(220.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(onClick = onExport, enabled = !unavailable && message.state != "download_requested", modifier = Modifier.size(44.dp).background(ink.copy(alpha = 0.12f), CircleShape)) {
-                        Icon(when { unavailable -> Icons.Default.Block; needsDownload -> Icons.Default.Download; playing -> Icons.Default.Stop; else -> Icons.Default.PlayArrow }, "Голосовое сообщение", tint = ink)
+                        Icon(when { unavailable -> Icons.Default.Block; needsDownload -> Icons.Default.Download; playing && !paused -> Icons.Default.Pause; else -> Icons.Default.PlayArrow }, "Голосовое сообщение", tint = ink)
                     }
                     Column(Modifier.weight(1f)) {
                         // Neutral track until real waveform metadata is available.
