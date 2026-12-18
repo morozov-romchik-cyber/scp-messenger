@@ -164,7 +164,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
-    var recordMode by remember { mutableStateOf(0) }
+    var recordMode by remember { mutableStateOf(1) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants.values.all { it }) videoPeer = selectedChat?.id
@@ -777,14 +777,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     }
                                     true
                                 }
-                                if (early == true) recordMode = (recordMode + 1) % 3
+                                if (early == true) recordMode = if (recordMode == 1) 2 else 1
                                 else if (recordMode == 1) {
                                     if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
                                     else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
                                 } else if (recordMode == 2) beginVideo()
                             }
                         }, contentAlignment = Alignment.Center
-                    ) { Icon(when(recordMode) { 1 -> Icons.Default.Mic; 2 -> Icons.Default.Videocam; else -> Icons.Default.Send }, "Нажмите для смены режима, удерживайте 1 секунду для записи", tint = White) }
+                    ) { Icon(if (recordMode == 2) Icons.Default.Videocam else Icons.Default.Mic, "Нажмите для смены режима, удерживайте 1 секунду для записи", tint = White) }
                     else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
