@@ -190,6 +190,21 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var voiceSeconds by remember { mutableStateOf(0) }
     var playingVoice by remember { mutableStateOf<String?>(null) }
     val player = remember { VoicePlayer() }
+    var voicePosition by remember { mutableStateOf(0) }
+    var voiceDuration by remember { mutableStateOf(0) }
+    val knownDurations = remember { mutableStateMapOf<String, Int>() }
+    LaunchedEffect(playingVoice) {
+        voicePosition = 0
+        voiceDuration = player.duration()
+        val id = playingVoice
+        if (id != null) {
+            knownDurations[id] = voiceDuration
+            while (playingVoice == id) {
+                voicePosition = player.position()
+                delay(100)
+            }
+        }
+    }
     DisposableEffect(voice, player) { onDispose { voice.cancel(); player.stop() } }
     fun beginVoice() {
         val peer = selectedChat?.id ?: return
@@ -639,7 +654,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                     }
                     items(sent, key = { it.id }) { item ->
-                        MessageBubble(item, playing = playingVoice == item.id, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        MessageBubble(item, playing = playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -873,7 +888,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, playing: Boolean, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(message: LocalMessage, playing: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
@@ -899,9 +914,10 @@ private fun MessageBubble(message: LocalMessage, playing: Boolean, selected: Boo
                     }
                     Column(Modifier.weight(1f)) {
                         // Neutral track until real waveform metadata is available.
-                        LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(4.dp), color = ink, trackColor = ink.copy(alpha = 0.25f))
+                        if (playing && audioDuration > 0) Slider(value = audioPosition.toFloat().coerceIn(0f, audioDuration.toFloat()), onValueChange = { onSeek(it.toInt()) }, valueRange = 0f..audioDuration.toFloat(), modifier = Modifier.fillMaxWidth().height(32.dp), colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = ink.copy(alpha = 0.25f)))
+                        else LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(4.dp), color = ink, trackColor = ink.copy(alpha = 0.25f))
                         Spacer(Modifier.height(6.dp))
-                        Text(when { unavailable -> "Запись удалена"; needsDownload -> attachmentAction(message); playing -> "Воспроизведение"; else -> "Голосовое сообщение" }, color = ink, fontSize = 11.sp)
+                        Text(when { unavailable -> "Запись удалена"; needsDownload -> attachmentAction(message); playing -> "%d:%02d / %d:%02d".format(audioPosition / 60000, audioPosition / 1000 % 60, audioDuration / 60000, audioDuration / 1000 % 60); audioDuration > 0 -> "%d:%02d".format(audioDuration / 60000, audioDuration / 1000 % 60); else -> "Голосовое сообщение" }, color = ink, fontSize = 11.sp)
                     }
                 }
             } else if (message.kind == "file") {
