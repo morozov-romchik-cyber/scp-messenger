@@ -15,9 +15,9 @@ import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 
-data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false)
+data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L)
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 5) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 6) {
     private val resolver = context.applicationContext.contentResolver
     private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
     private val cipher = HistoryCipher(accountKey)
@@ -29,13 +29,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT)")
+        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT, file_size INTEGER NOT NULL DEFAULT -1)")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..4 && newVersion == 5) { "Unsupported database migration" }
+        require(oldVersion in 1..5 && newVersion == 6) { "Unsupported database migration" }
         if (oldVersion == 1) {
             db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
             db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
@@ -60,7 +60,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         }
         if (oldVersion < 4) db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
-        db.execSQL("ALTER TABLE messages ADD COLUMN source TEXT")
+        if (oldVersion < 5) db.execSQL("ALTER TABLE messages ADD COLUMN source TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN file_size INTEGER NOT NULL DEFAULT -1")
     }
 
     fun addContact(peer: String) {
@@ -100,6 +101,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             put("created_at", message.createdAt)
             put("state", message.state)
             put("kind", message.kind)
+            put("file_size", message.size)
             if (source != null) put("source", source)
         }
         return writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
@@ -135,16 +137,19 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     } catch (e: java.io.IOException) { throw SourceUnavailable() }
       catch (e: SecurityException) { throw SourceUnavailable() }
 
-    private fun digestOriginal(uri: Uri): ByteArray = openOriginal(uri).use { input ->
+    private fun scanOriginal(uri: Uri): Pair<ByteArray, Long> = openOriginal(uri).use { input ->
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(65536)
+        var size = 0L
         while (true) {
             val n = readOriginal(input, buffer)
             if (n < 0) break
-            if (n > 0) digest.update(buffer, 0, n)
+            if (n > 0) { digest.update(buffer, 0, n); size += n }
         }
-        digest.digest()
+        digest.digest() to size
     }
+
+    private fun digestOriginal(uri: Uri): ByteArray = scanOriginal(uri).first
 
     /** Outgoing files and favorites retain a read-only document reference, never a private copy. */
     fun saveAttachment(peer: String, name: String, uri: Uri): LocalMessage {
@@ -154,9 +159,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } catch (_: SecurityException) {
             error("Выберите файл из постоянного хранилища телефона")
         }
-        val hash = digestOriginal(uri)
+        val (hash, size) = scanOriginal(uri)
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
-            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true)
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())
         check(insert(message, encrypted)) { "Не удалось сохранить ссылку на файл" }
@@ -175,38 +180,64 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             "id = ? AND peer = ? AND state = 'pending'", arrayOf(message.id, message.peer))
     }
 
-    @Synchronized fun receiveAttachment(message: LocalMessage, data: InputStream): Boolean {
-        require(message.kind == "file" && !message.outgoing && message.body == safeFileName(message.body))
-        val old = history(message.peer).firstOrNull { it.id == message.id }
-        if (old != null && (old.kind != "file" || old.outgoing != message.outgoing || old.body != message.body)) return false
-        // Keep a tombstone: a retry after local deletion must not recreate the file.
-        if (old?.state in setOf("file_deleted", "file_delete_pending")) {
-            val buffer = ByteArray(65536)
-            while (data.read(buffer) >= 0) { /* consume authenticated transport until EOF */ }
-            return true
-        }
+    fun message(peer: String, id: String): LocalMessage? = read("peer = ? AND id = ?", arrayOf(peer,id)).firstOrNull()
+
+    fun receiveOffer(offer: LocalMessage): Boolean {
+        require(!offer.outgoing && offer.kind == "file" && offer.body == safeFileName(offer.body) && offer.size >= -1)
+        val old = message(offer.peer, offer.id)
+        if (old != null) return !old.outgoing && (old.state == "revoked" || old.state == "hidden" ||
+            (old.kind == "file" && old.body == offer.body))
+        return insert(offer.copy(state = "offered"))
+    }
+
+    fun requestDownload(item: LocalMessage) {
+        require(!item.outgoing && item.kind == "file")
+        check(writableDatabase.update("messages", ContentValues().apply { put("state", "download_requested") },
+            "id = ? AND peer = ? AND outgoing = 0 AND kind = 'file' AND state IN ('offered','download_unavailable')",
+            arrayOf(item.id,item.peer)) == 1) { "Файл недоступен" }
+    }
+    fun downloads(peer: String): List<LocalMessage> =
+        read("peer = ? AND outgoing = 0 AND kind = 'file' AND state = 'download_requested'", arrayOf(peer))
+    fun downloadRequested(item: LocalMessage): Boolean = fileState(item) == "download_requested"
+    fun markDownloadUnavailable(item: LocalMessage) {
+        writableDatabase.update("messages", ContentValues().apply { put("state", "download_unavailable") },
+            "id = ? AND peer = ? AND outgoing = 0 AND state = 'download_requested'", arrayOf(item.id,item.peer))
+    }
+    fun canServe(item: LocalMessage): Boolean =
+        item.outgoing && item.kind == "file" && item.peer != "local-favorites" && fileState(item) in setOf("pending","delivered")
+
+    fun receiveDownload(item: LocalMessage, data: InputStream): Boolean {
+        require(!item.outgoing && item.kind == "file" && downloadRequested(item))
         check(attachments.isDirectory || attachments.mkdirs())
-        val target = attachmentPath(message.id)
-        if (old == null && target.exists()) return false
-        val temp = File.createTempFile("scp-", ".tmp", attachments)
+        val temp = File.createTempFile("scp-download-", ".tmp", attachments)
+        var count = 0L
+        val counted = object : java.io.FilterInputStream(data) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = super.read(b,off,len)
+                if (n > 0) { count += n; require(item.size < 0 || count <= item.size) }
+                return n
+            }
+        }
         try {
-            val hash = temp.outputStream().buffered().use { out ->
-                cipher.encryptStream(message.id, message.peer, data, out) {
+            temp.outputStream().buffered().use { out ->
+                cipher.encryptStream(item.id,item.peer,counted,out) {
+                    check(downloadRequested(item))
                     check(attachments.usableSpace > 32L * 1024 * 1024) { "Недостаточно свободного места" }
                 }
             }
-            if (old != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                writeAttachment(old, DigestOutputStream(object : OutputStream() {
-                    override fun write(b: Int) {}
-                    override fun write(b: ByteArray, off: Int, len: Int) {}
-                }, digest))
-                return MessageDigest.isEqual(hash, digest.digest())
+            require(item.size < 0 || count == item.size)
+            synchronized(this) {
+                if (!downloadRequested(item)) return false
+                val target = attachmentPath(item.id)
+                check(!target.exists() || target.delete())
+                check(temp.renameTo(target))
+                try {
+                    val updated = writableDatabase.update("messages",ContentValues().apply {
+                        put("state","delivered"); put("file_size",count)
+                    },"id = ? AND peer = ? AND state = 'download_requested'",arrayOf(item.id,item.peer))
+                    if (updated != 1) { target.delete(); return false }
+                } catch(e: Exception) { target.delete(); throw e }
             }
-            check(temp.renameTo(target))
-            try {
-                if (!insert(message)) { target.delete(); return false }
-            } catch (e: Exception) { target.delete(); throw e }
             return true
         } finally { temp.delete() }
     }
@@ -239,7 +270,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     fun writeAttachment(message: LocalMessage, output: OutputStream) {
         require(message.kind == "file")
         val state = fileState(message)
-        check(state != null && state !in setOf("file_deleted", "file_delete_pending")) { "Файл удалён с устройства" }
+        check(state != null && state !in setOf("file_deleted", "file_delete_pending", "offered", "download_requested", "download_unavailable", "hidden", "revoked")) { "Файл удалён с устройства" }
         val source = original(message)
         if (source != null) {
             // Validate before transmitting, then verify the exact bytes streamed.
@@ -277,9 +308,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     private fun read(selection: String, args: Array<String>): List<LocalMessage> {
         val result = mutableListOf<LocalMessage>()
-        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
+        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
             while (cursor.moveToNext()) {
-                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6), !cursor.isNull(7)))
+                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6), !cursor.isNull(7), cursor.getLong(8)))
             }
         }
         return result

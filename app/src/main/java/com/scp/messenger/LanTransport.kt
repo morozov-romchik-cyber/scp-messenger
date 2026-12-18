@@ -96,18 +96,33 @@ internal class LanTransport(
         configure(socket)
         socket.startHandshake()
         val remote = PeerIdentity.fingerprint(socket.session.peerCertificates.first().publicKey.encoded)
-        require(trusted.list().any { it.id == remote })
+        fun allowed() = !stopped.get() && trusted.list().any { it.id == remote }
+        require(allowed())
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
         val protocol = input.readUTF()
-        require(protocol == PROTOCOL || protocol == FILE_PROTOCOL)
         val id = UUID.fromString(input.readUTF()).toString()
+        if (protocol == PULL_PROTOCOL) {
+            val item = store.message(remote,id)
+            if (item == null || !store.canServe(item)) {
+                output.writeBoolean(false); output.flush(); return
+            }
+            output.writeBoolean(true)
+            output.flush()
+            val framed = ChunkOutput(output) { check(allowed() && store.canServe(item)) }
+            store.writeAttachment(item,framed)
+            require(allowed() && store.canServe(item))
+            output.writeInt(0)
+            output.flush()
+            return
+        }
+        require(protocol == PROTOCOL || protocol == FILE_PROTOCOL)
         val time = input.readLong()
-        val filename = if (protocol == FILE_PROTOCOL) LocalStore.safeFileName(input.readUTF()) else ""
-        require(!stopped.get() && trusted.list().any { it.id == remote })
+        require(allowed())
         if (protocol == FILE_PROTOCOL) {
-            val framed = ChunkInput(input) { check(!stopped.get() && trusted.list().any { it.id == remote }) }
-            require(store.receiveAttachment(LocalMessage(id, remote, filename, false, time, "delivered", "file"), framed))
+            val filename = LocalStore.safeFileName(input.readUTF())
+            val size = input.readLong()
+            require(store.receiveOffer(LocalMessage(id,remote,filename,false,time,"offered","file",false,size)))
         } else {
             val length = input.readInt()
             require(length in 1..MAX_BYTES)
@@ -115,56 +130,71 @@ internal class LanTransport(
             val body = String(bytes, Charsets.UTF_8)
             require(body.isNotBlank())
             val saved = store.insert(LocalMessage(id, remote, body, false, time, "delivered"))
-            if (!saved) require(store.history(remote).any { it.id == id && !it.outgoing && it.kind == "text" && it.body == body })
+            if (!saved) require(store.message(remote,id)?.let { !it.outgoing && it.kind == "text" && it.body == body } == true)
         }
         output.writeUTF(id)
         output.flush()
         changed()
     }
 
-    fun send(peer: NearbyPeer, message: LocalMessage): Boolean = runCatching {
-        require(!stopped.get() && peer.id == message.peer && message.outgoing)
-        require(trusted.list().any { it.id == peer.id })
-        val file = message.kind == "file"
-        if (file) require(store.filePending(message))
-        val bytes = if (file) null else message.body.toByteArray(Charsets.UTF_8)
-        if (bytes != null) require(bytes.size in 1..MAX_BYTES)
+    private fun <T> connect(peer: NearbyPeer, action: (SSLSocket)->T): T {
+        require(!stopped.get() && trusted.list().any { it.id == peer.id })
         val socket = context(peer.id).socketFactory.createSocket() as SSLSocket
         outbound = socket
         try {
-        socket.use {
-            require(!stopped.get())
-            configure(it)
-            it.connect(InetSocketAddress(peer.address, PORT), 3500)
-            it.startHandshake()
-            require(!stopped.get() && trusted.list().any { p -> p.id == peer.id })
+            socket.use {
+                require(!stopped.get())
+                configure(it)
+                it.connect(InetSocketAddress(peer.address,PORT),3500)
+                it.startHandshake()
+                require(!stopped.get() && trusted.list().any { p -> p.id == peer.id })
+                return action(it)
+            }
+        } finally { outbound = null }
+    }
+
+    fun send(peer: NearbyPeer, message: LocalMessage): Boolean = runCatching {
+        require(peer.id == message.peer && message.outgoing)
+        val file = message.kind == "file"
+        if (file) require(store.filePending(message))
+        connect(peer) {
             val output = DataOutputStream(it.outputStream)
-            output.writeUTF(if (file) FILE_PROTOCOL else PROTOCOL)
+            output.writeUTF(if(file) FILE_PROTOCOL else PROTOCOL)
             output.writeUTF(message.id)
             output.writeLong(message.createdAt)
-            if (file) {
+            if(file) {
                 output.writeUTF(message.body)
-                val framed = ChunkOutput(output) { check(!stopped.get() && store.filePending(message) && trusted.list().any { p -> p.id == peer.id }) }
-                try {
-                    store.writeAttachment(message, framed)
-                } catch (e: LocalStore.SourceUnavailable) {
-                    store.markSourceUnavailable(message)
-                    changed()
-                    throw e
-                }
-                // Only complete the receiver's file after source verification and a final queue check.
-                require(store.filePending(message))
-                output.writeInt(0)
+                output.writeLong(message.size)
             } else {
-                val text = requireNotNull(bytes)
-                output.writeInt(text.size)
-                output.write(text)
+                val bytes = message.body.toByteArray(Charsets.UTF_8)
+                require(bytes.size in 1..MAX_BYTES)
+                output.writeInt(bytes.size)
+                output.write(bytes)
             }
             output.flush()
-            require(DataInputStream(it.inputStream).readUTF() == message.id)
-            store.acknowledge(peer.id, message.id)
+            require(DataInputStream(it.inputStream).readUTF()==message.id)
+            store.acknowledge(peer.id,message.id)
         }
-        } finally { outbound = null }
+    }.getOrDefault(false)
+
+    fun download(peer: NearbyPeer, item: LocalMessage): Boolean = runCatching {
+        require(peer.id == item.peer && store.downloadRequested(item))
+        connect(peer) {
+            val output = DataOutputStream(it.outputStream)
+            val input = DataInputStream(it.inputStream)
+            output.writeUTF(PULL_PROTOCOL)
+            output.writeUTF(item.id)
+            output.flush()
+            if (!input.readBoolean()) {
+                store.markDownloadUnavailable(item)
+                changed()
+                return@connect false
+            }
+            val data = ChunkInput(input) {
+                check(!stopped.get() && store.downloadRequested(item) && trusted.list().any { p -> p.id == peer.id })
+            }
+            store.receiveDownload(item,data)
+        }
     }.getOrDefault(false)
 
     private class ChunkInput(private val source: DataInputStream, private val allowed: () -> Unit) : InputStream() {
@@ -215,7 +245,8 @@ internal class LanTransport(
     companion object {
         private const val PORT = 43784
         private const val PROTOCOL = "scp-lan-message-1"
-        private const val FILE_PROTOCOL = "scp-lan-file-2"
+        private const val FILE_PROTOCOL = "scp-lan-file-offer-3"
+        private const val PULL_PROTOCOL = "scp-lan-file-pull-3"
         const val MAX_BYTES = 16384
     }
 }

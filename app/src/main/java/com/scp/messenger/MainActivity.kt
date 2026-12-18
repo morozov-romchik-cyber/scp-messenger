@@ -178,6 +178,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
     }
     fun openOrExport(item: LocalMessage) {
+        if (item.state in setOf("offered","download_unavailable")) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { store.requestDownload(item) } }
+                result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось запросить файл" }
+            }
+            return
+        }
+        if (item.state == "download_requested") return
         if (!item.linked) {
             exportTarget = item
             exportPicker.launch(item.body)
@@ -260,7 +268,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             val available = nearby.filter { it.id in trusted.map { p -> p.id }.toSet() }
             for (peer in available) {
                 val updated = withContext(Dispatchers.IO) {
-                    runCatching { store.pending(peer.id).take(5).count { channel.send(peer, it) } }.getOrDefault(0)
+                    runCatching { store.pending(peer.id).take(5).count { channel.send(peer, it) } + store.downloads(peer.id).take(1).count { channel.download(peer,it) } }.getOrDefault(0)
                 }
                 if (updated > 0) historyRevision++
             }
@@ -371,12 +379,12 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.body, color = White, maxLines = 2)
                                                     Text(if (item.peer == FAVORITES_ID) "Избранное" else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
-                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
-                                                    Text(if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
+                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; "offered" -> "Не скачан"; "download_requested" -> "Ожидает загрузки"; "download_unavailable" -> "Файл недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                    Text(if (item.state in setOf("offered","download_requested","download_unavailable")) "Только описание • без загрузки" else if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                                TextButton(onClick = { openOrExport(item) }, enabled = item.state != "file_delete_pending" && !deleteFileBusy, modifier = Modifier.weight(1f, fill = false)) { Text(if (item.linked) "Открыть оригинал" else "Сохранить на устройство") }
+                                                TextButton(onClick = { openOrExport(item) }, enabled = item.state !in setOf("file_delete_pending","download_requested") && !deleteFileBusy, modifier = Modifier.weight(1f, fill = false)) { Text(attachmentAction(item)) }
                                                 IconButton(onClick = { deletingFile = item }, enabled = !deleteFileBusy) {
                                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить файл " + item.body, tint = White)
                                                 }
@@ -524,6 +532,13 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
     }
 }
 
+private fun attachmentAction(item: LocalMessage): String = when (item.state) {
+    "offered" -> "Скачать"
+    "download_requested" -> "Ожидание загрузки…"
+    "download_unavailable" -> "Повторить загрузку"
+    else -> if (item.linked) "Открыть оригинал" else "Сохранить файл"
+}
+
 @Composable
 private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
     val mine = message.outgoing
@@ -535,9 +550,10 @@ private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
+                if (message.size >= 0) Text(android.text.format.Formatter.formatFileSize(LocalContext.current,message.size), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 if (message.state in setOf("file_deleted", "file_delete_pending")) {
                     Text("Удалён с устройства", color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
-                } else TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(if (message.linked) "Открыть оригинал" else "Сохранить файл") }
+                } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
             } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
