@@ -123,7 +123,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     var actionItem by remember { mutableStateOf<LocalMessage?>(null) }
     var editingItem by remember { mutableStateOf<LocalMessage?>(null) }
-    var editDraft by remember { mutableStateOf("") }
+    var savedDraft by remember { mutableStateOf("") }
+    var profileTarget by remember { mutableStateOf<Chat?>(null) }
+    var publicProfiles by remember { mutableStateOf<Map<String, PublicProfile>>(emptyMap()) }
     var pendingAttachment by remember { mutableStateOf<android.net.Uri?>(null) }
     var pendingAttachmentPeer by remember { mutableStateOf<String?>(null) }
     var attachmentCaption by remember { mutableStateOf("") }
@@ -147,6 +149,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    val ownAppearance = remember(user.getString("id")) { ProfileAppearance(context.applicationContext,user.getString("id")) }
     val wallpaper = remember { ChatWallpaper(context.applicationContext) }
     var customWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
     var wallpaperError by remember { mutableStateOf("") }
@@ -230,7 +233,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
         fun start() {
-            if (transport == null) transport = LanTransport(user.getString("id"), trust, store) { mainHandler.post { historyRevision++ } }.also { it.start() }
+            if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
                 { nearby = it }, { networkStatus = it }).also { it.start() }
         }
@@ -270,7 +273,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     }
     val activeChatId = selectedChat?.id
     LaunchedEffect(activeChatId) { selectionIds = emptySet(); replyItem = null; actionItem = null; editingItem = null; pendingAttachment = null; pendingAttachmentPeer = null }
-    LaunchedEffect(replyItem?.id) { if(replyItem != null) composerFocus.requestFocus() }
+    LaunchedEffect(replyItem?.id, editingItem?.id) { if(replyItem != null || editingItem != null) composerFocus.requestFocus() }
+    fun cancelEditing() { editingItem = null; message = savedDraft; savedDraft = "" }
+    var profilePollAt = remember { mutableMapOf<String,Long>() }
     val selectedItems = sent.filter { it.id in selectionIds }
     fun toggleSelection(item: LocalMessage) { selectionIds = if (item.id in selectionIds) selectionIds - item.id else selectionIds + item.id }
     fun runMessageAction(work: () -> Unit) {
@@ -299,11 +304,17 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     runCatching { store.pending(peer.id).take(5).count { channel.send(peer, it) } + store.downloads(peer.id).take(1).count { channel.download(peer,it) } }.getOrDefault(0)
                 }
                 if (updated > 0) historyRevision++
+                val now=android.os.SystemClock.elapsedRealtime()
+                if(now-(profilePollAt[peer.id] ?: -30000L)>=15000L) {
+                    profilePollAt[peer.id]=now
+                    val profile=withContext(Dispatchers.IO){channel.fetchProfile(peer)}
+                    if(profile!=null && trusted.any{it.id==peer.id}) publicProfiles=publicProfiles+(peer.id to profile)
+                }
             }
             delay(3000)
         }
     }
-    BackHandler(selectedChat != null) { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
+    BackHandler(selectedChat != null) { if(editingItem != null) cancelEditing() else if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Box(Modifier.fillMaxSize()) {
@@ -452,10 +463,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { forwardItems = selectedItems }) { Icon(Icons.Default.Forward, tr("Переслать выбранное"), tint = White) }
                         IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { deleteEveryone = false; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteOutline, tr("Удалить у себя"), tint = White) }
                         if(selectedItems.isNotEmpty() && selectedItems.all { it.outgoing && it.peer != FAVORITES_ID }) IconButton(enabled = !actionBusy, onClick = { deleteEveryone = true; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteForever, tr("Удалить у всех"), tint = White) }
-                    } else Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else "@" + chat.name, fontWeight = FontWeight.SemiBold)
+                    } else Row(Modifier.weight(1f).clickable(enabled = chat.id != FAVORITES_ID) { profileTarget = chat }, verticalAlignment = Alignment.CenterVertically) {
+                        val profile = publicProfiles[chat.id]
+                        if(chat.id != FAVORITES_ID) { ProfileAvatar(profile?.bitmap, Modifier.size(44.dp)); Spacer(Modifier.width(10.dp)) }
+                        Column(Modifier.weight(1f)) {
+                        Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
+                        if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
                         val online = nearby.any { it.id == chat.id }
                         Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
+                        }
                     }
                 }
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
@@ -486,7 +502,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                 }
                 }
-                replyItem?.let { reply ->
+                editingItem?.let { item ->
+                    Row(Modifier.fillMaxWidth().background(Card).padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Icon(Icons.Default.Edit,null,tint=White)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) { Text(tr("Редактировать"),fontWeight=FontWeight.Bold,color=White); Text(if(item.kind=="file") item.caption else item.body,maxLines=1,color=Muted,fontSize=12.sp) }
+                        IconButton(enabled=!sending,onClick={cancelEditing()}) { Icon(Icons.Default.Close,tr("Отмена")) }
+                    }
+                }
+                if(editingItem == null) replyItem?.let { reply ->
                     Row(Modifier.fillMaxWidth().background(Card).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Reply, null, tint = White)
                         Spacer(Modifier.width(10.dp))
@@ -498,20 +522,21 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
+                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
-                    IconButton(enabled = !sending && message.isNotBlank(), onClick = {
+                    IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
+                        val edit = editingItem
                         sending = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { store.enqueue(chat.id, body, reply) } }
-                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) { message = ""; replyItem = null }; storageError = ""; historyRevision++ }.onFailure {
+                            val result = withContext(Dispatchers.IO) { runCatching { if(edit != null) store.editMessage(edit,body) else store.enqueue(chat.id, body, reply) } }
+                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null } }; storageError = ""; historyRevision++ }.onFailure {
                                 storageError = "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
                             }
                             sending = false
                         }
-                    }) { Icon(Icons.Default.Send, tr("Отправить"), tint = Green) }
+                    }) { Icon(if(editingItem != null) Icons.Default.Check else Icons.Default.Send, if(editingItem != null) tr("Сохранить") else tr("Отправить"), tint = Green) }
                 }
             }
         }
@@ -521,25 +546,23 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     actionItem?.let { item ->
         MessageActionsDialog(item, onClose = { actionItem = null },
             onReply = { replyItem = item; actionItem = null },
-            onEdit = { editingItem = item; editDraft = if(item.kind=="file") item.caption else item.body; actionItem = null },
+            onEdit = { if(editingItem == null) savedDraft = message; editingItem = item; message = if(item.kind=="file") item.caption else item.body; replyItem = null; actionItem = null },
             onForward = { forwardItems = listOf(item); actionItem = null },
             onSelect = { selectionIds = setOf(item.id); actionItem = null },
             onDelete = { everyone -> deleteEveryone = everyone; deleteItems = listOf(item); actionItem = null },
             onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
     }
-    editingItem?.let { item ->
-        AlertDialog(onDismissRequest = { if(!actionBusy) editingItem = null }, title = { Text(tr("Редактировать")) }, text = {
-            OutlinedTextField(value=editDraft,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) editDraft=it},
-                label={Text(if(item.kind=="file") tr("Подпись к файлу") else tr("Сообщение"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
-        },confirmButton={TextButton(enabled=!actionBusy && (item.kind=="file" || editDraft.isNotBlank()),onClick={
-            val value=editDraft
-            actionBusy=true
-            scope.launch {
-                val result=withContext(Dispatchers.IO){runCatching{store.editMessage(item,value)}}
-                actionBusy=false
-                result.onSuccess{editingItem=null;historyRevision++}.onFailure{android.widget.Toast.makeText(context,"Не удалось изменить сообщение",android.widget.Toast.LENGTH_LONG).show()}
+    profileTarget?.let { target ->
+        val profile = publicProfiles[target.id]
+        AlertDialog(onDismissRequest={profileTarget=null},title={Text(tr("Профиль"))},text={
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
+                Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
+                Text("@"+target.name,color=Muted)
+                if(profile?.description?.isNotBlank()==true) Text(profile.description,color=White)
+                if(profile==null) Text("Профиль пока не получен. Собеседник должен быть в сети.",color=Muted,fontSize=12.sp)
             }
-        }){Text(tr("Сохранить"))}},dismissButton={TextButton(enabled=!actionBusy,onClick={editingItem=null}){Text(tr("Отмена"))}})
+        },confirmButton={TextButton(onClick={profileTarget=null}){Text(tr("Закрыть"))}})
     }
     pendingAttachment?.let { uri ->
         val peer=pendingAttachmentPeer
@@ -727,6 +750,9 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
     var avatar by remember(profileStore) { mutableStateOf<ImageBitmap?>(null) }
     var editName by remember { mutableStateOf(false) }
     var draftName by remember { mutableStateOf("") }
+    var description by remember(profileStore) { mutableStateOf(profileStore.description()) }
+    var editDescription by remember { mutableStateOf(false) }
+    var descriptionDraft by remember { mutableStateOf("") }
     var profileBusy by remember { mutableStateOf(false) }
     var profileError by remember { mutableStateOf("") }
     LaunchedEffect(profileStore) {
@@ -785,7 +811,9 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     profileBusy = false
                 }
             }) { Text(tr("Убрать аватар")) }
-            Text("Никнейм и аватар пока видны только на этом устройстве. @username для входа и поиска не меняется.", color = Muted,fontSize = 11.sp)
+            if(description.isNotBlank()) Text(description,color=White,fontSize=14.sp)
+            OutlinedButton(onClick={descriptionDraft=description;editDescription=true},modifier=Modifier.fillMaxWidth()){Text("Изменить описание")}
+            Text("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются.", color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
             Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
@@ -857,6 +885,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text(tr("ЗАВЕРШИТЬ СЕАНС"))
         }
     }
+    if(editDescription) AlertDialog(onDismissRequest={editDescription=false},title={Text("Описание аккаунта")},text={OutlinedTextField(value=descriptionDraft,onValueChange={if(it.length<=300)descriptionDraft=it},minLines=3,maxLines=5,label={Text("О себе")})},confirmButton={TextButton(onClick={runCatching{profileStore.saveDescription(descriptionDraft)}.onSuccess{description=descriptionDraft;editDescription=false}.onFailure{profileError="Не удалось сохранить описание"}}){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={editDescription=false}){Text(tr("Отмена"))}})
     if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text(tr("Изменить никнейм")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text(tr("Отображаемое имя")) },singleLine = true)

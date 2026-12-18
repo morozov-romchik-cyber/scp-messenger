@@ -23,6 +23,7 @@ internal class LanTransport(
     private val accountId: String,
     private val trusted: TrustedPeers,
     private val store: LocalStore,
+    private val publicProfile: () -> JSONObject,
     private val changed: () -> Unit
 ) : AutoCloseable {
     private val stopped = AtomicBoolean(false)
@@ -102,6 +103,12 @@ internal class LanTransport(
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
         val protocol = input.readUTF()
+        if(protocol=="scp-profile-1") {
+            require(allowed())
+            val bytes=publicProfile().toString().toByteArray(Charsets.UTF_8)
+            require(bytes.size in 1..131072)
+            output.writeInt(bytes.size);output.write(bytes);output.flush();return
+        }
         val id = UUID.fromString(input.readUTF()).toString()
         if (protocol == PULL_PROTOCOL) {
             val item = store.message(remote,id)
@@ -167,6 +174,15 @@ internal class LanTransport(
             }
         } finally { outbound = null }
     }
+
+    fun fetchProfile(peer: NearbyPeer): PublicProfile? = runCatching {
+        connect(peer) { socket ->
+            val output=DataOutputStream(socket.outputStream);output.writeUTF("scp-profile-1");output.flush()
+            val input=DataInputStream(socket.inputStream);val size=input.readInt();require(size in 1..131072)
+            val bytes=ByteArray(size);input.readFully(bytes)
+            PublicProfile.parse(JSONObject(String(bytes,Charsets.UTF_8)),peer.username)
+        }
+    }.getOrNull()
 
     fun send(peer: NearbyPeer, message: LocalMessage): Boolean = runCatching {
         require(peer.id == message.peer && message.outgoing)

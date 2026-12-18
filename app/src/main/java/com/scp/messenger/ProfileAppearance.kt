@@ -43,6 +43,15 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
         check(prefs.edit().putString("display_name",value.trim()).commit())
     }
 
+    fun description(): String = prefs.getString("description","").orEmpty()
+    fun saveDescription(value:String) { require(value.length<=300 && value.none{it.isISOControl() && it!='\n'});check(prefs.edit().putString("description",value).commit()) }
+    fun publicProfile(username:String): org.json.JSONObject {
+        val image=loadAvatar()?.let { bmp ->
+            val scaled=Bitmap.createScaledBitmap(bmp,192,192,true)
+            ByteArrayOutputStream().use { out -> check(scaled.compress(Bitmap.CompressFormat.JPEG,75,out)); android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP) }
+        }.orEmpty()
+        return org.json.JSONObject().put("username",username).put("name",name(username)).put("description",description()).put("avatar",image)
+    }
     fun loadAvatar(): Bitmap? = if(avatar.baseFile.exists()) avatar.openRead().use{BitmapFactory.decodeStream(it)} else null
 
     fun saveAvatar(uri: Uri): Bitmap {
