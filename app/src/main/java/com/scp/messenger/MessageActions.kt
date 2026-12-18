@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply: ()->Unit,
-    onForward: ()->Unit, onSelect: ()->Unit, onDelete: (Boolean)->Unit, onReact: (String)->Unit) {
+    onEdit: ()->Unit, onForward: ()->Unit, onSelect: ()->Unit, onDelete: (Boolean)->Unit, onReact: (String)->Unit) {
     AlertDialog(onDismissRequest = onClose, containerColor = Color(0xFF111111),
         title = { Text("Действия с сообщением", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
         text = {
@@ -30,6 +30,7 @@ internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply
                 }
                 HorizontalDivider(color = Color.DarkGray)
                 ActionRow(Icons.Default.Reply,"Ответить",onReply)
+                if(item.outgoing && item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file")) ActionRow(Icons.Default.Edit,"Редактировать",onEdit)
                 ActionRow(Icons.Default.Forward,"Переслать в другой чат",onForward)
                 ActionRow(Icons.Default.CheckBox,"Выбрать несколько",onSelect)
                 ActionRow(Icons.Default.DeleteOutline,"Удалить у себя") { onDelete(false) }

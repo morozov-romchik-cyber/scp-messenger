@@ -120,6 +120,12 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     var actionItem by remember { mutableStateOf<LocalMessage?>(null) }
+    var editingItem by remember { mutableStateOf<LocalMessage?>(null) }
+    var editDraft by remember { mutableStateOf("") }
+    var pendingAttachment by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingAttachmentPeer by remember { mutableStateOf<String?>(null) }
+    var attachmentCaption by remember { mutableStateOf("") }
+    var pendingAttachmentName by remember { mutableStateOf("") }
     var selectionIds by remember { mutableStateOf(emptySet<String>()) }
     var replyItem by remember { mutableStateOf<LocalMessage?>(null) }
     var forwardItems by remember { mutableStateOf(emptyList<LocalMessage>()) }
@@ -163,22 +169,13 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val peer = attachTarget
         attachTarget = null
-        if (uri != null && peer != null) {
-            sending = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching {
-                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
-                    store.saveAttachment(peer, name, uri)
-                } }
-                result.onSuccess { historyRevision++; storageError = "" }.onFailure {
-                    storageError = when {
-                        it is LocalStore.SourceUnavailable -> "Исходный файл недоступен"
-                        it.message == "Выберите файл из постоянного хранилища телефона" -> it.message.orEmpty()
-                        else -> "Не удалось прикрепить файл (" + it.javaClass.simpleName + ")"
-                    }
-                }
-                sending = false
-            }
+        if(uri != null && peer != null && selectedChat?.id == peer) {
+            pendingAttachment = uri
+            pendingAttachmentPeer = peer
+            attachmentCaption = message
+            pendingAttachmentName = runCatching {
+                context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull() ?: "attachment"
         }
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -270,7 +267,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
     }
     val activeChatId = selectedChat?.id
-    LaunchedEffect(activeChatId) { selectionIds = emptySet(); replyItem = null; actionItem = null }
+    LaunchedEffect(activeChatId) { selectionIds = emptySet(); replyItem = null; actionItem = null; editingItem = null; pendingAttachment = null; pendingAttachmentPeer = null }
     LaunchedEffect(replyItem?.id) { if(replyItem != null) composerFocus.requestFocus() }
     val selectedItems = sent.filter { it.id in selectionIds }
     fun toggleSelection(item: LocalMessage) { selectionIds = if (item.id in selectionIds) selectionIds - item.id else selectionIds + item.id }
@@ -519,10 +516,47 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     actionItem?.let { item ->
         MessageActionsDialog(item, onClose = { actionItem = null },
             onReply = { replyItem = item; actionItem = null },
+            onEdit = { editingItem = item; editDraft = if(item.kind=="file") item.caption else item.body; actionItem = null },
             onForward = { forwardItems = listOf(item); actionItem = null },
             onSelect = { selectionIds = setOf(item.id); actionItem = null },
             onDelete = { everyone -> deleteEveryone = everyone; deleteItems = listOf(item); actionItem = null },
             onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
+    }
+    editingItem?.let { item ->
+        AlertDialog(onDismissRequest = { if(!actionBusy) editingItem = null }, title = { Text("Редактировать") }, text = {
+            OutlinedTextField(value=editDraft,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) editDraft=it},
+                label={Text(if(item.kind=="file") "Подпись к файлу" else "Сообщение")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+        },confirmButton={TextButton(enabled=!actionBusy && (item.kind=="file" || editDraft.isNotBlank()),onClick={
+            val value=editDraft
+            actionBusy=true
+            scope.launch {
+                val result=withContext(Dispatchers.IO){runCatching{store.editMessage(item,value)}}
+                actionBusy=false
+                result.onSuccess{editingItem=null;historyRevision++}.onFailure{android.widget.Toast.makeText(context,"Не удалось изменить сообщение",android.widget.Toast.LENGTH_LONG).show()}
+            }
+        }){Text("Сохранить")}},dismissButton={TextButton(enabled=!actionBusy,onClick={editingItem=null}){Text("Отмена")}})
+    }
+    pendingAttachment?.let { uri ->
+        val peer=pendingAttachmentPeer
+        AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text("Отправить файл")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
+                OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text("Подпись к файлу")},placeholder={Text("Добавить сообщение…")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+                Text("Получатель скачает файл только по желанию.",color=Muted,fontSize=11.sp)
+            }
+        },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
+            val destination=peer ?: return@TextButton
+            val caption=attachmentCaption
+            val name=pendingAttachmentName
+            val reply=replyItem?.takeIf{it.peer==destination}
+            sending=true
+            scope.launch {
+                val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption,reply)}}
+                sending=false
+                result.onSuccess{pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
+                    .onFailure{android.widget.Toast.makeText(context,"Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
+            }
+        }){Text(if(sending)"Отправка…" else "Отправить")}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text("Отмена")}})
     }
     if(forwardItems.isNotEmpty()) {
         val batch = forwardItems
@@ -644,6 +678,7 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
+                if(message.caption.isNotBlank()) Text(message.caption,color=if(mine) Color.Black else White,fontSize=14.sp)
                 if (message.size >= 0) Text(android.text.format.Formatter.formatFileSize(LocalContext.current,message.size), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 if (message.state in setOf("file_deleted", "file_delete_pending")) {
                     Text("Удалён с устройства", color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
@@ -653,6 +688,7 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if(message.revision>0) Text("Изменено",color=if(mine) Color.DarkGray else Muted,fontSize=10.sp)
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
