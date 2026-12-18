@@ -1207,6 +1207,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             }
         }
         val uid = user.getString("id")
+        PersonnelPanel(uid)
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
         var background by remember(uid) { mutableStateOf(notices.getBoolean("background",true)) }

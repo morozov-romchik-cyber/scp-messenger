@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { generateKeyPairSync, sign, createHash, randomUUID } from "node:crypto";
+import { initRelay, handleRelay, relayPayload } from "../src/relay.mjs";
+
+test("directory roles, clearance, protected owner and moderation", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q,...args) {
+    const stmt = db.prepare(q);
+    const rows = stmt.columns().length ? stmt.all(...args) : (stmt.run(...args),[]);
+    return {toArray:()=>rows};
+  }};
+  const tx = fn => { db.exec("BEGIN"); try { const r=fn(); db.exec("COMMIT"); return r; } catch(e) { db.exec("ROLLBACK"); throw e; }};
+  db.exec("CREATE TABLE names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+  initRelay(sql);
+  function device(name) {
+    const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+    const key=publicKey.export({type:"spki",format:"der"});
+    const id=createHash("sha256").update(key).digest("hex");
+    sql.exec("INSERT INTO names VALUES(?,?,?)",name,id,key.toString("base64"));
+    return {id,privateKey};
+  }
+  const a=device("aaa"), b=device("bbb"), c=device("ccc");
+  let now=Date.now();
+  function envelope(d,action,recipient="",id="",data="") {
+    const body={action,sender:d.id,recipient,id,data,nonce:randomUUID(),issuedAt:now};
+    return {...body,signature:sign("sha256",relayPayload(body),d.privateKey).toString("base64")};
+  }
+  const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
+  const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
+  assert.equal((await staff(c,b,"block")).status,403);
+  assert.equal((await staff(a,b,"moderator:4")).body.role,"moderator");
+  assert.equal((await staff(b,a,"block")).status,403);
+  assert.equal((await staff(b,c,"admin:5")).status,403);
+  assert.equal((await staff(b,c,"block")).body.blocked,1);
+  assert.equal((await call(c,"poll")).status,403);
+  assert.equal((await staff(a,c,"unblock")).body.blocked,0);
+  assert.equal((await call(c,"poll")).status,200);
+  assert.equal((await staff(a,c,"inspect")).body.log.length,2);
+  assert.equal((await staff(a,b,"admin:4")).body.clearance,4);
+  assert.equal((await staff(b,c,"helper:5")).status,403);
+  assert.equal((await staff(b,c,"helper:3")).status,200);
+  db.close();
+});

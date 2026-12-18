@@ -6,6 +6,8 @@ const b64=/^[A-Za-z0-9+/]+={0,2}$/;
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const result=(body,status=200)=>({body,status});
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
+ sql.exec("CREATE TABLE IF NOT EXISTS staff_log (actor TEXT, target TEXT, change TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_receipts (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
@@ -25,15 +27,18 @@ export function purgeRelay(sql,now){
 }
 export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
- if(!["key","get","send","poll","quiet","ack","ackNext","defer","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
- if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
+ if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(action==="staff"){
+  if(id || !fp.test(recipient) || !/^(?:inspect|block|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+ }
+ else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
  else if(action==="ack"||action==="ackNext"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
  else if(recipient||id||data)throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
-export async function handleRelay(sql,transaction,b,now=Date.now()){
+export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
  let owner,payload;
  try{
   payload=relayPayload(b);
@@ -54,6 +59,31 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
   // Preserve the 241s replay window, but count traffic over the last minute.
   if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=? AND expires>?",sender,now+241000-60000).toArray()[0].n>=120)return result({error:"rate_limit"},429);
   sql.exec("INSERT INTO relay_nonces VALUES(?,?,?)",sender,nonce,now+241000);
+  function personnel(who) {
+   if(who===root)return {role:"sysadmin",clearance:5,blocked:0};
+   return sql.exec("SELECT role,clearance,blocked FROM personnel WHERE fingerprint=?",who).toArray()[0]??{role:"user",clearance:1,blocked:0};
+  }
+  const actor=personnel(sender);
+  if(actor.blocked)return result({error:"blocked"},403);
+  if(action==="staff"){
+    const rank={sysadmin:5,admin:4,moderator:3,helper:2,user:1};
+    if(rank[actor.role]<3)return result({error:"forbidden"},403);
+    const target=sql.exec("SELECT username FROM names WHERE fingerprint=?",recipient).toArray()[0];
+    if(!target)return result({error:"not_found"},404);
+    const old=personnel(recipient);
+    if(data!=="inspect"){
+      if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return result({error:"forbidden"},403);
+      const flag=data==="block"||data==="unblock";
+      const [role,level]=flag?[old.role,old.clearance]:data.split(":");
+      if(!flag&&(rank[actor.role]<4||rank[role]>=rank[actor.role]||Number(level)>actor.clearance))return result({error:"forbidden"},403);
+      sql.exec("INSERT OR REPLACE INTO personnel VALUES(?,?,?,?)",recipient,role,Number(level),flag?Number(data==="block"):old.blocked);
+      if(data==="block")sql.exec("DELETE FROM relay_presence WHERE owner=?",recipient);
+      sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,data,now);
+    }
+    const log=sql.exec("SELECT names.username AS actor,change,stamp FROM staff_log JOIN names ON names.fingerprint=staff_log.actor WHERE target=? ORDER BY staff_log.rowid DESC LIMIT 10",recipient).toArray();
+    return result({...target,...personnel(recipient),actor:actor.role,log});
+  }
+  if(["send","invite","accept"].includes(action)&&personnel(recipient).blocked)return result({error:"blocked"},403);
   if(action==="key"){
    const old=sql.exec("SELECT key FROM relay_keys WHERE owner=?",sender).toArray()[0];
    if(old&&old.key!==data)return result({error:"key_conflict"},409);

@@ -41,13 +41,16 @@ export class Registry extends DurableObject {
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;
       try {body=await smallJson(request,190000);} catch {return json({error:"invalid_request"},400);}
-      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body);
+      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),this.env.ADMIN_FINGERPRINT);
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
       return json(response.body,response.status);
     }
     if(request.method==="POST" && url.pathname==="/v1/signal") {
       let body;
       try {body=await smallJson(request,24576);} catch {return json({error:"invalid_signal"},400);}
+      for (const who of [body?.sender,body?.recipient]) {
+        if(typeof who==="string" && who!==this.env.ADMIN_FINGERPRINT && this.sql.exec("SELECT 1 FROM personnel WHERE fingerprint=? AND blocked=1",who).toArray().length) return json({error:"blocked"},403);
+      }
       const response=await handleSignal(this.sql,fn=>this.state.storage.transactionSync(fn),body);
       // Expired signaling metadata is purged even if traffic stops.
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
