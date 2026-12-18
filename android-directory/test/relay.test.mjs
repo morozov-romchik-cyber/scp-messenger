@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { generateKeyPairSync, sign, createHash, randomUUID } from "node:crypto";
+import { initRelay, handleRelay, relayPayload } from "../src/relay.mjs";
+
+test("authenticated invitations, consent-scoped presence, offline relay and removal", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q,...args) {
+    const stmt = db.prepare(q);
+    const rows = stmt.columns().length ? stmt.all(...args) : (stmt.run(...args),[]);
+    return {toArray:()=>rows};
+  }};
+  const tx = fn => { db.exec("BEGIN"); try { const r=fn(); db.exec("COMMIT"); return r; } catch(e) { db.exec("ROLLBACK"); throw e; }};
+  db.exec("CREATE TABLE names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+  initRelay(sql);
+  function device(name) {
+    const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+    const key=publicKey.export({type:"spki",format:"der"});
+    const id=createHash("sha256").update(key).digest("hex");
+    sql.exec("INSERT INTO names VALUES(?,?,?)",name,id,key.toString("base64"));
+    return {id,privateKey};
+  }
+  const a=device("aaa"), b=device("bbb"), c=device("ccc");
+  let now=Date.now();
+  function envelope(d,action,recipient="",id="",data="") {
+    const body={action,sender:d.id,recipient,id,data,nonce:randomUUID(),issuedAt:now};
+    return {...body,signature:sign("sha256",relayPayload(body),d.privateKey).toString("base64")};
+  }
+  const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
+  const poll = async d => (await call(d,"poll")).body;
+  assert.equal((await call(a,"invite",b.id)).status,200);
+  assert.deepEqual((await poll(b)).requests.map(x=>x.fingerprint),[a.id]);
+  assert.deepEqual((await poll(c)).requests,[]);
+  assert.equal((await call(c,"accept",a.id)).status,404);
+  assert.deepEqual((await poll(a)).online,[]);
+  assert.equal((await call(b,"accept",a.id)).status,200);
+  assert.deepEqual((await poll(a)).online,[b.id]);
+  assert.deepEqual((await poll(c)).online,[]);
+  const rsa = generateKeyPairSync("rsa",{modulusLength:2048}).publicKey.export({type:"spki",format:"der"}).toString("base64");
+  assert.equal((await call(b,"key","","",rsa)).status,200);
+  now+=46000;
+  assert.deepEqual((await poll(a)).online,[]);
+  const id=randomUUID(), data=Buffer.from("opaque encrypted envelope").toString("base64");
+  assert.equal((await call(a,"send",b.id,id,data)).status,201);
+  assert.equal((await poll(c)).item,null);
+  assert.equal((await poll(b)).item.id,id);
+  assert.equal((await call(b,"ack",a.id,id)).status,200);
+  assert.equal((await poll(b)).item,null);
+  assert.equal((await call(a,"send",b.id,id,data)).body.consumed,true);
+  assert.equal((await call(b,"forget",a.id)).status,200);
+  assert.deepEqual((await poll(a)).accepted,[]);
+  assert.deepEqual((await poll(b)).requests,[]);
+  assert.equal((await call(a,"invite",b.id)).body.state,"declined");
+  db.close();
+});

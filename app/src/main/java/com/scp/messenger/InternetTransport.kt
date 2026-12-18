@@ -123,7 +123,7 @@ internal class InternetTransport(
         require(trust.list().any{it.id==peer})
         return keys[peer] ?: run {
             val (status,response)=request("get",peer)
-            require(status==200)
+            require(status==200){"Ключ собеседника ещё не доступен ("+response.optString("error",status.toString())+")"}
             val proof=response.getJSONObject("proof")
             require(proof.getString("action")=="key")
             verify(proof,response.getString("key"),peer)
@@ -165,8 +165,8 @@ internal class InternetTransport(
         if(ready)return
         val entry=directory.lookup(username)
         require(entry?.fingerprint==identity.fingerprint){"Сначала подтвердите глобальный никнейм"}
-        val (status,_)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
-        require(status==200){"Не удалось зарегистрировать ключ шифрования"}
+        val (status,response)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
+        require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true
     }
     private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
