@@ -69,14 +69,25 @@ class LocalAuth(context: Context) {
         require(!prefs.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
         require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }
         require(password.length >= 10) { "Пароль: минимум 10 символов" }
+        val directory = DirectoryClient()
+        val normalized = username.lowercase(Locale.ROOT)
+        val pendingKey = "pending_identity_" + normalized
+        val id = if (directory.configured) {
+            prefs.getString(pendingKey, null) ?: UUID.randomUUID().toString().also {
+                check(prefs.edit().putString(pendingKey, it).commit())
+            }
+        } else UUID.randomUUID().toString()
         val admin = username.equals("admin", true)
-        val user = JSONObject().put("id", UUID.randomUUID().toString()).put("username", username)
+        val user = JSONObject().put("id", id).put("username", username)
             .put("role", if (admin) "sysadmin" else "user").put("clearance_level", if (admin) 5 else 1)
         val salt = randomBytes(32)
         val codes = List(12) { randomBytes(16).joinToString("") { "%02X".format(it.toInt() and 255) } }
         val hashes = JSONArray(codes.map { codeHash(it) })
+        val verifier = encode(hash(password, salt))
+        // Reserve before committing registration. Retry retains the same key if the response was lost.
+        if (directory.configured) directory.claim(normalized, PeerIdentity(id))
         check(prefs.edit().putString("profile", user.toString()).putString("salt", encode(salt))
-            .putString("verifier", encode(hash(password, salt))).putString("recovery", hashes.toString()).commit())
+            .putString("verifier", verifier).putString("recovery", hashes.toString()).remove(pendingKey).commit())
         return result(user, codes)
     }
 

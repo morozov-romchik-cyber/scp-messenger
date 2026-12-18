@@ -20,6 +20,7 @@ class TrustedPeers(context: Context, accountId: String) {
     @Synchronized fun approve(peer: NearbyPeer) {
         require(peer.id.matches(Regex("[0-9a-f]{64}")))
         require(peer.username.matches(Regex("[a-zA-Z0-9_]{3,32}")))
+        require(list().none { it.id != peer.id && it.username.equals(peer.username, true) }) { "Никнейм уже связан с другим ключом" }
         check(prefs.edit().putString(peer.id, peer.username).commit()) { "Не удалось сохранить контакт" }
     }
 

@@ -206,7 +206,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         } else start()
         onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
     }
+    val globalDirectory = remember { DirectoryClient() }
+    var globalResult by remember { mutableStateOf<DirectoryEntry?>(null) }
+    var globalStatus by remember { mutableStateOf("") }
     val search = if (selected == 1) query.trim().removePrefix("@") else ""
+    LaunchedEffect(search, selected) { globalResult = null; globalStatus = "" }
     val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
     val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
     val trustedIds = trusted.map { it.id }.toSet()
@@ -268,6 +272,29 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             Spacer(Modifier.height(12.dp))
                         }
                         if (selected == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                        if (selected == 1 && globalDirectory.configured) {
+                            OutlinedButton(onClick = {
+                                val requested = search
+                                globalResult = null
+                                globalStatus = "Поиск в глобальном реестре…"
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching { globalDirectory.lookup(requested) } }
+                                    if (selected == 1 && query.trim().removePrefix("@") == requested) {
+                                        result.onSuccess { globalResult = it; globalStatus = if (it == null) "Никнейм не зарегистрирован" else "Никнейм зарегистрирован" }
+                                            .onFailure { globalStatus = "Глобальный поиск недоступен" }
+                                    }
+                                }
+                            }, enabled = search.matches(Regex("[a-zA-Z0-9_]{3,32}")), modifier = Modifier.fillMaxWidth()) { Text("Поиск по всему миру") }
+                            if (globalStatus.isNotBlank()) Text(globalStatus, color = Muted, fontSize = 12.sp)
+                            globalResult?.let { entry ->
+                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                                    Text("@" + entry.username, color = White, fontWeight = FontWeight.Bold)
+                                    Text("Публичный ключ зарегистрирован; сетевой статус неизвестен", color = Muted, fontSize = 11.sp)
+                                    Text("Ключ: " + entry.fingerprint.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                    Text("Подключение через интернет ещё не реализовано.", color = Muted, fontSize = 11.sp)
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(7.dp).background(Muted, CircleShape))
@@ -401,10 +428,10 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Сравните весь отпечаток с отпечатком в профиле собеседника лично или по уже доверенному каналу. Совпадения ника недостаточно.")
                 SelectionContainer { Text(peer.id.chunked(4).joinToString(" "), fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
-                if (trusted.any { it.username.equals(peer.username, true) && it.id != peer.id }) Text("Внимание: уже есть контакт с таким ником и другим ключом.", color = MaterialTheme.colorScheme.error)
+                if (trusted.any { it.username.equals(peer.username, true) && it.id != peer.id }) Text("Контакт с таким ником и другим ключом уже существует. Проверьте владельца; сначала отзовите старое доверие, если ключ действительно изменился.", color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = trusted.none { it.username.equals(peer.username, true) && it.id != peer.id }, onClick = {
                 runCatching { trust.approve(peer) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось сохранить контакт" }
                 approving = null
             }) { Text("Отпечаток совпадает") }

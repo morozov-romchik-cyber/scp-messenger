@@ -100,7 +100,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             OutlinedTextField(recoveryCode, { recoveryCode = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Код восстановления") }, singleLine = true, enabled = !busy && result == null)
             Text("Введите новый пароль и один неиспользованный код.", color = Color.White)
         } else if (register) {
-            Text("Аккаунт создаётся только на этом устройстве. Сервер не требуется.", color = Color(0xFFB8C0CC))
+            Text(if (DirectoryClient().configured) "Никнейм и публичный ключ резервируются в общем реестре. Пароль, коды и переписки хранятся на телефоне. Для новой регистрации нужен интернет." else "Аккаунт создаётся только на этом устройстве. Глобальная уникальность никнейма пока не проверяется.", color = Color(0xFFB8C0CC))
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (result == null) Button(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black), enabled = !busy && username.isNotBlank() && password.isNotBlank() && (!recovering || recoveryCode.isNotBlank()), onClick = {
