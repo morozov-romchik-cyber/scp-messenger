@@ -1,0 +1,43 @@
+// Public key ownership only; never accepts passwords or message content.
+export const normalize = name => {
+  if (typeof name !== "string" || !/^[a-zA-Z0-9_]{3,32}$/.test(name)) throw new Error("invalid_username");
+  return name.toLowerCase();
+};
+export function claimPayload(name, time) {
+  return new TextEncoder().encode("scp-directory-claim-v1\n" + normalize(name) + "\n" + time);
+}
+function decode(s, max) {
+  if (typeof s !== "string" || s.length > max || !/^[A-Za-z0-9+/]+={0,2}$/.test(s)) throw new Error("invalid_encoding");
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+// Android ECDSA signatures are DER, while WebCrypto expects fixed-size r || s.
+export function derToRaw(der) {
+  if (der.length < 8 || der.length > 72 || der[0] !== 48 || der[1] !== der.length - 2) throw new Error("invalid_signature");
+  let p = 2;
+  const raw = new Uint8Array(64);
+  for (let i = 0; i < 2; i++) {
+    if (der[p++] !== 2) throw new Error("invalid_signature");
+    let n = der[p++];
+    if (n < 1 || n > 33 || p + n > der.length || (der[p] & 128)) throw new Error("invalid_signature");
+    if (n > 1 && der[p] === 0) {
+      if (!(der[p + 1] & 128)) throw new Error("invalid_signature");
+      p++; n--;
+    }
+    if (n > 32) throw new Error("invalid_signature");
+    raw.set(der.subarray(p,p+n), i*32+32-n);
+    p+=n;
+  }
+  if (p !== der.length) throw new Error("invalid_signature");
+  return raw;
+}
+export async function verifyClaim(body, now = Date.now()) {
+  const name = normalize(body.username);
+  const time = body.issuedAt;
+  if (!Number.isSafeInteger(time) || Math.abs(now-time) > 120000) throw new Error("expired_claim");
+  const encoded = decode(body.key, 256);
+  const signature = derToRaw(decode(body.signature, 128));
+  const key = await crypto.subtle.importKey("spki",encoded,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+  if (!await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,signature,claimPayload(name,time))) throw new Error("invalid_signature");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",encoded));
+  return { username:name, fingerprint:Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""), key:btoa(String.fromCharCode(...encoded)) };
+}
