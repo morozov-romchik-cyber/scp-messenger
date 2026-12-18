@@ -5,10 +5,13 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
+import java.io.File
+import java.security.MessageDigest
 
-data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String)
+data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text")
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 3) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 4) {
+    private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
     private val cipher = HistoryCipher(accountKey)
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -18,19 +21,20 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text')")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..2 && newVersion == 3) { "Unsupported database migration" }
+        require(oldVersion in 1..3 && newVersion == 4) { "Unsupported database migration" }
         if (oldVersion == 1) {
             db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
             db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
         }
         // SQLiteOpenHelper runs the upgrade in a transaction. Migrate bounded batches
         // without changing message IDs, timestamps, delivery state or contacts.
+        if (oldVersion < 3) {
         var lastRow = 0L
         while (true) {
             val batch = mutableListOf<Triple<String, String, String>>()
@@ -46,6 +50,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                 check(db.update("messages", values, "id = ?", arrayOf(id)) == 1)
             }
         }
+        }
+        db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
     }
 
     fun addContact(peer: String) {
@@ -83,8 +89,52 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             put("outgoing", if (message.outgoing) 1 else 0)
             put("created_at", message.createdAt)
             put("state", message.state)
+            put("kind", message.kind)
         }
         return writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    companion object {
+        const val MAX_FILE_BYTES = 8 * 1024 * 1024
+        fun safeFileName(value: String): String = value.substringAfterLast('/').substringAfterLast('\\')
+            .filter { !it.isISOControl() }.take(160).trim().ifBlank { "attachment" }
+    }
+
+    private fun attachmentPath(id: String): File = File(attachments, UUID.fromString(id).toString() + ".enc")
+
+    @Synchronized fun saveAttachment(peer: String, name: String, data: ByteArray): LocalMessage {
+        val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file")
+        check(receiveAttachment(message, data)) { "Не удалось сохранить файл" }
+        return message
+    }
+
+    @Synchronized fun receiveAttachment(message: LocalMessage, data: ByteArray): Boolean {
+        require(message.kind == "file" && data.size in 1..MAX_FILE_BYTES)
+        require(message.body == safeFileName(message.body))
+        val old = history(message.peer).firstOrNull { it.id == message.id }
+        if (old != null) return old.kind == "file" && old.outgoing == message.outgoing &&
+            old.body == message.body && MessageDigest.isEqual(attachment(old), data)
+        check(attachments.isDirectory || attachments.mkdirs())
+        val target = attachmentPath(message.id)
+        // Do not overwrite any existing encrypted file, including another peer's ID.
+        if (target.exists()) return false
+        val temp = File.createTempFile("scp-", ".tmp", attachments)
+        try {
+            temp.writeBytes(cipher.encryptFile(message.id, message.peer, data))
+            check(temp.renameTo(target))
+            try {
+                if (!insert(message)) { target.delete(); return false }
+            } catch (e: Exception) { target.delete(); throw e }
+            return true
+        } finally { temp.delete() }
+    }
+
+    fun attachment(message: LocalMessage): ByteArray {
+        require(message.kind == "file")
+        val file = attachmentPath(message.id)
+        require(file.length() in 29L..(MAX_FILE_BYTES + 28L))
+        return cipher.decryptFile(message.id, message.peer, file.readBytes())
     }
 
     fun acknowledge(peer: String, id: String): Boolean {
@@ -98,9 +148,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     private fun read(selection: String, args: Array<String>): List<LocalMessage> {
         val result = mutableListOf<LocalMessage>()
-        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
+        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
             while (cursor.moveToNext()) {
-                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5)))
+                result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6)))
             }
         }
         return result

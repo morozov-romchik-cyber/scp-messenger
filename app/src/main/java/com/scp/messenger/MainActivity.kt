@@ -18,6 +18,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,6 +122,45 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var storageError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    var attachTarget by remember { mutableStateOf<String?>(null) }
+    var exportTarget by remember { mutableStateOf<LocalMessage?>(null) }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val peer = attachTarget
+        attachTarget = null
+        if (uri != null && peer != null) {
+            sending = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
+                    val data = context.contentResolver.openInputStream(uri)?.use { input ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(16384)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            require(output.size() + count <= LocalStore.MAX_FILE_BYTES) { "Файл больше 8 МБ" }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: error("Файл недоступен")
+                    store.saveAttachment(peer, name, data)
+                } }
+                result.onSuccess { historyRevision++; storageError = "" }.onFailure { storageError = if (it.message == "Файл больше 8 МБ") "Файл больше 8 МБ" else "Не удалось сохранить файл (" + it.javaClass.simpleName + ")" }
+                sending = false
+            }
+        }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val item = exportTarget
+        exportTarget = null
+        if (uri != null && item != null) scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                val data = store.attachment(item)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: error("Файл недоступен")
+            } }
+            result.onSuccess { android.widget.Toast.makeText(context, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show() }.onFailure { storageError = "Не удалось экспортировать файл" }
+        }
+    }
     val trust = remember(user.getString("id")) { TrustedPeers(context, user.getString("id")) }
     var trusted by remember(trust) { mutableStateOf(trust.list()) }
     var approving by remember { mutableStateOf<NearbyPeer?>(null) }
@@ -284,11 +327,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         }
                     }
                     }
-                    items(sent, key = { it.id }) { MessageBubble(it) }
+                    items(sent, key = { it.id }) { item -> MessageBubble(item) { exportTarget = item; exportPicker.launch(item.body) } }
                 }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Muted) }
+                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, "Прикрепить файл (до 8 МБ)", tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     IconButton(enabled = !sending && message.isNotBlank(), onClick = {
                         val body = message
@@ -350,12 +393,18 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(message: LocalMessage) {
+private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(1.dp, if (mine) Color.White else Line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
+            if (message.kind == "file") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
+                    Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
+                }
+                TextButton(onClick = onExport, colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text("Сохранить файл") }
+            } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID) {

@@ -96,17 +96,24 @@ internal class LanTransport(
         require(trusted.list().any { it.id == remote })
         val input = DataInputStream(socket.inputStream)
         val output = DataOutputStream(socket.outputStream)
-        require(input.readUTF() == PROTOCOL)
+        val protocol = input.readUTF()
+        require(protocol == PROTOCOL || protocol == FILE_PROTOCOL)
         val id = UUID.fromString(input.readUTF()).toString()
         val time = input.readLong()
+        val filename = if (protocol == FILE_PROTOCOL) LocalStore.safeFileName(input.readUTF()) else ""
         val length = input.readInt()
-        require(length in 1..MAX_BYTES)
+        require(length in 1..(if (protocol == FILE_PROTOCOL) LocalStore.MAX_FILE_BYTES else MAX_BYTES))
         val bytes = ByteArray(length)
         input.readFully(bytes)
-        val body = String(bytes, Charsets.UTF_8)
-        require(body.isNotBlank() && !stopped.get() && trusted.list().any { it.id == remote })
-        val saved = store.insert(LocalMessage(id, remote, body, false, time, "delivered"))
-        if (!saved) require(store.history(remote).any { it.id == id && !it.outgoing && it.body == body })
+        require(!stopped.get() && trusted.list().any { it.id == remote })
+        if (protocol == FILE_PROTOCOL) {
+            require(store.receiveAttachment(LocalMessage(id, remote, filename, false, time, "delivered", "file"), bytes))
+        } else {
+            val body = String(bytes, Charsets.UTF_8)
+            require(body.isNotBlank())
+            val saved = store.insert(LocalMessage(id, remote, body, false, time, "delivered"))
+            if (!saved) require(store.history(remote).any { it.id == id && !it.outgoing && it.kind == "text" && it.body == body })
+        }
         output.writeUTF(id)
         output.flush()
         changed()
@@ -115,8 +122,9 @@ internal class LanTransport(
     fun send(peer: NearbyPeer, message: LocalMessage): Boolean = runCatching {
         require(!stopped.get() && peer.id == message.peer && message.outgoing)
         require(trusted.list().any { it.id == peer.id })
-        val bytes = message.body.toByteArray(Charsets.UTF_8)
-        require(bytes.size in 1..MAX_BYTES)
+        val file = message.kind == "file"
+        val bytes = if (file) store.attachment(message) else message.body.toByteArray(Charsets.UTF_8)
+        require(bytes.size in 1..(if (file) LocalStore.MAX_FILE_BYTES else MAX_BYTES))
         val socket = context(peer.id).socketFactory.createSocket() as SSLSocket
         socket.use {
             configure(it)
@@ -124,9 +132,10 @@ internal class LanTransport(
             it.startHandshake()
             require(!stopped.get() && trusted.list().any { p -> p.id == peer.id })
             val output = DataOutputStream(it.outputStream)
-            output.writeUTF(PROTOCOL)
+            output.writeUTF(if (file) FILE_PROTOCOL else PROTOCOL)
             output.writeUTF(message.id)
             output.writeLong(message.createdAt)
+            if (file) output.writeUTF(message.body)
             output.writeInt(bytes.size)
             output.write(bytes)
             output.flush()
@@ -144,6 +153,7 @@ internal class LanTransport(
     companion object {
         private const val PORT = 43784
         private const val PROTOCOL = "scp-lan-message-1"
+        private const val FILE_PROTOCOL = "scp-lan-file-1"
         const val MAX_BYTES = 16384
     }
 }

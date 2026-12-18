@@ -48,4 +48,20 @@ internal class HistoryCipher(accountKey: String) {
         c.updateAAD(aad(id, peer))
         return String(c.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
     }
+    // Separate authenticated domain for binary attachments.
+    fun encryptFile(id: String, peer: String, data: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key(true))
+        c.updateAAD("scp-file-v1:$id:$peer".toByteArray(Charsets.UTF_8))
+        return c.iv + c.doFinal(data)
+    }
+
+    fun decryptFile(id: String, peer: String, bytes: ByteArray): ByteArray {
+        require(bytes.size >= 28)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        c.updateAAD("scp-file-v1:$id:$peer".toByteArray(Charsets.UTF_8))
+        return c.doFinal(bytes.copyOfRange(12, bytes.size))
+    }
+
 }
