@@ -1,5 +1,12 @@
 package com.scp.messenger
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -341,13 +348,26 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
             }
             if (selectedChat == null) {
-                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                AnimatedContent(
+                    targetState = selected,
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        slideInHorizontally(tween(220)) { it * direction } togetherWith
+                            slideOutHorizontally(tween(220)) { -it * direction }
+                    },
+                    label = "main-tab-slide"
+                ) { tab ->
+                val search = if (tab == 1) query.trim().removePrefix("@") else ""
+                val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
+                val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
-                    Text(when(selected) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text("ЛОКАЛЬНЫЙ ДОПУСК  •  L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
-                    if (selected in 0..1) {
-                        if (selected == 0) {
+                    if (tab in 0..1) {
+                        if (tab == 0) {
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -356,8 +376,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             }
                             Spacer(Modifier.height(12.dp))
                         }
-                        if (selected == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск по @username"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
-                        if (selected == 1 && globalDirectory.configured) {
+                        if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск по @username"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                        if (tab == 1 && globalDirectory.configured) {
                             OutlinedButton(onClick = {
                                 val requested = search
                                 globalResult = null
@@ -394,7 +414,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Text("КОНТАКТЫ: " + trusted.size + "  /  РЯДОМ: " + nearby.size, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
-                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (selected == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
+                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в общей Wi-Fi сети" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
@@ -419,7 +439,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             }
                         }
                     } else {
-                        when(selected) {
+                        when(tab) {
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> {
                                 Text("АРХИВ ВЛОЖЕНИЙ // " + localFiles.size, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -461,6 +481,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                 })
                         }
                     }
+                }
                 }
                 HorizontalDivider(color = Line)
                 Row(Modifier.fillMaxWidth().background(Bg).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
