@@ -4,6 +4,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -62,6 +67,79 @@ internal class HistoryCipher(accountKey: String) {
         c.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         c.updateAAD("scp-file-v1:$id:$peer".toByteArray(Charsets.UTF_8))
         return c.doFinal(bytes.copyOfRange(12, bytes.size))
+    }
+
+    private val fileMagic = "SCPF2GCM".toByteArray(Charsets.US_ASCII)
+    private fun chunkAad(id: String, peer: String, index: Long, length: Int): ByteArray =
+        ("scp-file-v2:$id:$peer:$index:$length").toByteArray(Charsets.UTF_8)
+
+    /** Each chunk has its own random nonce and authenticated position.
+     * An authenticated empty final chunk detects truncation. Memory is bounded.
+     */
+    fun encryptStream(id: String, peer: String, input: InputStream, output: OutputStream, checkSpace: () -> Unit): ByteArray {
+        val out = DataOutputStream(output)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val secret = key(true)
+        val buffer = ByteArray(64 * 1024)
+        var index = 0L
+        out.write(fileMagic)
+        while (true) {
+            val n = input.read(buffer)
+            if (n == 0) continue
+            val length = maxOf(0, n)
+            checkSpace()
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, secret)
+            c.updateAAD(chunkAad(id, peer, index, length))
+            require(c.iv.size == 12)
+            out.writeInt(length)
+            out.write(c.iv)
+            out.write(c.doFinal(buffer, 0, length))
+            if (length == 0) break
+            digest.update(buffer, 0, length)
+            index++
+        }
+        out.flush()
+        return digest.digest()
+    }
+
+    fun decryptStream(id: String, peer: String, input: InputStream, output: OutputStream) {
+        val source = java.io.PushbackInputStream(input, fileMagic.size)
+        val header = ByteArray(fileMagic.size)
+        DataInputStream(source).readFully(header)
+        if (!header.contentEquals(fileMagic)) {
+            // Previous releases stored a single AES-GCM record, max 8 MiB.
+            source.unread(header)
+            val old = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = source.read(buffer)
+                if (n < 0) break
+                require(old.size() + n <= 8 * 1024 * 1024 + 28) { "Invalid legacy attachment" }
+                old.write(buffer, 0, n)
+            }
+            output.write(decryptFile(id, peer, old.toByteArray()))
+            return
+        }
+        val data = DataInputStream(source)
+        val secret = key(false)
+        var index = 0L
+        while (true) {
+            val n = data.readInt()
+            require(n in 0..65536)
+            val iv = ByteArray(12).also { data.readFully(it) }
+            val encrypted = ByteArray(n + 16).also { data.readFully(it) }
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, iv))
+            c.updateAAD(chunkAad(id, peer, index, n))
+            val plain = c.doFinal(encrypted)
+            if (n == 0) {
+                require(data.read() == -1) { "Unexpected trailing bytes" }
+                break
+            }
+            output.write(plain)
+            index++
+        }
     }
 
 }

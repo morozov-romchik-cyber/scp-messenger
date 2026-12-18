@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text")
@@ -95,33 +98,41 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     companion object {
-        const val MAX_FILE_BYTES = 8 * 1024 * 1024
         fun safeFileName(value: String): String = value.substringAfterLast('/').substringAfterLast('\\')
             .filter { !it.isISOControl() }.take(160).trim().ifBlank { "attachment" }
     }
 
     private fun attachmentPath(id: String): File = File(attachments, UUID.fromString(id).toString() + ".enc")
 
-    @Synchronized fun saveAttachment(peer: String, name: String, data: ByteArray): LocalMessage {
+    fun saveAttachment(peer: String, name: String, data: InputStream): LocalMessage {
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file")
         check(receiveAttachment(message, data)) { "Не удалось сохранить файл" }
         return message
     }
 
-    @Synchronized fun receiveAttachment(message: LocalMessage, data: ByteArray): Boolean {
-        require(message.kind == "file" && data.size in 1..MAX_FILE_BYTES)
-        require(message.body == safeFileName(message.body))
+    @Synchronized fun receiveAttachment(message: LocalMessage, data: InputStream): Boolean {
+        require(message.kind == "file" && message.body == safeFileName(message.body))
         val old = history(message.peer).firstOrNull { it.id == message.id }
-        if (old != null) return old.kind == "file" && old.outgoing == message.outgoing &&
-            old.body == message.body && MessageDigest.isEqual(attachment(old), data)
+        if (old != null && (old.kind != "file" || old.outgoing != message.outgoing || old.body != message.body)) return false
         check(attachments.isDirectory || attachments.mkdirs())
         val target = attachmentPath(message.id)
-        // Do not overwrite any existing encrypted file, including another peer's ID.
-        if (target.exists()) return false
+        if (old == null && target.exists()) return false
         val temp = File.createTempFile("scp-", ".tmp", attachments)
         try {
-            temp.writeBytes(cipher.encryptFile(message.id, message.peer, data))
+            val hash = temp.outputStream().buffered().use { out ->
+                cipher.encryptStream(message.id, message.peer, data, out) {
+                    check(attachments.usableSpace > 32L * 1024 * 1024) { "Недостаточно свободного места" }
+                }
+            }
+            if (old != null) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                writeAttachment(old, DigestOutputStream(object : OutputStream() {
+                    override fun write(b: Int) {}
+                    override fun write(b: ByteArray, off: Int, len: Int) {}
+                }, digest))
+                return MessageDigest.isEqual(hash, digest.digest())
+            }
             check(temp.renameTo(target))
             try {
                 if (!insert(message)) { target.delete(); return false }
@@ -130,11 +141,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally { temp.delete() }
     }
 
-    fun attachment(message: LocalMessage): ByteArray {
+    fun writeAttachment(message: LocalMessage, output: OutputStream) {
         require(message.kind == "file")
-        val file = attachmentPath(message.id)
-        require(file.length() in 29L..(MAX_FILE_BYTES + 28L))
-        return cipher.decryptFile(message.id, message.peer, file.readBytes())
+        attachmentPath(message.id).inputStream().buffered().use {
+            cipher.decryptStream(message.id, message.peer, it, output)
+        }
     }
 
     fun acknowledge(peer: String, id: String): Boolean {

@@ -2,6 +2,8 @@ package com.scp.messenger
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
@@ -101,14 +103,14 @@ internal class LanTransport(
         val id = UUID.fromString(input.readUTF()).toString()
         val time = input.readLong()
         val filename = if (protocol == FILE_PROTOCOL) LocalStore.safeFileName(input.readUTF()) else ""
-        val length = input.readInt()
-        require(length in 1..(if (protocol == FILE_PROTOCOL) LocalStore.MAX_FILE_BYTES else MAX_BYTES))
-        val bytes = ByteArray(length)
-        input.readFully(bytes)
         require(!stopped.get() && trusted.list().any { it.id == remote })
         if (protocol == FILE_PROTOCOL) {
-            require(store.receiveAttachment(LocalMessage(id, remote, filename, false, time, "delivered", "file"), bytes))
+            val framed = ChunkInput(input) { check(!stopped.get() && trusted.list().any { it.id == remote }) }
+            require(store.receiveAttachment(LocalMessage(id, remote, filename, false, time, "delivered", "file"), framed))
         } else {
+            val length = input.readInt()
+            require(length in 1..MAX_BYTES)
+            val bytes = ByteArray(length).also { input.readFully(it) }
             val body = String(bytes, Charsets.UTF_8)
             require(body.isNotBlank())
             val saved = store.insert(LocalMessage(id, remote, body, false, time, "delivered"))
@@ -123,8 +125,8 @@ internal class LanTransport(
         require(!stopped.get() && peer.id == message.peer && message.outgoing)
         require(trusted.list().any { it.id == peer.id })
         val file = message.kind == "file"
-        val bytes = if (file) store.attachment(message) else message.body.toByteArray(Charsets.UTF_8)
-        require(bytes.size in 1..(if (file) LocalStore.MAX_FILE_BYTES else MAX_BYTES))
+        val bytes = if (file) null else message.body.toByteArray(Charsets.UTF_8)
+        if (bytes != null) require(bytes.size in 1..MAX_BYTES)
         val socket = context(peer.id).socketFactory.createSocket() as SSLSocket
         socket.use {
             configure(it)
@@ -135,14 +137,59 @@ internal class LanTransport(
             output.writeUTF(if (file) FILE_PROTOCOL else PROTOCOL)
             output.writeUTF(message.id)
             output.writeLong(message.createdAt)
-            if (file) output.writeUTF(message.body)
-            output.writeInt(bytes.size)
-            output.write(bytes)
+            if (file) {
+                output.writeUTF(message.body)
+                val framed = ChunkOutput(output) { check(!stopped.get() && trusted.list().any { p -> p.id == peer.id }) }
+                store.writeAttachment(message, framed)
+                output.writeInt(0)
+            } else {
+                val text = requireNotNull(bytes)
+                output.writeInt(text.size)
+                output.write(text)
+            }
             output.flush()
             require(DataInputStream(it.inputStream).readUTF() == message.id)
             store.acknowledge(peer.id, message.id)
         }
     }.getOrDefault(false)
+
+    private class ChunkInput(private val source: DataInputStream, private val allowed: () -> Unit) : InputStream() {
+        private var remaining = 0
+        private var ended = false
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            if (ended) return -1
+            allowed()
+            if (remaining == 0) {
+                remaining = source.readInt()
+                require(remaining in 0..65536)
+                if (remaining == 0) { ended = true; return -1 }
+            }
+            val n = minOf(len, remaining)
+            source.readFully(b, off, n)
+            remaining -= n
+            return n
+        }
+    }
+
+    private class ChunkOutput(private val target: DataOutputStream, private val allowed: () -> Unit) : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            var position = off
+            val end = off + len
+            while (position < end) {
+                allowed()
+                val n = minOf(65536, end - position)
+                target.writeInt(n)
+                target.write(b, position, n)
+                position += n
+            }
+        }
+    }
 
     override fun close() {
         stopped.set(true)
@@ -153,7 +200,7 @@ internal class LanTransport(
     companion object {
         private const val PORT = 43784
         private const val PROTOCOL = "scp-lan-message-1"
-        private const val FILE_PROTOCOL = "scp-lan-file-1"
+        private const val FILE_PROTOCOL = "scp-lan-file-2"
         const val MAX_BYTES = 16384
     }
 }

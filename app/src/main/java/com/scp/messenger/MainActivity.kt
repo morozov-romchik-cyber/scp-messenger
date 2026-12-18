@@ -21,7 +21,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
-import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -151,20 +150,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching {
                     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
-                    val data = context.contentResolver.openInputStream(uri)?.use { input ->
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(16384)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            require(output.size() + count <= LocalStore.MAX_FILE_BYTES) { "Файл больше 8 МБ" }
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        store.saveAttachment(peer, name, input)
                     } ?: error("Файл недоступен")
-                    store.saveAttachment(peer, name, data)
                 } }
-                result.onSuccess { historyRevision++; storageError = "" }.onFailure { storageError = if (it.message == "Файл больше 8 МБ") "Файл больше 8 МБ" else "Не удалось сохранить файл (" + it.javaClass.simpleName + ")" }
+                result.onSuccess { historyRevision++; storageError = "" }.onFailure { storageError = if (it.message == "Недостаточно свободного места") "Недостаточно свободного места" else "Не удалось сохранить файл (" + it.javaClass.simpleName + ")" }
                 sending = false
             }
         }
@@ -174,8 +164,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         exportTarget = null
         if (uri != null && item != null) scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
-                val data = store.attachment(item)
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: error("Файл недоступен")
+                context.contentResolver.openOutputStream(uri, "wt")?.use { store.writeAttachment(item, it) } ?: error("Файл недоступен")
             } }
             result.onSuccess { android.widget.Toast.makeText(context, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show() }.onFailure { storageError = "Не удалось экспортировать файл" }
         }
@@ -362,7 +351,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, "Прикрепить файл (до 8 МБ)", tint = White) }
+                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     IconButton(enabled = !sending && message.isNotBlank(), onClick = {
                         val body = message
