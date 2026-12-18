@@ -8,6 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.border
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.rememberScrollState
@@ -113,6 +119,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
+    var actionItem by remember { mutableStateOf<LocalMessage?>(null) }
+    var selectionIds by remember { mutableStateOf(emptySet<String>()) }
+    var replyItem by remember { mutableStateOf<LocalMessage?>(null) }
+    var forwardItems by remember { mutableStateOf(emptyList<LocalMessage>()) }
+    var deleteItems by remember { mutableStateOf(emptyList<LocalMessage>()) }
+    var deleteEveryone by remember { mutableStateOf(false) }
+    var actionBusy by remember { mutableStateOf(false) }
+    val composerFocus = remember { FocusRequester() }
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()
     val favorite = Chat(name = "Избранное", id = FAVORITES_ID, message = "Личный архив", time = "", online = false, unread = 0, symbol = "★")
@@ -256,10 +270,25 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         }
     }
     val activeChatId = selectedChat?.id
+    LaunchedEffect(activeChatId) { selectionIds = emptySet(); replyItem = null; actionItem = null }
+    LaunchedEffect(replyItem?.id) { if(replyItem != null) composerFocus.requestFocus() }
+    val selectedItems = sent.filter { it.id in selectionIds }
+    fun toggleSelection(item: LocalMessage) { selectionIds = if (item.id in selectionIds) selectionIds - item.id else selectionIds + item.id }
+    fun runMessageAction(work: () -> Unit) {
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { work() } }
+            historyRevision++
+            actionBusy = false
+            result.onSuccess { selectionIds = emptySet(); actionItem = null; forwardItems = emptyList(); deleteItems = emptyList() }
+                .onFailure { android.widget.Toast.makeText(context, it.message?.take(160) ?: "Не удалось выполнить действие", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     LaunchedEffect(activeChatId, historyRevision) {
         if (activeChatId != null) {
             val result = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) } }
-            result.onSuccess { sent = it; storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
+            result.onSuccess { sent = it; selectionIds = selectionIds.intersect(it.map { m -> m.id }.toSet()); storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
         }
     }
     LaunchedEffect(transport) {
@@ -275,7 +304,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             delay(3000)
         }
     }
-    BackHandler(selectedChat != null) { selectedChat = null; message = "" }
+    BackHandler(selectedChat != null) { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
@@ -417,8 +446,13 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             } else {
                 val chat = selectedChat!!
                 Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { selectedChat = null; message = "" }) { Icon(Icons.Default.ArrowBack, null, tint = White) }
-                    Column(Modifier.weight(1f)) {
+                    IconButton(onClick = { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }) { Icon(if(selectionIds.isNotEmpty()) Icons.Default.Close else Icons.Default.ArrowBack, null, tint = White) }
+                    if (selectionIds.isNotEmpty()) {
+                        Text("Выбрано: " + selectedItems.size, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { forwardItems = selectedItems }) { Icon(Icons.Default.Forward, "Переслать выбранное", tint = White) }
+                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { deleteEveryone = false; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteOutline, "Удалить у себя", tint = White) }
+                        if(selectedItems.isNotEmpty() && selectedItems.all { it.outgoing && it.peer != FAVORITES_ID }) IconButton(enabled = !actionBusy, onClick = { deleteEveryone = true; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteForever, "Удалить у всех", tint = White) }
+                    } else Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         val online = nearby.any { it.id == chat.id }
                         Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "Обнаружен рядом • проверка TLS при отправке" else "Не в сети • очередь сообщений", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
@@ -443,18 +477,36 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         }
                     }
                     }
-                    items(sent, key = { it.id }) { item -> MessageBubble(item) { openOrExport(item) } }
+                    items(sent, key = { it.id }) { item ->
+                        MessageBubble(item, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                            onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
+                            onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
+                            onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
+                            onExport = { if(selectionIds.isNotEmpty()) toggleSelection(item) else openOrExport(item) })
+                    }
                 }
+                }
+                replyItem?.let { reply ->
+                    Row(Modifier.fillMaxWidth().background(Card).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Reply, null, tint = White)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Ответ на сообщение", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(reply.body, color = Muted, maxLines = 2, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,"Отменить ответ", tint = White) }
+                    }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = White) }
-                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
+                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     IconButton(enabled = !sending && message.isNotBlank(), onClick = {
                         val body = message
+                        val reply = replyItem
                         sending = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { if (chat.id == FAVORITES_ID) store.saveFavorite(body) else store.enqueue(chat.id, body) } }
-                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) message = ""; storageError = ""; historyRevision++ }.onFailure {
+                            val result = withContext(Dispatchers.IO) { runCatching { store.enqueue(chat.id, body, reply) } }
+                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) { message = ""; replyItem = null }; storageError = ""; historyRevision++ }.onFailure {
                                 storageError = "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
                             }
                             sending = false
@@ -463,6 +515,36 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
             }
         }
+    }
+    actionItem?.let { item ->
+        MessageActionsDialog(item, onClose = { actionItem = null },
+            onReply = { replyItem = item; actionItem = null },
+            onForward = { forwardItems = listOf(item); actionItem = null },
+            onSelect = { selectionIds = setOf(item.id); actionItem = null },
+            onDelete = { everyone -> deleteEveryone = everyone; deleteItems = listOf(item); actionItem = null },
+            onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
+    }
+    if(forwardItems.isNotEmpty()) {
+        val batch = forwardItems
+        AlertDialog(onDismissRequest = { if(!actionBusy) forwardItems = emptyList() }, title = { Text("Переслать в чат") }, text = {
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Выбрано: " + batch.size, color = Muted, fontSize = 12.sp)
+                Text("Для пересылки полученный файл нужно сначала скачать.", color = Muted, fontSize = 11.sp)
+                if(batch.none { it.peer == FAVORITES_ID }) TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,FAVORITES_ID) } } }, modifier = Modifier.fillMaxWidth()) { Text("★ Избранное") }
+                trusted.filter { peer -> batch.none { it.peer == peer.id } }.forEach { peer ->
+                    TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,peer.id) } } }, modifier = Modifier.fillMaxWidth()) { Text("@" + peer.username) }
+                }
+            }
+        }, confirmButton = { TextButton(enabled = !actionBusy, onClick = { forwardItems = emptyList() }) { Text("Отмена") } })
+    }
+    if(deleteItems.isNotEmpty()) {
+        val batch = deleteItems
+        val everyone = deleteEveryone
+        AlertDialog(onDismissRequest = { if(!actionBusy) deleteItems = emptyList() },
+            title = { Text(if(everyone) "Удалить у всех?" else "Удалить у себя?") },
+            text = { Text("Выбрано: " + batch.size + ". " + if(everyone) "Сообщения будут удалены у собеседника после доставки команды. Уже экспортированные файлы удалить нельзя." else "Сообщения исчезнут только на этом устройстве. Оригиналы файлов вне приложения останутся.") },
+            confirmButton = { TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.deleteMessage(it,everyone) } } }) { Text(if(actionBusy) "Удаление…" else "Удалить") } },
+            dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text("Отмена") } })
     }
     approving?.let { peer ->
         AlertDialog(onDismissRequest = { approving = null }, title = { Text("Проверка @" + peer.username) }, text = {
@@ -539,12 +621,24 @@ private fun attachmentAction(item: LocalMessage): String = when (item.state) {
     else -> if (item.linked) "Открыть оригинал" else "Сохранить файл"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
+private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(1.dp, if (mine) Color.White else Line, shape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val configuration = LocalViewConfiguration.current
+    val holdConfiguration = remember(configuration) { object : ViewConfiguration by configuration { override val longPressTimeoutMillis: Long = 1000L } }
+    CompositionLocalProvider(LocalViewConfiguration provides holdConfiguration) {
+    Row(Modifier.fillMaxWidth().background(if(selected) Color.White.copy(alpha = 0.18f) else Color.Transparent), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
+        if(selecting) Checkbox(checked = selected, onCheckedChange = { onTap() })
+        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(if(selected) 2.dp else 1.dp, if (mine || selected) Color.White else Line, shape).combinedClickable(onClick = onTap, onLongClick = onLongPress, onLongClickLabel = "Действия с сообщением").padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if(message.forwarded) Text("Пересланное сообщение", color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            message.replyTo?.let { target ->
+                Column(Modifier.fillMaxWidth().background(if(mine) Color(0xFFE0E0E0) else Card,RoundedCornerShape(4.dp)).clickable { onReplyJump(target) }.padding(6.dp)) {
+                    Text("Ответ", color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
+                }
+            }
             if (message.kind == "file") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
@@ -555,6 +649,9 @@ private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
                     Text("Удалён с устройства", color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
             } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
+            if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
+            }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
@@ -563,6 +660,7 @@ private fun MessageBubble(message: LocalMessage, onExport: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 
