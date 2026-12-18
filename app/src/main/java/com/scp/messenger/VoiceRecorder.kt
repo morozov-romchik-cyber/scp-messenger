@@ -26,6 +26,7 @@ internal class VoiceRecorder(private val context: Context) {
             r.start()
         } catch(e: Exception) { cancel(); throw e }
     }
+    fun amplitude(): Int = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
     fun finish(): File {
         val r = recorder ?: error("No recording")
         val target = file ?: error("No file")

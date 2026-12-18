@@ -188,6 +188,14 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val voice = remember { VoiceRecorder(context.applicationContext) }
     var voicePeer by remember { mutableStateOf<String?>(null) }
     var voiceSeconds by remember { mutableStateOf(0) }
+    var liveWave by remember { mutableStateOf(List(32) { 0f }) }
+    LaunchedEffect(voicePeer) {
+        liveWave = List(32) { 0f }
+        while (voicePeer != null) {
+            delay(100)
+            liveWave = liveWave.drop(1) + (voice.amplitude() / 32767f).coerceIn(0f, 1f)
+        }
+    }
     var playingVoice by remember { mutableStateOf<String?>(null) }
     val player = remember { VoicePlayer() }
     var voicePaused by remember { mutableStateOf(false) }
@@ -697,7 +705,17 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                 }
                 if (voicePeer == chat.id) Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("●  %02d:%02d".format(voiceSeconds / 60, voiceSeconds % 60), modifier = Modifier.weight(1f), color = White)
+                    Column(Modifier.weight(1f)) {
+                        Text("●  %02d:%02d".format(voiceSeconds / 60, voiceSeconds % 60), color = White)
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(26.dp)) {
+                            val step = size.width / liveWave.size
+                            liveWave.forEachIndexed { index, amplitude ->
+                                val height = (size.height * kotlin.math.sqrt(amplitude)).coerceAtLeast(2.dp.toPx())
+                                val x = step * (index + 0.5f)
+                                drawLine(Color.White, androidx.compose.ui.geometry.Offset(x, (size.height-height)/2), androidx.compose.ui.geometry.Offset(x, (size.height+height)/2), strokeWidth = (step * 0.55f).coerceAtLeast(1f), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            }
+                        }
+                    }
                     TextButton(onClick = { voice.cancel(); voicePeer = null }) { Text(tr("Отмена")) }
                     IconButton(onClick = { finishVoice() }) { Icon(Icons.Default.Send, tr("Отправить")) }
                 } else Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
