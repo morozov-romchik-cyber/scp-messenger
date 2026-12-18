@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         UiLanguage.load(applicationContext)
+        WeatherSettings.load(applicationContext)
         setContent {
             ScpTheme {
                 val appearance = remember { applicationContext.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
@@ -106,7 +107,7 @@ private fun ScpTheme(content: @Composable () -> Unit) {
         background = Bg, surface = Panel, surfaceVariant = Card,
         primary = White, onPrimary = Bg, secondary = White, onSecondary = Bg, onBackground = White,
         onSurface = White, onSurfaceVariant = Muted
-    ), content = content)
+    ), typography = scpTypography(), content = content)
 }
 
 private const val FAVORITES_ID = "local-favorites"
@@ -305,6 +306,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     BackHandler(selectedChat != null) { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
             if (selectedChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
@@ -312,7 +314,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SCP FOUNDATION", fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, fontFamily = FontFamily.Monospace)
+                    Text("SCP FOUNDATION", fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.7.sp, fontFamily = FontFamily.SansSerif)
                     Text("SECURE • CONTAIN • PROTECT", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
                     Text("TERMINAL // " + BuildConfig.VERSION_NAME, fontSize = 8.sp, color = Muted, fontFamily = FontFamily.Monospace)
                 }
@@ -325,7 +327,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     Spacer(Modifier.height(18.dp))
                     if (selected in 0..1) {
                         if (selected == 0) {
-                            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) { Text(tr("Избранное"), color = White, fontWeight = FontWeight.Bold); Text("Личный архив • только на этом устройстве", color = Muted, fontSize = 11.sp) }
@@ -400,7 +402,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                 if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, tr("Архив пуст"), "Прикрепите файл в переписке или в «Избранном».")
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(localFiles, key = { it.id }) { item ->
-                                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(12.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 Icon(Icons.Default.AttachFile, null, tint = White)
                                                 Column(Modifier.weight(1f)) {
@@ -512,6 +514,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }) { Icon(Icons.Default.Send, tr("Отправить"), tint = Green) }
                 }
             }
+        }
+        if(selectedChat == null) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
         }
     }
     actionItem?.let { item ->
@@ -753,7 +757,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         }
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("FOUNDATION // PERSONNEL FILE", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
             HorizontalDivider(color = Line)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -786,7 +790,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
         Text(tr("01 // БЕЗОПАСНОСТЬ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null, tint = Green)
                 Spacer(Modifier.width(10.dp))
@@ -805,14 +809,14 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             }
         }
         Text(tr("ГЛОБАЛЬНЫЙ НИКНЕЙМ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
             Text(if (directory.configured) directoryStatus else tr("Глобальный реестр не подключён"), color = White)
             Text("Без общего реестра никнейм уникален только на этом устройстве.", color = Muted, fontSize = 11.sp)
             if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Зарезервировать никнейм")) }
         }
         Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Text(tr("Погодные эффекты • вход и переписки"), color = White, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
+            Text(tr("Снег и дождь • все экраны"), color = White, fontWeight = FontWeight.SemiBold)
             Box(Modifier.fillMaxWidth().height(100.dp).background(Color.Black, RoundedCornerShape(6.dp)).border(1.dp, Line, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                 WeatherLayer(Modifier.matchParentSize(), weather)
                 Text(when(weather) { "snow" -> tr("СНЕГ"); "rain" -> tr("ДОЖДЬ"); else -> tr("ЭФФЕКТЫ ВЫКЛ.") }, color = White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
@@ -822,8 +826,9 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(label) })
                 }
             }
+            WeatherControls()
         }
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
             Text(tr("Фон переписок"), color = White, fontWeight = FontWeight.SemiBold)
             Text(if (customWallpaper) "Своё изображение • оригинал сохранён" else "Стандартный SCP-фон", color = Muted, fontSize = 11.sp)
             OutlinedButton(onClick = onChooseWallpaper, enabled = !wallpaperBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Выбрать изображение")) }
@@ -832,7 +837,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         }
         LanguageSettings()
         Text(tr("03 // СИСТЕМА"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Версия ") + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
             Text("Локальная сеть • экспериментальный TLS-канал", color = Muted, fontSize = 12.sp)
             HorizontalDivider(color = Line)
