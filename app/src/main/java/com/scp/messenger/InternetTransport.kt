@@ -316,6 +316,15 @@ internal class InternetTransport(
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
+            "fanout" -> {
+                val data=JSONObject(payload.getString("body"))
+                val room=Room.parse(data)
+                if (identity.fingerprint in room.members && sender in room.members && data.getString("sender")==sender) {
+                    store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"))
+                    historyChanged=true
+                    queueReceipt(sender,id)
+                }
+            }
             "offer" -> {
                 val caption=payload.optString("caption")
                 val size=payload.getLong("size")
@@ -567,8 +576,8 @@ internal class InternetTransport(
                 continue
             }
             if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
-            val item = store.pending(peer.id).asSequence()
-                .filter { it.id !in retryAfter && it.kind in setOf("text","control","file") }
+            val item = store.relayPending(peer.id).asSequence()
+                .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }

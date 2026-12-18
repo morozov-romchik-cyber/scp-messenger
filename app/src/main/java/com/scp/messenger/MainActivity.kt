@@ -427,6 +427,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     LaunchedEffect(tapped,store) {
         if (tapped != null) {
             MessageAlerts.tapped.value = null
+            if(tapped.startsWith("room-")) {
+                selectedChat=null
+                selected=0
+                MessageAlerts.groupTap.value=tapped
+            }
             val peer = trust.list().find { it.id == tapped }
             if (peer != null && selectedChat?.id != peer.id) {
                 sent = emptyList()
@@ -606,6 +611,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
+                            GroupChats(store,session,trusted,historyRevision)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))

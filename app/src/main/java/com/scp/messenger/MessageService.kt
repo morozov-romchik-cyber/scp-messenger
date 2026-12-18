@@ -11,6 +11,8 @@ internal object MessageAlerts {
     @Volatile var visible = false
     @Volatile var resumed = false
     @Volatile var openPeer: String? = null
+    @Volatile var openGroup: String? = null
+    val groupTap=androidx.compose.runtime.mutableStateOf<String?>(null)
     val tapped = androidx.compose.runtime.mutableStateOf<String?>(null)
     fun prefs(c: Context, id: String) = c.getSharedPreferences("alerts_" + id, Context.MODE_PRIVATE)
     fun channels(c: Context) {
@@ -26,10 +28,10 @@ internal object MessageAlerts {
         }
         return PendingIntent.getActivity(c,peer?.hashCode() ?: 0,i,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
-    fun post(c: Context,id: String,peer: String) {
+    fun post(c: Context,id: String,peer: String,chat:String=peer,group:String?=null) {
         if (RelaySession.current()?.uid != id) return
         val p = prefs(c,id)
-        if ((visible && resumed && openPeer == peer) || !p.getBoolean("enabled",true) || p.getBoolean(peer,false)) return
+        if ((visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val name = TrustedPeers(c,id).list().find { it.id == peer }?.username ?: return
         channels(c)
@@ -37,10 +39,10 @@ internal object MessageAlerts {
             if (it.equals(name,true)) "@"+name else it+" (@"+name+")"
         } ?: "@"+name
         val note = Notification.Builder(c,"incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle(sender).setContentText("Новое сообщение от @"+name)
+            .setContentTitle(group ?: sender).setContentText("Новое сообщение от @"+name)
             .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,peer)).build()
-        c.getSystemService(NotificationManager::class.java)?.notify(peer,1,note)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,chat)).build()
+        c.getSystemService(NotificationManager::class.java)?.notify(chat,1,note)
     }
     fun start(c: Context,id: String) {
         channels(c)

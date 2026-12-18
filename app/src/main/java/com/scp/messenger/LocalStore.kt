@@ -572,9 +572,42 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     fun files(): List<LocalMessage> = read("kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
 
-    fun history(peer: String): List<LocalMessage> = read("peer = ? AND kind != 'control' AND state NOT IN ('hidden','revoked')", arrayOf(peer))
+    internal fun rooms():List<Room> = read("kind='room'",emptyArray()).map { Room.parse(JSONObject(it.body)) }.asReversed()
+    private fun saveRoom(room:Room,time:Long) {
+        if (message("rooms",room.id)==null) check(insert(LocalMessage(room.id,"rooms",room.encode().toString(),false,time,"saved","room")))
+    }
+    @Synchronized internal fun sendGroup(room:Room,me:String,text:String) {
+        require(me in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
+        val time=System.currentTimeMillis()
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            saveRoom(room,time)
+            val payload=room.encode().put("text",text).put("sender",me).toString()
+            check(insert(LocalMessage(UUID.randomUUID().toString(),room.id,payload,true,time,"saved","group")))
+            room.members.filter { it!=me }.forEach { member ->
+                check(insert(LocalMessage(UUID.randomUUID().toString(),member,payload,true,time,"pending","fanout")))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String) {
+        require(sender in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
+        val payload=room.encode().put("text",text).put("sender",sender).toString()
+        val db=writableDatabase
+        db.beginTransaction()
+        val added=try {
+            saveRoom(room,time)
+            val saved=insert(LocalMessage(id,room.id,payload,false,time,"delivered","group"))
+            db.setTransactionSuccessful()
+            saved
+        } finally { db.endTransaction() }
+        if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,room.title) } }
+    }
+    internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
+    fun history(peer: String): List<LocalMessage> = read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer))
 
-    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND state = 'pending'", arrayOf(peer))
+    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer))
 
     fun receiveText(item: LocalMessage): Boolean {
         require(!item.outgoing && item.kind == "text")
