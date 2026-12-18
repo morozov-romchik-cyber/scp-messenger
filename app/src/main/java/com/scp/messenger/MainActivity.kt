@@ -762,6 +762,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
+                        if (chat.id != FAVORITES_ID) DirectoryPlate(chat.name,chat.id,true)
                         val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
                         Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (chat.id in typingPeers) "Печатает…" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                         }
@@ -920,6 +921,14 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
                 Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Text("@"+target.name,color=Muted)
+                DirectoryPlate(target.name,target.id)
+                val available = target.id in globalOnline || nearby.any { it.id==target.id }
+                Text(if (available) "В сети" else "Статус неизвестен",color=if(available) Green else Muted,fontSize=12.sp)
+                TextButton(onClick={
+                    val clipboard=context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SCP","@"+target.name))
+                    android.widget.Toast.makeText(context,"Никнейм скопирован",android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Скопировать никнейм") }
                 if(profile?.description?.isNotBlank()==true) Text(profile.description,color=White)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
@@ -1166,11 +1175,11 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
-                    RolePlate(user.optString("role"))
+                    RolePlate(user.optString("role","user"))
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
-            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить никнейм")) }
+            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
                 profileBusy = true
@@ -1303,7 +1312,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         }
     }
     if(editDescription) AlertDialog(onDismissRequest={editDescription=false},title={Text("Описание аккаунта")},text={OutlinedTextField(value=descriptionDraft,onValueChange={if(it.length<=300)descriptionDraft=it},minLines=3,maxLines=5,label={Text("О себе")})},confirmButton={TextButton(onClick={runCatching{profileStore.saveDescription(descriptionDraft)}.onSuccess{description=descriptionDraft;editDescription=false}.onFailure{profileError="Не удалось сохранить описание"}}){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={editDescription=false}){Text(tr("Отмена"))}})
-    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text(tr("Изменить никнейм")) },text = {
+    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text("Изменить отображаемое имя") },text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text(tr("Отображаемое имя")) },singleLine = true)
             Text("До 48 символов. @username остаётся прежним.",color = Muted,fontSize = 12.sp)

@@ -103,15 +103,35 @@ internal fun RolePlate(role: String) {
         "admin" -> "ADMIN"
         "moderator","mod" -> "MODERATOR"
         "helper" -> "HELPER"
+        "user" -> "USER"
         else -> null
     } ?: return
     val transition=rememberInfiniteTransition(label="role-z")
     // Rotate in the screen plane, gently so the role remains readable.
-    val angle by transition.animateFloat(initialValue=-7f,targetValue=7f,
-        animationSpec=infiniteRepeatable(tween(1100,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="z-angle")
+    val angle by transition.animateFloat(initialValue=-3f,targetValue=3f,
+        animationSpec=infiniteRepeatable(tween(1500,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="z-angle")
     Box(Modifier.padding(vertical=4.dp).graphicsLayer{rotationZ=angle}
         .background(Color.Black,RoundedCornerShape(4.dp)).border(1.dp,Color.White,RoundedCornerShape(4.dp))
         .padding(horizontal=10.dp,vertical=5.dp),contentAlignment=Alignment.Center) {
         Text(label,color=Color.White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=11.sp,letterSpacing=1.sp)
+    }
+}
+
+
+// A card's self-reported name or role never grants a directory privilege.
+@Composable
+internal fun DirectoryPlate(username:String, peerId:String, compact:Boolean=false) {
+    var record by remember(username,peerId) { mutableStateOf<DirectoryEntry?>(null) }
+    LaunchedEffect(username,peerId) {
+        record=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { DirectoryClient().lookup(username) }.getOrNull()?.takeIf { it.fingerprint==peerId }
+        }
+    }
+    val member=record ?: return
+    val role=member.role ?: return
+    if (compact && role=="user") return
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        RolePlate(role)
+        if (!compact) Text("ДОПУСК L"+member.clearance,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
     }
 }

@@ -23,6 +23,7 @@ export class Registry extends DurableObject {
     this.sql=ctx.storage.sql;
     this.state=ctx;
     this.sql.exec("CREATE TABLE IF NOT EXISTS names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
     initSignals(this.sql);
     initRelay(this.sql);
   }
@@ -32,7 +33,10 @@ export class Registry extends DurableObject {
       let name;
       try {name=normalize(url.searchParams.get("username"));} catch {return json({error:"invalid_username"},400);}
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
-      return row ? json(row) : json({error:"not_found"},404);
+      if (!row) return json({error:"not_found"},404);
+      const staff=this.sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",row.fingerprint).toArray()[0];
+      const isOwner=this.env.ADMIN_FINGERPRINT===row.fingerprint;
+      return json({...row,role:isOwner?"sysadmin":staff?.role??"user",clearance:isOwner?5:staff?.clearance??1});
     }
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;

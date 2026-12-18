@@ -7,7 +7,7 @@ import java.util.Locale
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-internal data class DirectoryEntry(val username: String, val fingerprint: String)
+internal data class DirectoryEntry(val username: String, val fingerprint: String, val role:String? = null, val clearance:Int = 1)
 internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTORY_ORIGIN) {
     val configured: Boolean get() = origin.isNotBlank()
 
@@ -77,7 +77,8 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         require(publicKey.params.curve.field.fieldSize == 256)
         val fingerprint = PeerIdentity.fingerprint(bytes)
         require(fingerprint == body.getString("fingerprint")) { "Некорректный отпечаток ключа" }
-        return DirectoryEntry(name, fingerprint)
+        val role = body.optString("role").takeIf { it in setOf("sysadmin","admin","moderator","helper","user") }
+        return DirectoryEntry(name, fingerprint, role,body.optInt("clearance",1).coerceIn(1,5))
     }
 
     fun lookup(username: String): DirectoryEntry? {
