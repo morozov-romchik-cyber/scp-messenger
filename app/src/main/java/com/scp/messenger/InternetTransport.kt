@@ -39,6 +39,10 @@ internal class InternetTransport(
     private val oaep=OAEPParameterSpec("SHA-256","MGF1",MGF1ParameterSpec.SHA1,PSource.PSpecified.DEFAULT)
     private val keys=mutableMapOf<String,java.security.PublicKey>()
     private val submitted=mutableMapOf<String,Long>()
+    var networkName = username
+        private set
+    var warning: String? = null
+        private set
     private var ready=false
     var incomingRequests: List<DirectoryEntry> = emptyList()
         private set
@@ -177,8 +181,7 @@ internal class InternetTransport(
     }
     private fun ensureReady(){
         if(ready)return
-        val entry=directory.lookup(username) ?: directory.claim(username, identity)
-        require(entry.fingerprint==identity.fingerprint){"Никнейм принадлежит другому ключу"}
+        networkName = directory.register(username,identity).username
         val (status,response)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
         require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true
@@ -190,7 +193,7 @@ internal class InternetTransport(
     }
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
     private fun poll():Boolean{
-        val (status,response)=request("poll");require(status==200)
+        val (status,response)=request("poll");require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
         updateContacts(response)
         val item=response.optJSONObject("item")?:return false
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
@@ -204,7 +207,11 @@ internal class InternetTransport(
             verify(signed,item.getString("key"),sender)
             decrypt(sender,id,item.getString("data"))
         }.getOrNull()
-        if(payload==null){request("ack",sender,id);return false}
+        if(payload==null) {
+            warning = "Не удалось проверить или расшифровать сообщение. Оно оставлено на сервере"
+            request("defer",sender,id)
+            return false
+        }
         val known = trust.list().any { it.id == sender }
         if (!known) {
             if (payload.optString("kind") != "text") { request("ack",sender,id); return false }
@@ -214,7 +221,8 @@ internal class InternetTransport(
             if (text.isBlank() || text.toByteArray(Charsets.UTF_8).size > LanTransport.MAX_BYTES) { request("ack",sender,id); return false }
             val registered = directory.lookup(name)
             if (registered?.fingerprint != sender || !trust.addIncoming(TrustedPeer(sender,name))) {
-                request("ack",sender,id); return false
+                warning = "Проверьте ключ контакта @$name"
+                request("defer",sender,id); return false
             }
         }
         when(payload.getString("kind")){
@@ -231,11 +239,11 @@ internal class InternetTransport(
                 val revision=payload.optLong("revision");require(revision>=0)
                 val saved=store.receiveText(LocalMessage(id,sender,body,false,payload.getLong("time"),"delivered",
                     replyTo=reply,replyPreview=preview,forwarded=payload.optBoolean("forwarded"),revision=revision))
-                if(!saved)return false
+                if(!saved){ request("defer",sender,id); return false }
                 if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
             }
             "control" -> {
-                if(!store.receiveControl(sender,id,payload.getLong("time"),payload.getString("body")))return false
+                if(!store.receiveControl(sender,id,payload.getLong("time"),payload.getString("body"))){ request("defer",sender,id); return false }
                 if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
             }
             else -> {request("ack",sender,id);return false}
@@ -246,9 +254,18 @@ internal class InternetTransport(
     /** Called serially on an IO dispatcher, only during foreground lifecycle. */
     fun step():Boolean{
         ensureReady()
-        var changed=poll()
-        syncContacts()
+        warning = null
+        // A failed receipt, malformed item or contact sync must not stop the outbox.
+        val changed = try { poll() } catch (e: Exception) {
+            warning = "Приём: " + (e.message ?: "повторим попытку").take(120)
+            // A local insert may have succeeded before a receipt request failed.
+            true
+        }
+        try { syncContacts() } catch (e: Exception) {
+            if (warning == null) warning = "Ошибка синхронизации контактов"
+        }
         val now=android.os.SystemClock.elapsedRealtime()
+        submitted.entries.removeAll { now - it.value > 60000L }
         for(peer in trust.list()){
             if (trust.isBlocked(peer.id)) continue
             if (outgoingInvites[peer.id] == "declined" && peer.id !in acceptedPeers) {
@@ -259,12 +276,12 @@ internal class InternetTransport(
             val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
-                .put("forwarded",item.forwarded).put("revision",item.revision).put("username",username)
+                .put("forwarded",item.forwarded).put("revision",item.revision).put("username",networkName)
             val attempt=runCatching{sendEnvelope(peer.id,item.id,body)}
             if(attempt.getOrDefault(false)) {
                 peerStatuses = peerStatuses - peer.id
                 submitted[item.id]=now
-                changed = store.acknowledge(peer.id,item.id) || changed
+                // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 break
             } else {
                 peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))

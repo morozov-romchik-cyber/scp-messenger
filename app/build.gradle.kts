@@ -9,7 +9,13 @@ val scpBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
 val scpVersionCode = 100 + scpBuildNumber
 val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
 
-val directoryOrigin = (providers.environmentVariable("SCP_DIRECTORY_ORIGIN").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "https://scp-messenger-directory.morozov-romchik.workers.dev").trimEnd('/')
+// The legacy Supabase directory has no relay. Keep all peers on the same
+// full protocol endpoint until the operator explicitly enables that relay.
+val configuredOrigin = providers.environmentVariable("SCP_DIRECTORY_ORIGIN").orNull?.trim()?.trimEnd('/')
+val directoryOrigin = (configuredOrigin?.takeIf {
+    it.isNotEmpty() && (!it.endsWith("/functions/v1/scp-api") ||
+        providers.environmentVariable("SCP_SUPABASE_RELAY_READY").orNull == "true")
+} ?: "https://scp-messenger-directory.morozov-romchik.workers.dev").trimEnd('/')
 val supabaseAnon = providers.environmentVariable("SCP_SUPABASE_ANON_KEY").orNull?.trim().orEmpty()
 require(supabaseAnon.isEmpty() || supabaseAnon.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) { "Expected legacy anon JWT" }
 require(directoryOrigin.isEmpty() || directoryOrigin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/functions/v1/scp-api)?"))) {

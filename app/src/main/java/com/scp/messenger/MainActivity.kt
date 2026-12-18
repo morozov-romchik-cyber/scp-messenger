@@ -463,13 +463,13 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 trusted = trust.list()
                 globalRequests = internet.incomingRequests
                 globalPeerStatuses = internet.peerStatuses
-                globalTransportStatus = if(internet.contactsSupported) "Интернет-канал подключён" else "Интернет-канал: требуется обновление реестра"
+                globalTransportStatus = "Ваш адрес: @" + internet.networkName + (internet.warning?.let { " • " + it } ?: " • Интернет-канал подключён")
                 if(result.getOrDefault(false)) historyRevision++
             } else {
                 globalOnline = emptySet()
                 globalTransportStatus = "Интернет-канал: " + (result.exceptionOrNull()?.message ?: "нет ответа").take(160)
             }
-            delay(if(result.isSuccess) 5000L else 20000L)
+            delay(if(result.isSuccess) 5000L else 10000L)
         }
     }
     BackHandler(selectedChat != null) { if(editingItem != null) cancelEditing() else if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
@@ -547,7 +547,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск по @username"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (tab == 1 && globalDirectory.configured) {
                             OutlinedButton(onClick = {
-                                val requested = search
+                                val requested = search.trim().removePrefix("@")
                                 globalResult = null
                                 globalStatus = "Поиск в глобальном реестре…"
                                 scope.launch {

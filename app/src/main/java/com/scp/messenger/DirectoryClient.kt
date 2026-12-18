@@ -23,7 +23,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         val supabase = origin.trimEnd('/').endsWith("/functions/v1/scp-api")
         if (supabase) {
             require(BuildConfig.SUPABASE_ANON_KEY.isNotBlank()) { "Не настроен публичный ключ Supabase" }
-            require(path == "/health" || path.startsWith("/v1/lookup?") || path == "/v1/claim") {
+            require(path == "/health" || path.startsWith("/v1/lookup?") || path == "/v1/claim" || path == "/v1/relay") {
                 "Этот маршрут Supabase ещё не реализован"
             }
         }
@@ -88,12 +88,30 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         return entry(body, name)
     }
 
+    private class NameUnavailable : IllegalStateException("Имя недоступно")
+
+    // A display name is not authority to replace an existing signing key.
+    fun register(username: String, identity: PeerIdentity): DirectoryEntry {
+        val preferred = normalize(username)
+        val alias = "user_" + identity.fingerprint.take(16)
+        for (name in listOf(preferred, alias).distinct()) {
+            val entry = try {
+                lookup(name) ?: claim(name, identity)
+            } catch (_: NameUnavailable) {
+                lookup(name) ?: continue
+            }
+            if (entry.fingerprint == identity.fingerprint) return entry
+        }
+        error("Не удалось связать сетевое имя с ключом устройства")
+    }
+
     fun claim(username: String, identity: PeerIdentity): DirectoryEntry {
         val name = normalize(username)
         val (status, body) = request("/v1/claim", identity.directoryClaim(name))
         when (status) {
-            409 -> error("Никнейм занят или ключ уже зарегистрирован")
-            403 -> error("Этот никнейм зарезервирован")
+            409 -> throw NameUnavailable()
+            403 -> if (body.optString("error") == "reserved_username") throw NameUnavailable()
+                   else error("Сервер отклонил регистрацию (HTTP 403)")
         }
         require(status == 200 || status == 201) { "Не удалось подтвердить никнейм (HTTP $status)" }
         return entry(body, name).also { require(it.fingerprint == identity.fingerprint) }

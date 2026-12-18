@@ -76,5 +76,15 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   assert.equal((await call(c,"invite",b.id)).body.state,"accepted");
   assert.ok((await poll(b)).accepted.includes(c.id));
   assert.ok((await poll(c)).accepted.includes(b.id));
+  const first = (await poll(a)).item;
+  const next = randomUUID();
+  assert.equal((await call(c,"send",a.id,next,data)).status,201);
+  await call(b,"defer",c.id,first.id);
+  assert.equal((await poll(a)).item.id,first.id);
+  assert.equal((await call(a,"defer",c.id,first.id)).status,200);
+  assert.equal((await poll(a)).item.id,next);
+  await call(a,"ack",c.id,next);
+  assert.equal((await poll(a)).item.id,first.id);
+  assert.equal((await call(c,"send",a.id,first.id,data)).body.consumed,undefined);
   db.close();
 });

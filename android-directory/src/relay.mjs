@@ -24,11 +24,11 @@ export function purgeRelay(sql,now){
 }
 export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
- if(!["key","get","send","poll","ack","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(!["key","get","send","poll","ack","defer","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
- else if(action==="ack"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
+ else if(action==="ack"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
  else if(recipient||id||data)throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
@@ -113,6 +113,12 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
    return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key,username:row.username}:null,requests,outgoing,accepted,online});
+  }
+  if(action==="defer"){
+   // Move only this authenticated recipient's failed envelope behind the rest.
+   // Preserve expiry and deduplication, and never create a delivery receipt.
+   sql.exec("UPDATE relay_items SET rowid=(SELECT MAX(rowid)+1 FROM relay_items) WHERE recipient=? AND sender=? AND id=?",sender,recipient,id);
+   return result({ok:true});
   }
   if(action==="ack"){
    const item=sql.exec("SELECT 1 FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id).toArray()[0];
