@@ -752,6 +752,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally {db.endTransaction()}
     }
 
+    internal fun archivePage(after:Long):List<Pair<Long,LocalMessage>> {
+        val keys=mutableListOf<Long>()
+        readableDatabase.rawQuery("SELECT rowid FROM messages WHERE rowid>? AND kind IN ('text','group') AND state NOT IN ('hidden','revoked') ORDER BY rowid LIMIT 100",arrayOf(after.toString())).use { c -> while(c.moveToNext())keys.add(c.getLong(0)) }
+        return keys.mapNotNull { k -> read("rowid=?",arrayOf(k.toString())).firstOrNull()?.let { k to it } }
+    }
     private fun read(selection: String, args: Array<String>): List<LocalMessage> {
         val result = mutableListOf<LocalMessage>()
         readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size", "reply_to", "reply_preview", "reaction", "peer_reaction", "forwarded", "caption", "revision"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->

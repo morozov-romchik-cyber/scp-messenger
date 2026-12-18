@@ -105,7 +105,7 @@ internal object LiveCall {
         peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
         stage="Начать звонок?"
     }
-    private fun observer(token:String,after:()->Unit={})=object:SdpObserver {
+    private fun observer(token:String,after:()->Unit={}):SdpObserver=object:SdpObserver {
         override fun onCreateSuccess(s:SessionDescription) { main.post {
             if(id==token) connection?.setLocalDescription(observer(token),s)
         } }
