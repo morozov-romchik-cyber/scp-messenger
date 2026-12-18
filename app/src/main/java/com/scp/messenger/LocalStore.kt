@@ -187,9 +187,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return message
     }
 
-    fun saveVoice(peer: String, file: File): LocalMessage {
-        require(file.length() in 1..8_000_000L)
-        val item = LocalMessage(UUID.randomUUID().toString(), peer, "voice-" + System.currentTimeMillis() + ".m4a", true,
+    fun saveVoice(peer: String, file: File, video: Boolean = false): LocalMessage {
+        require(file.length() in 1..(if (video) 32_000_000L else 8_000_000L))
+        val item = LocalMessage(UUID.randomUUID().toString(), peer, (if (video) "round-" else "voice-") + System.currentTimeMillis() + (if (video) ".mp4" else ".m4a"), true,
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length())
         check(attachments.isDirectory || attachments.mkdirs())
         val target = attachmentPath(item.id)

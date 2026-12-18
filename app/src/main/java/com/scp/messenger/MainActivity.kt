@@ -126,6 +126,7 @@ private const val FAVORITES_ID = "local-favorites"
 private data class Chat(val name: String, val id: String = "", val message: String, val time: String, val online: Boolean, val unread: Int, val symbol: String)
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
@@ -160,6 +161,49 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    var videoMode by remember { mutableStateOf(false) }
+    var videoPeer by remember { mutableStateOf<String?>(null) }
+    val videoCapture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val peer = videoPeer
+        videoPeer = null
+        val uri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && peer != null && uri != null) {
+            sending = true
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { runCatching {
+                    val temp = java.io.File.createTempFile("round-", ".mp4", context.cacheDir)
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temp.outputStream().use { output ->
+                                val buffer = ByteArray(65536)
+                                var total = 0L
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    total += n
+                                    require(total <= 32_000_000L)
+                                    output.write(buffer, 0, n)
+                                }
+                            }
+                        } ?: error("No video")
+                        store.saveVoice(peer, temp, true)
+                    } finally { temp.delete() }
+                } }
+                sending = false
+                saved.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить видеосообщение" }
+            }
+        }
+    }
+    fun beginVideo() {
+        videoPeer = selectedChat?.id ?: return
+        runCatching {
+            videoCapture.launch(android.content.Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 60)
+                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 0)
+                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 32_000_000L)
+            })
+        }.onFailure { videoPeer = null; storageError = "Камера недоступна" }
+    }
     val voice = remember { VoiceRecorder(context.applicationContext) }
     var voicePeer by remember { mutableStateOf<String?>(null) }
     var voiceSeconds by remember { mutableStateOf(0) }
@@ -188,7 +232,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         while (voicePeer != null) {
             delay(1000)
             voiceSeconds++
-            if (voiceSeconds >= 60) finishVoice()
+            if (voiceSeconds >= 300) finishVoice()
         }
     }
     LaunchedEffect(selectedChat?.id) {
@@ -648,10 +692,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 } else Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
-                    if (message.isBlank() && editingItem == null) IconButton(enabled = !sending, onClick = {
-                        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
-                        else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }) { Icon(Icons.Default.Mic, "Голосовое сообщение", tint = White) }
+                    if (message.isBlank() && editingItem == null) Box(
+                        Modifier.size(48.dp).combinedClickable(enabled = !sending,
+                            onLongClick = { videoMode = !videoMode },
+                            onClick = {
+                                if (videoMode) beginVideo()
+                                else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
+                                else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                            }), contentAlignment = Alignment.Center
+                    ) { Icon(if (videoMode) Icons.Default.Videocam else Icons.Default.Mic, if (videoMode) "Видеосообщение; удерживайте для смены режима" else "Голосовое сообщение; удерживайте для смены режима", tint = White) }
                     else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
