@@ -177,8 +177,8 @@ internal class InternetTransport(
     }
     private fun ensureReady(){
         if(ready)return
-        val entry=directory.lookup(username)
-        require(entry?.fingerprint==identity.fingerprint){"Сначала подтвердите глобальный никнейм"}
+        val entry=directory.lookup(username) ?: directory.claim(username, identity)
+        require(entry.fingerprint==identity.fingerprint){"Никнейм принадлежит другому ключу"}
         val (status,response)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
         require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true

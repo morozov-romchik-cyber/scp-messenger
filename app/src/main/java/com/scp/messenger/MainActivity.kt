@@ -359,13 +359,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var globalRequests by remember { mutableStateOf(emptyList<DirectoryEntry>()) }
     var globalTransportStatus by remember { mutableStateOf("") }
     var globalPeerStatuses by remember { mutableStateOf(emptyMap<String,String>()) }
+    val presencePrefs = remember(context, user.optString("id")) { context.getSharedPreferences("scp_presence_" + user.optString("id"), android.content.Context.MODE_PRIVATE) }
+    var showOnline by remember(presencePrefs) { mutableStateOf(presencePrefs.getBoolean("visible", true)) }
     DisposableEffect(user.optString("id"), context) {
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
         fun start() {
             if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
-                { nearby = it }, { networkStatus = it }).also { it.start() }
+                { nearby = it }, { networkStatus = it }, { presencePrefs.getBoolean("visible", true) }).also { it.start() }
         }
         fun stop() {
             transport?.close()
@@ -661,7 +663,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     }
                                 }
                             }
-                            else -> SettingsPanel(user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
+                            else -> SettingsPanel(user, weather, onWeather, onLogout, showOnline, { visible -> showOnline = visible; presencePrefs.edit().putBoolean("visible", visible).apply() }, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {
                                         wallpaperBusy = true
@@ -1060,6 +1062,7 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
+                          showOnline: Boolean, onShowOnline: (Boolean) -> Unit,
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     val profileContext = LocalContext.current
@@ -1088,40 +1091,6 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         }
     }
     var showKey by remember { mutableStateOf(false) }
-    val directory = remember { DirectoryClient() }
-    val directoryScope = rememberCoroutineScope()
-    var directoryBusy by remember { mutableStateOf(false) }
-    val directoryCache = remember(profileContext) { profileContext.getSharedPreferences("scp_directory_status", android.content.Context.MODE_PRIVATE) }
-    val cacheKey = BuildConfig.DIRECTORY_ORIGIN + "|" + user.optString("id") + "|" + user.optString("username")
-    var directoryConfirmed by remember(cacheKey) { mutableStateOf(false) }
-    var directoryStatus by remember(cacheKey) { mutableStateOf("Проверка глобального никнейма…") }
-    LaunchedEffect(directory, user.optString("id"), user.optString("username")) {
-        if (directory.configured) {
-            directoryBusy = true
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val identity = PeerIdentity(user.getString("id"))
-                    val entry = directory.lookup(user.getString("username"))
-                    when {
-                        entry == null -> false to "Никнейм не найден в глобальном реестре"
-                        entry.fingerprint == identity.fingerprint -> true to ("Глобальный никнейм подтверждён: @" + entry.username)
-                        else -> false to "Никнейм принадлежит другому ключу"
-                    }
-                }
-            }
-            result.onSuccess { (confirmed, status) ->
-                directoryConfirmed = confirmed
-                directoryCache.edit().putBoolean(cacheKey, confirmed).apply()
-                directoryStatus = status
-            }.onFailure {
-                directoryConfirmed = false
-                val previous = directoryCache.getBoolean(cacheKey, false)
-                directoryStatus = (if (previous) "Ранее подтверждён; сейчас проверка недоступна. " else "Не удалось проверить никнейм. ") + (it.message ?: "Ошибка сети")
-            }
-            directoryBusy = false
-        }
-    }
-    var confirmClaim by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var showUpdateHistory by remember { mutableStateOf(false) }
     var fingerprint by remember(user.optString("id")) { mutableStateOf("Загрузка…") }
@@ -1184,11 +1153,16 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 SelectionContainer { Text(fingerprint, color = White, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
             }
         }
-        Text(tr("ГЛОБАЛЬНЫЙ НИКНЕЙМ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text("КОНФИДЕНЦИАЛЬНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
-            Text(if (directory.configured) directoryStatus else tr("Глобальный реестр не подключён"), color = White)
-            Text("Без общего реестра никнейм уникален только на этом устройстве.", color = Muted, fontSize = 11.sp)
-            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy && !directoryConfirmed, modifier = Modifier.fillMaxWidth()) { Text(if (directoryBusy) "Проверка…" else if (directoryConfirmed) "Никнейм подтверждён" else tr("Зарезервировать никнейм")) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Показывать статус «В сети»", color = White, fontWeight = FontWeight.SemiBold)
+                    Text("В локальной сети. При отключении другие устройства не смогут обнаружить вас автоматически.", color = Muted, fontSize = 11.sp)
+                }
+                Switch(checked = showOnline, onCheckedChange = onShowOnline)
+            }
+            Text("Интернет-статус требует поддержки сервера.", color = Muted, fontSize = 11.sp)
         }
         Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
@@ -1249,25 +1223,6 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         }
     }) { Text(tr("Сохранить")) } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text(tr("Отмена")) } })
     if (showUpdateHistory) UpdateHistoryDialog { showUpdateHistory = false }
-    if (confirmClaim) AlertDialog(onDismissRequest = { confirmClaim = false }, title = { Text("Зарезервировать никнейм?") }, text = { Text("В общий реестр будут отправлены никнейм, публичный ключ и его цифровая подпись. Пароль и переписки не передаются.") }, confirmButton = {
-        TextButton(onClick = {
-            confirmClaim = false
-            directoryBusy = true
-            directoryScope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching {
-                    val identity = PeerIdentity(user.getString("id"))
-                    val claimed = directory.claim(user.getString("username"), identity)
-                    directoryCache.edit().putBoolean(cacheKey, true).apply()
-                    val verified = directory.lookup(claimed.username)
-                    require(verified?.fingerprint == identity.fingerprint) { "Реестр принял резервирование, но повторный поиск не подтвердил запись" }
-                    claimed
-                } }
-                directoryConfirmed = result.isSuccess
-                directoryStatus = result.fold({ "Глобальный никнейм подтверждён: @" + it.username }, { it.message ?: "Реестр недоступен" })
-                directoryBusy = false
-            }
-        }) { Text(tr("Подтвердить")) }
-    }, dismissButton = { TextButton(onClick = { confirmClaim = false }) { Text(tr("Отмена")) } })
     if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text(tr("Завершить сеанс?")) },
         text = { Text("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.") },
         confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text(tr("Выйти")) } },

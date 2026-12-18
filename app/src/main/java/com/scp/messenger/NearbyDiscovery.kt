@@ -21,7 +21,8 @@ class NearbyDiscovery(
     private val id: String,
     private val username: String,
     private val onPeers: (List<NearbyPeer>) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val visible: () -> Boolean = { true }
 ) : AutoCloseable {
     private val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private val main = Handler(Looper.getMainLooper())
@@ -67,8 +68,10 @@ class NearbyDiscovery(
             while (!stopped.get()) {
                 val now = SystemClock.elapsedRealtime()
                 if (now >= nextAnnouncement) {
-                    val payload = identity.announcement(username)
-                    s.send(DatagramPacket(payload, payload.size, address, port))
+                    if (visible()) {
+                        val payload = identity.announcement(username)
+                        s.send(DatagramPacket(payload, payload.size, address, port))
+                    }
                     nextAnnouncement = now + 2500L
                 }
                 try {
