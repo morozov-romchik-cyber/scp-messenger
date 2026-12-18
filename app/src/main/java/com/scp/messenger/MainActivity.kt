@@ -395,8 +395,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var globalStatus by remember { mutableStateOf("") }
     val search = if (selected == 1) query.trim().removePrefix("@") else ""
     LaunchedEffect(search, selected) { globalResult = null; globalStatus = "" }
-    val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
-    val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
+    val matches = remember(nearby, search) { nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) } }
+    val shownTrusted = remember(trusted, search) { trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) } }
     val trustedIds = trusted.map { it.id }.toSet()
     LaunchedEffect(selected, historyRevision) {
         if (selected == 2) {
@@ -597,13 +597,28 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
                                 val online = nearby.any { it.id == peer.id } || peer.id in globalOnline
-                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                                    Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
-                                    Text(if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online) Green else Muted, fontSize = 11.sp)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        TextButton(onClick = { message = ""; selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase()); sent = emptyList() }) { Text(tr("Открыть канал"), color = Green) }
-                                        TextButton(onClick = { removing = peer }) { Text(tr("Удалить доверие"), color = Muted) }
+                                val openChannel: () -> Unit = {
+                                    message = ""
+                                    selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase())
+                                    sent = emptyList()
+                                }
+                                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { openChannel() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(48.dp)) {
+                                        Box(Modifier.fillMaxSize().background(Card, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                            Text(peer.username.take(2).uppercase(), color = White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        }
+                                        Box(Modifier.align(Alignment.BottomEnd).size(12.dp).background(Panel, CircleShape).padding(2.dp).background(if (online) White else Line, CircleShape))
                                     }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
+                                        Text("SECURE CHANNEL", color = Muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                    }
+                                    if (tab == 1) IconButton(onClick = { removing = peer }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = tr("Удалить доверие"), tint = Muted)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
                                 }
                             }
                             items(matches.filter { it.id !in trustedIds }, key = { "found-" + it.id }) { peer ->
@@ -628,7 +643,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     items(localFiles, key = { it.id }) { item ->
                                         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(12.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Icon(Icons.Default.AttachFile, null, tint = White)
+                                                Box(Modifier.size(44.dp).background(Card, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.AttachFile, null, tint = White) }
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.body, color = White, maxLines = 2)
                                                     Text(if (item.peer == FAVORITES_ID) tr("Избранное") else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
@@ -1242,10 +1257,10 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
 
 @Composable
 private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.width(42.dp).height(32.dp).background(if (active) Color.White else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if(active) Color.Black else Color.White)
         }
-        Text(label, color = Color.White, fontSize = 9.sp)
+        Text(label, color = if (active) White else Muted, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
     }
 }
