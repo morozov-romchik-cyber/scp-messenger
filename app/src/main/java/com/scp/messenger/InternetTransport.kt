@@ -44,8 +44,11 @@ internal class InternetTransport(
         private set
     var onlinePeers: Set<String> = emptySet()
         private set
-    private var acceptedPeers: Set<String> = emptySet()
-    private var outgoingInvites: Set<String> = emptySet()
+    var acceptedPeers: Set<String> = emptySet()
+        private set
+    var peerStatuses: Map<String,String> = emptyMap()
+        private set
+    private var outgoingInvites: Map<String,String> = emptyMap()
     private val lastInvite = mutableMapOf<String, Long>()
     var contactsSupported = false
         private set
@@ -63,7 +66,11 @@ internal class InternetTransport(
             if (name.matches(Regex("[a-zA-Z0-9_]{3,32}")) && id.matches(Regex("[0-9a-f]{64}"))) DirectoryEntry(name,id) else null
         }
         val outgoing = response.optJSONArray("outgoing")
-        outgoingInvites = if (outgoing == null) emptySet() else (0 until outgoing.length()).mapNotNull { outgoing.optJSONObject(it)?.optString("fingerprint") }.toSet()
+        outgoingInvites = if (outgoing == null) emptyMap() else (0 until outgoing.length()).mapNotNull { i ->
+            val item = outgoing.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optString("fingerprint")
+            if (id.matches(Regex("[0-9a-f]{64}"))) id to item.optString("state") else null
+        }.toMap()
     }
     private fun syncContacts() {
         if (!contactsSupported) return
@@ -75,14 +82,21 @@ internal class InternetTransport(
         val trusted = trust.list().map { it.id }.toSet()
         val approved = incomingRequests.firstOrNull { it.fingerprint in trusted }
         if (approved != null) {
-            if (request("accept",approved.fingerprint).first == 200) acceptedPeers = acceptedPeers + approved.fingerprint
+            val (status,response) = request("accept",approved.fingerprint)
+            if (status == 200) acceptedPeers = acceptedPeers + approved.fingerprint
+            else peerStatuses = peerStatuses + (approved.fingerprint to ("Не удалось принять запрос: " + response.optString("error",status.toString())))
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
         val peer = trusted.firstOrNull { it !in acceptedPeers && it !in outgoingInvites && now-(lastInvite[it] ?: -120000L)>60000L }
         if (peer != null) {
             lastInvite[peer] = now
-            request("invite",peer)
+            val (status,response) = request("invite",peer)
+            if (status == 200) {
+                val state = response.optString("state")
+                outgoingInvites = outgoingInvites + (peer to state)
+                if (state == "accepted") acceptedPeers = acceptedPeers + peer
+            } else peerStatuses = peerStatuses + (peer to ("Ошибка запроса: " + response.optString("error",status.toString())))
         }
     }
 
@@ -170,8 +184,9 @@ internal class InternetTransport(
         ready=true
     }
     private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
-        val (status,_)=request("send",peer,id,encrypt(peer,id,body))
-        return status==201
+        val (status,response)=request("send",peer,id,encrypt(peer,id,body))
+        require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
+        return true
     }
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
     private fun poll():Boolean{
@@ -225,15 +240,28 @@ internal class InternetTransport(
         syncContacts()
         val now=android.os.SystemClock.elapsedRealtime()
         for(peer in trust.list()){
-            if (contactsSupported && peer.id !in acceptedPeers) continue
+            if (contactsSupported && peer.id !in acceptedPeers) {
+                val reason = when(outgoingInvites[peer.id]) {
+                    "pending" -> "Запрос отправлен: собеседнику нужно принять его в контактах"
+                    "declined" -> "Собеседник отклонил запрос"
+                    else -> peerStatuses[peer.id] ?: "Ожидает отправки запроса на общение"
+                }
+                peerStatuses = peerStatuses + (peer.id to reason)
+                continue
+            }
+            if (peerStatuses[peer.id]?.startsWith("Запрос") == true || peerStatuses[peer.id]?.startsWith("Ожидает") == true) peerStatuses = peerStatuses - peer.id
             val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
                 .put("forwarded",item.forwarded).put("revision",item.revision)
-            if(runCatching{sendEnvelope(peer.id,item.id,body)}.getOrDefault(false)) {
+            val attempt=runCatching{sendEnvelope(peer.id,item.id,body)}
+            if(attempt.getOrDefault(false)) {
+                peerStatuses = peerStatuses - peer.id
                 submitted[item.id]=now
                 changed = store.acknowledge(peer.id,item.id) || changed
                 break
+            } else {
+                peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))
             }
         }
         return changed

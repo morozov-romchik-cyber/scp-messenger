@@ -358,6 +358,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var globalOnline by remember { mutableStateOf(emptySet<String>()) }
     var globalRequests by remember { mutableStateOf(emptyList<DirectoryEntry>()) }
     var globalTransportStatus by remember { mutableStateOf("") }
+    var globalPeerStatuses by remember { mutableStateOf(emptyMap<String,String>()) }
     DisposableEffect(user.optString("id"), context) {
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
@@ -458,6 +459,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             if(result.isSuccess) {
                 globalOnline = internet.onlinePeers
                 globalRequests = internet.incomingRequests
+                globalPeerStatuses = internet.peerStatuses
                 globalTransportStatus = if(internet.contactsSupported) "Интернет-канал подключён" else "Интернет-канал: требуется обновление реестра"
                 if(result.getOrDefault(false)) historyRevision++
             } else {
@@ -684,6 +686,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         }
                     }
                 }
+                if (chat.id != FAVORITES_ID && globalTransportStatus.isNotBlank()) Text(
+                    globalPeerStatuses[chat.id]?.let { globalTransportStatus + " • " + it } ?: globalTransportStatus,
+                    color = Muted, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 11.sp)
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
                 LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, transport) {
