@@ -16,7 +16,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         return name.lowercase(Locale.ROOT)
     }
 
-    private fun request(path: String, body: JSONObject? = null): Pair<Int, JSONObject> {
+    internal fun request(path: String, body: JSONObject? = null, maxResponse: Int = 4096): Pair<Int, JSONObject> {
         require(configured) { "Глобальный реестр ещё не подключён" }
         val url = URL(origin.trimEnd('/') + path)
         require(url.protocol == "https" && url.userInfo == null)
@@ -38,14 +38,15 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             val status = c.responseCode
             val stream = if (status in 200..299) c.inputStream else c.errorStream
             val result = stream?.use {
-                val buffer = ByteArray(4096)
+                require(maxResponse in 1..32768)
+                val buffer = ByteArray(maxResponse + 1)
                 var n = 0
                 while (n < buffer.size) {
                     val read = it.read(buffer, n, buffer.size - n)
                     if (read < 0) break
                     n += read
                 }
-                require(n < buffer.size) { "Ответ реестра слишком большой" }
+                require(n <= maxResponse) { "Ответ реестра слишком большой" }
                 JSONObject(String(buffer, 0, n, Charsets.UTF_8))
             } ?: JSONObject()
             return status to result

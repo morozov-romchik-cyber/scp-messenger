@@ -37,6 +37,15 @@ internal class PeerIdentity(accountId: String) {
     private val publicBytes = keyStore.getCertificate(alias).publicKey.encoded
     val fingerprint = fingerprint(publicBytes)
 
+    internal fun signSignal(payload: ByteArray): String {
+        require(payload.size in 1..24576)
+        val signed = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(keyStore.getKey(alias, null) as java.security.PrivateKey)
+            update(payload)
+        }.sign()
+        return Base64.getEncoder().encodeToString(signed)
+    }
+
     fun directoryClaim(username: String): JSONObject {
         require(validName(username))
         val name = username.lowercase(java.util.Locale.ROOT)

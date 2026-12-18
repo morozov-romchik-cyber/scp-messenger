@@ -17,3 +17,6 @@ The directory is not a messaging relay. WebRTC signaling, authenticated session 
 ICE/TURN, online delivery and Android integration still need implementation and tests.
 A public directory necessarily reveals claimed usernames and public keys to the provider.
 Without an online shared directory, offline-only names cannot be globally unique.
+
+## Signaling prototype
+POST /v1/signal supports signed send, poll, and ack requests by registered keys. A request binds the action, sender, recipient, session ID, signal type, base64 payload, nonce and time. Only offer/answer/ICE metadata is intended. Signals expire after two minutes; nonce records are retained for the replay window. Mailboxes are bounded, and polling is authenticated. The Android client checks the sender's public-key fingerprint against a trusted key, verifies signatures, and acknowledges after processing. Neither endpoint is deployed or connected to a WebRTC engine yet. Network addresses in SDP/ICE are visible to the service; production deployment requires abuse controls and a privacy disclosure. Run all protocol and SQLite mailbox tests with node --test test/*.test.mjs (Node 22).

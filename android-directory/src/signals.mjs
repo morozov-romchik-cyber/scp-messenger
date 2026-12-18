@@ -23,8 +23,8 @@ export async function handleSignal(sql, transaction, body, now=Date.now()) {
     sql.exec("INSERT INTO signal_nonces VALUES(?,?,?)",sender,nonce,now+2*SIGNAL_TTL+1000);
     if(action==="poll") {
       // Read without deleting: the receiver acknowledges separately after processing.
-      const rows=sql.exec("SELECT id,envelope FROM signals WHERE recipient=? ORDER BY rowid LIMIT 1",sender).toArray();
-      return result({signals:rows.map(r=>({id:r.id,...JSON.parse(r.envelope)}))});
+      const rows=sql.exec("SELECT signals.id,signals.envelope,names.public_key FROM signals JOIN names ON names.fingerprint=signals.sender WHERE signals.recipient=? ORDER BY signals.rowid LIMIT 1",sender).toArray();
+      return result({signals:rows.map(r=>({id:r.id,...JSON.parse(r.envelope),key:r.public_key}))});
     }
     if(action==="ack") {
       sql.exec("DELETE FROM signals WHERE id=? AND recipient=?",session,sender);
