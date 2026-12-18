@@ -219,8 +219,19 @@ internal class InternetTransport(
         require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true
     }
+    private val directPending=mutableMapOf<String,Long>()
     private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
-        val (status,response)=request("send",peer,id,encrypt(peer,id,body))
+        val encrypted=encrypt(peer,id,body)
+        val pipe=LiveCall.pipe
+        if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" && id !in directPending) {
+            val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
+            if(pipe.send(bytes)) {
+                if(body.getString("kind") in setOf("text","offer","control","fanout","voice")) directPending[id]=clock()
+                return true
+            }
+        }
+        directPending.remove(id)
+        val (status,response)=request("send",peer,id,encrypted)
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
@@ -300,18 +311,19 @@ internal class InternetTransport(
             throw e
         }
     }
-    private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject):Boolean {
+    private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject,direct:Boolean=false):Boolean {
         val known = trust.list().any { it.id == sender }
+        if(direct && (!known || trust.isBlocked(sender) || payload.optString("kind")=="rtc"))return false
         if (!known) {
-            if (payload.optString("kind") !in setOf("text","voice","clip","offer")) { request("ack",sender,id); return false }
+            if (payload.optString("kind") !in setOf("text","voice","clip","offer")) { if(!direct)request("ack",sender,id); return false }
             val name = item.optString("username").ifBlank { payload.optString("username") }
-            if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { request("ack",sender,id); return false }
+            if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { if(!direct)request("ack",sender,id); return false }
             val text = payload.optString("body")
-            if (text.isBlank() || text.toByteArray(Charsets.UTF_8).size > LanTransport.MAX_BYTES) { request("ack",sender,id); return false }
+            if (text.isBlank() || text.toByteArray(Charsets.UTF_8).size > LanTransport.MAX_BYTES) { if(!direct)request("ack",sender,id); return false }
             val registered = directory.lookup(name)
             if (registered?.fingerprint != sender || !trust.addIncoming(TrustedPeer(sender,name))) {
                 warning = "Проверьте ключ контакта @$name"
-                request("defer",sender,id); return false
+                if(!direct)request("defer",sender,id); return false
             }
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
@@ -397,6 +409,7 @@ internal class InternetTransport(
             "receipt" -> {
                 val target=UUID.fromString(payload.getString("target")).toString()
                 store.acknowledge(sender,target)
+                directPending.remove(target)
                 submitted.remove(target)
                 if (store.clipProgress.contains(target)) store.clipProgress.edit().remove(target).apply()
             }
@@ -417,7 +430,7 @@ internal class InternetTransport(
                 val bytes = Base64.getUrlDecoder().decode(payload.getString("audio"))
                 require(name.matches(Regex("voice-[0-9]+[.]m4a")) && bytes.size.toLong() in 1L..MAX_VOICE)
                 val note = LocalMessage(id,sender,name,false,payload.getLong("time"),"offered","file",false,bytes.size.toLong())
-                if (!store.receiveVoice(note,bytes)) { request("defer",sender,id); return false }
+                if (!store.receiveVoice(note,bytes)) { if(!direct)request("defer",sender,id); return false }
                 queueReceipt(sender,id)
             }
             "text" -> {
@@ -429,7 +442,7 @@ internal class InternetTransport(
                 val revision=payload.optLong("revision");require(revision>=0)
                 val saved=store.receiveText(LocalMessage(id,sender,body,false,payload.getLong("time"),"delivered",
                     replyTo=reply,replyPreview=preview,forwarded=payload.optBoolean("forwarded"),revision=revision))
-                if(!saved){ request("defer",sender,id); return false }
+                if(!saved){ if(!direct)request("defer",sender,id); return false }
                 queueReceipt(sender,id)
             }
             "control" -> {
@@ -439,13 +452,14 @@ internal class InternetTransport(
                 // Do not leave it blocking all subsequent messages in the inbox.
                 val obsolete = op.optString("op") == "read" && store.message(sender,op.getString("target")) == null
                 if (!obsolete && !store.receiveControl(sender,id,payload.getLong("time"),control)) {
-                    request("defer",sender,id)
+                    if(!direct)request("defer",sender,id)
                     return false
                 }
                 queueReceipt(sender,id)
             }
-            else -> {request("ack",sender,id);return false}
+            else -> {if(!direct)request("ack",sender,id);return false}
         }
+        if(direct)return true
         val chain = canChain && chainCount < 8
         val (ack,result)=request(if (chain) "ackNext" else "ack",sender,id)
         require(ack==200)
@@ -511,12 +525,24 @@ internal class InternetTransport(
             if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+300L)
         }
         var changed = false
+        val pipe=LiveCall.pipe
+        if(pipe!=null) {
+            for(i in 0 until 8) {
+                val bytes=pipe.inbox.poll() ?: break
+                runCatching {
+                    val packet=JSONObject(String(bytes,Charsets.UTF_8))
+                    val id=UUID.fromString(packet.getString("id")).toString()
+                    val body=decrypt(pipe.peer,id,packet.getString("data"))
+                    if(pipe===LiveCall.pipe && process(pipe.peer,id,packet,body,true)) changed=true
+                }
+            }
+        }
         if (clock() >= nextPoll && clock() >= blockedUntil) {
             var received = false
             try {
                 historyChanged = false
                 received = poll(background)
-                changed = historyChanged
+                changed = changed || historyChanged
                 if (received) activeUntil = clock() + 15000L
                 if (!received) syncContacts()
             } catch (e: Exception) {
@@ -541,6 +567,7 @@ internal class InternetTransport(
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
+            LiveCall.pipe?.inbox?.isEmpty()==false -> 10L
             prefetched != null -> 20L
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
             sent == 3 -> 33L
@@ -575,6 +602,7 @@ internal class InternetTransport(
         // Rotate contacts and prioritise new items over retries. Otherwise an
         // offline peer with a long queue can starve all subsequent contacts.
         retryAfter.entries.removeAll { it.value <= now }
+        directPending.entries.removeAll { now-it.value>86400000L }
         submitted.entries.removeAll { now - it.value > 86400000L }
         val contacts = trust.list()
         val start = contacts.indexOfFirst { it.id == lastSentPeer } + 1
@@ -587,6 +615,7 @@ internal class InternetTransport(
             if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
             val item = store.relayPending(peer.id).asSequence()
                 .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
+                .filter { now - (directPending[it.id] ?: -300000L) > 5000L }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
@@ -623,7 +652,7 @@ internal class InternetTransport(
             if(attempt.getOrDefault(false)) {
                 if (complete) peerStatuses = peerStatuses - peer.id
                 lastSentPeer = peer.id
-                if (complete) submitted[item.id]=now
+                if (complete && item.id !in directPending) submitted[item.id]=now
                 if (item.kind == "text" && typed?.first == peer.id) typed=null
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true

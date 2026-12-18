@@ -566,6 +566,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             label = "chat-screen-slide"
         ) { screenChat ->
         Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
+            if(LiveCall.direct && LiveCall.stage=="Соединено") {
+                TextButton(onClick={LiveCall.end()}) { Text("P2P с @"+LiveCall.label+" • Отключить",color=White) }
+            }
             if (screenChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.scp_logo), contentDescription = "SCP Foundation", tint = White, modifier = Modifier.size(32.dp))
@@ -791,6 +794,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }) { Icon(if (muted) Icons.Default.NotificationsOff else Icons.Default.Notifications,
                             if (muted) "Включить уведомления чата" else "Выключить уведомления чата",tint = White) }
                     }
+                }
+                if(chat.id!=FAVORITES_ID && LiveCall.stage.isEmpty()) {
+                    Text("Подключить P2P",color=White,fontSize=12.sp,modifier=Modifier.clickable { LiveCall.dial(chat.id,chat.name,dataOnly=true) }.padding(horizontal=12.dp,vertical=8.dp))
                 }
                 if (chat.id != FAVORITES_ID && globalTransportStatus.isNotBlank()) Text(
                     globalPeerStatuses[chat.id]?.let { globalTransportStatus + " • " + it } ?: globalTransportStatus,

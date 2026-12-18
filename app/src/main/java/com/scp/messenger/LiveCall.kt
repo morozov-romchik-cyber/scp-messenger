@@ -27,6 +27,9 @@ internal object LiveCall {
     private var cameraTrack:VideoTrack?=null
     private var renderer:SurfaceViewRenderer?=null
     private var incomingVideo:VideoTrack?=null
+    @Volatile var pipe:DirectPipe?=null
+        private set
+    var direct by mutableStateOf(false)
     var video by mutableStateOf(false)
     var cameraOn by mutableStateOf(false)
     fun render(context:Context):SurfaceViewRenderer {
@@ -73,7 +76,7 @@ internal object LiveCall {
     fun retry(p:CallPacket) { queue.add(p) }
     private fun signal(event:String,sdp:String="") {
         queue.add(CallPacket(peer,JSONObject().put("kind","rtc").put("event",event)
-            .put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
+            .put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
@@ -85,6 +88,8 @@ internal object LiveCall {
             if(RelaySession.current()?.uid!=uid)return@post
             if(event=="offer" && stage.isEmpty() && sdp.startsWith("v=0")) {
                 val name=TrustedPeers(context,uid).list().find{it.id==sender}?.username ?: return@post
+                direct=body.optBoolean("direct")
+                if(direct && (body.optBoolean("video") || !sdp.contains("m=application"))) { direct=false;return@post }
                 peer=sender;label=name;id=token;remote=sdp;video=body.optBoolean("video");stage="Входящий звонок"
                 if (!MessageAlerts.resumed) MessageAlerts.post(context,uid,sender,call=true)
                 timeout(token)
@@ -100,9 +105,9 @@ internal object LiveCall {
     private fun timeout(token:String) {
         main.postDelayed({ if(id==token && stage!="Соединено") end() },55000L)
     }
-    fun dial(contact:String,name:String,withVideo:Boolean=false) {
+    fun dial(contact:String,name:String,withVideo:Boolean=false,dataOnly:Boolean=false) {
         if(stage.isNotEmpty())return
-        peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
+        direct=dataOnly;peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
         stage="Начать звонок?"
     }
     private fun observer(token:String,after:()->Unit={}):SdpObserver=object:SdpObserver {
@@ -167,6 +172,10 @@ internal object LiveCall {
             }
             val pc=checkNotNull(engine.createPeerConnection(config,listener))
             connection=pc
+            if(direct) {
+                val options=DataChannel.Init().apply { negotiated=true;this.id=0;ordered=true }
+                pipe=DirectPipe(peer,checkNotNull(pc.createDataChannel("scp-v1",options)))
+            } else {
             manager=app.getSystemService(android.media.AudioManager::class.java)
             manager?.let { oldMode=it.mode;oldSpeaker=it.isSpeakerphoneOn;it.mode=android.media.AudioManager.MODE_IN_COMMUNICATION }
             val audio=engine.createAudioSource(MediaConstraints())
@@ -189,6 +198,7 @@ internal object LiveCall {
                 pc.addTrack(vt,listOf("scp"))
                 cap.startCapture(640,480,24)
                 cameraOn=true
+            }
             }
             val offer=remote
             if(offer==null) pc.createOffer(observer(token),MediaConstraints())
@@ -217,6 +227,7 @@ internal object LiveCall {
         runCatching { capture?.stopCapture() }
         capture?.dispose();capture=null
         cameraOn=false;video=false
+        pipe?.dispose();pipe=null;direct=false
         connection?.dispose();connection=null
         cameraTrack?.dispose();cameraTrack=null
         cameraSource?.dispose();cameraSource=null
@@ -235,10 +246,11 @@ internal fun CallWindow(context:Context) {
         if(grants[android.Manifest.permission.RECORD_AUDIO]==true && (!LiveCall.video || grants[android.Manifest.permission.CAMERA]==true))LiveCall.connect(context) else LiveCall.end()
     }
     if(LiveCall.stage.isEmpty())return
+    if(LiveCall.direct && LiveCall.stage=="Соединено")return
     val asking=LiveCall.stage=="Входящий звонок" || LiveCall.stage=="Начать звонок?"
-    AlertDialog(onDismissRequest={},title={Text("@"+LiveCall.label)},text={
+    AlertDialog(onDismissRequest={},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text((if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
+            Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
             if (LiveCall.video && !asking) {
                 androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxWidth().height(220.dp))
                 DisposableEffect(Unit) { onDispose { LiveCall.detachVideo() } }
@@ -247,12 +259,12 @@ internal fun CallWindow(context:Context) {
                     TextButton(enabled=LiveCall.cameraOn,onClick={LiveCall.flip()}) { Text("Сменить") }
                 }
             }
-            if(asking) Text("Прямое соединение через WebRTC. Собеседник и STUN-сервер Google могут видеть ваш IP. Звонок завершится при сворачивании.")
-            else Row {
+            if(asking) Text("Прямое соединение через WebRTC. Собеседник и STUN-сервер Google могут видеть ваш IP. Связь завершится при сворачивании. При сбое сообщения пойдут через сервер.")
+            else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }
             }
         }
-    },confirmButton={if(asking) Button(onClick={permission.launch(if(LiveCall.video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO))}){Text(if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить")}},
+    },confirmButton={if(asking) Button(onClick={if(LiveCall.direct) LiveCall.connect(context) else permission.launch(if(LiveCall.video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO))}){Text(if(LiveCall.direct)"Подключиться" else if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить")}},
     dismissButton={TextButton(onClick={LiveCall.end()}) {Text(if(asking)"Отмена" else "Завершить")}})
 }

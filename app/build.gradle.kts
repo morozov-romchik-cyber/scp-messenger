@@ -6,7 +6,7 @@ plugins {
 // The first numbered CI build is workflow run 29 (0.1.0.1).
 val scpBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
     ?.toIntOrNull()?.let { (it - 28).coerceAtLeast(1) } ?: 1
-val scpVersionCode = 100 + scpBuildNumber
+val scpVersionCode = if (scpBuildNumber >= 75) 105 + scpBuildNumber else 100 + scpBuildNumber
 val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
 
 // The legacy Supabase directory has no relay. Keep all peers on the same
