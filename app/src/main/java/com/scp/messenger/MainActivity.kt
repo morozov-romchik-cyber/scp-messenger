@@ -280,6 +280,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             result.onSuccess { android.widget.Toast.makeText(context, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show() }.onFailure { storageError = "Не удалось экспортировать файл" }
         }
     }
+    var roundBytes by remember { mutableStateOf<ByteArray?>(null) }
+    roundBytes?.let { bytes -> RoundPlayback(bytes) { roundBytes = null } }
     fun openOrExport(item: LocalMessage) {
         if (item.state in setOf("offered","download_unavailable")) {
             scope.launch {
@@ -289,6 +291,18 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             return
         }
         if (item.state == "download_requested") return
+        if (item.body.matches(Regex("round-[0-9]+[.]mp4")) && !item.linked) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching {
+                    require(item.size in 1..32_000_000L)
+                    val output = java.io.ByteArrayOutputStream()
+                    store.writeAttachment(item, output)
+                    output.toByteArray()
+                } }
+                result.onSuccess { player.stop(); playingVoice = null; roundBytes = it }.onFailure { storageError = "Видео недоступно" }
+            }
+            return
+        }
         if (item.body.matches(Regex("voice-[0-9]+[.]m4a")) && !item.linked) {
             if (playingVoice == item.id) { voicePaused = player.togglePause(); return }
             scope.launch {
@@ -905,7 +919,16 @@ private fun MessageBubble(message: LocalMessage, playing: Boolean, paused: Boole
                     Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
                 }
             }
-            if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
+            if (message.kind == "file" && message.body.matches(Regex("round-[0-9]+[.]mp4"))) {
+                val ink = if (mine) Color.Black else White
+                val deleted = message.state in setOf("file_deleted", "file_delete_pending")
+                Box(Modifier.size(180.dp).background(Color.DarkGray, CircleShape), contentAlignment = Alignment.Center) {
+                    IconButton(onClick = onExport, enabled = !deleted && message.state != "download_requested") {
+                        Icon(if (deleted) Icons.Default.Block else if (message.state in setOf("offered","download_requested","download_unavailable")) Icons.Default.Download else Icons.Default.PlayArrow, "Видеосообщение", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                }
+                Text(if (deleted) "Запись удалена" else "Видеосообщение", color = ink, fontSize = 11.sp)
+            } else if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
                 val ink = if (mine) Color.Black else White
                 val unavailable = message.state in setOf("file_deleted", "file_delete_pending")
                 val needsDownload = message.state in setOf("offered", "download_requested", "download_unavailable")
