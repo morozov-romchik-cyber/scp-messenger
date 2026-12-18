@@ -11,6 +11,8 @@ import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
+internal const val PRIVACY_POLICY_VERSION = 1
+
 data class AuthResult(val user: JSONObject, val sessionCookie: String, val recoveryCodes: List<String>, val warning: String?)
 
 class LocalAuth(context: Context) {
@@ -65,7 +67,8 @@ class LocalAuth(context: Context) {
     private fun profile(): JSONObject = JSONObject(prefs.getString("profile", null) ?: error("На этом телефоне нет сохранённого аккаунта. Создайте локальный аккаунт; вход с другого телефона пока не поддерживается."))
     private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
 
-    @Synchronized fun register(username: String, password: String): AuthResult {
+    @Synchronized fun register(username: String, password: String, privacyVersion: Int): AuthResult {
+        require(privacyVersion == PRIVACY_POLICY_VERSION) { "Ознакомьтесь с политикой конфиденциальности" }
         require(!prefs.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
         require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }
         require(password.length >= 10) { "Пароль: минимум 10 символов" }
@@ -88,7 +91,9 @@ class LocalAuth(context: Context) {
         // The local administrator has no global administrative authority.
         if (directory.configured && !admin) directory.claim(normalized, PeerIdentity(id))
         check(prefs.edit().putString("profile", user.toString()).putString("salt", encode(salt))
-            .putString("verifier", verifier).putString("recovery", hashes.toString()).remove(pendingKey).commit())
+            .putString("verifier", verifier).putString("recovery", hashes.toString())
+            .putInt("privacy_policy_version", privacyVersion).putLong("privacy_policy_accepted_at", System.currentTimeMillis())
+            .remove(pendingKey).commit())
         return result(user, codes)
     }
 
