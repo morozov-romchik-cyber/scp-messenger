@@ -70,7 +70,7 @@ export class Registry extends DurableObject {
     purgeRelay(this.sql,Date.now());
     this.sql.exec("DELETE FROM signals WHERE expires <= ?",Date.now());
     this.sql.exec("DELETE FROM signal_nonces WHERE expires <= ?",Date.now());
-    if(this.sql.exec("SELECT 1 FROM relay_items LIMIT 1").toArray().length || this.sql.exec("SELECT 1 FROM relay_nonces LIMIT 1").toArray().length ||
+    if(this.sql.exec("SELECT 1 FROM relay_receipts LIMIT 1").toArray().length || this.sql.exec("SELECT 1 FROM relay_items LIMIT 1").toArray().length || this.sql.exec("SELECT 1 FROM relay_nonces LIMIT 1").toArray().length ||
        this.sql.exec("SELECT 1 FROM signal_nonces LIMIT 1").toArray().length ||
        this.sql.exec("SELECT 1 FROM signals LIMIT 1").toArray().length)
       await this.state.storage.setAlarm(Date.now()+120000);

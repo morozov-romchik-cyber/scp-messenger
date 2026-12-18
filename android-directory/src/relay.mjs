@@ -6,6 +6,7 @@ const b64=/^[A-Za-z0-9+/]+={0,2}$/;
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const result=(body,status=200)=>({body,status});
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_receipts (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_inbox ON relay_items(recipient,expires)");
@@ -13,6 +14,7 @@ export function initRelay(sql){
 }
 export function purgeRelay(sql,now){
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
+ sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
 }
 export function relayPayload(b){
@@ -60,10 +62,13 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key}:null});
   }
   if(action==="ack"){
-   sql.exec("DELETE FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id);
+   const item=sql.exec("SELECT 1 FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id).toArray()[0];
+   if(item){sql.exec("INSERT OR IGNORE INTO relay_receipts VALUES(?,?,?,?)",recipient,id,sender,now+ttl);sql.exec("DELETE FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id);}
    return result({ok:true});
   }
   if(!sql.exec("SELECT 1 FROM relay_keys WHERE owner=?",recipient).toArray().length)return result({error:"recipient_unavailable"},404);
+  const consumed=sql.exec("SELECT recipient FROM relay_receipts WHERE sender=? AND id=?",sender,id).toArray()[0];
+  if(consumed)return consumed.recipient===recipient?result({ok:true,consumed:true},201):result({error:"conflict"},409);
   const previous=sql.exec("SELECT recipient FROM relay_items WHERE sender=? AND id=?",sender,id).toArray()[0];
   if(previous)return previous.recipient===recipient?result({ok:true},201):result({error:"conflict"},409);
   if(sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE sender=?",sender).toArray()[0].n>=100||sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE recipient=?",recipient).toArray()[0].n>=100)return result({error:"mailbox_full"},429);

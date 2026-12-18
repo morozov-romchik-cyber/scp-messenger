@@ -1,0 +1,190 @@
+package com.scp.messenger
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import org.json.JSONObject
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.OAEPParameterSpec
+import javax.crypto.spec.PSource
+import javax.crypto.spec.SecretKeySpec
+
+/** Store-and-forward internet transport. TLS plus signed hybrid-encrypted envelopes.
+ * The relay sees routing metadata but not text. No forward-secrecy guarantee.
+ * This prototype transports text only; attachments retain the LAN transport.
+ */
+internal class InternetTransport(
+    accountId: String,
+    private val username: String,
+    private val directory: DirectoryClient,
+    private val trust: TrustedPeers,
+    private val store: LocalStore
+) {
+    private val identity=PeerIdentity(accountId)
+    private val alias="scp_relay_rsa_v1_"+UUID.fromString(accountId)
+    private val ks=KeyStore.getInstance("AndroidKeyStore").apply {load(null)}
+    private val random=SecureRandom()
+    private val encoder=Base64.getEncoder()
+    private val decoder=Base64.getDecoder()
+    private val oaep=OAEPParameterSpec("SHA-256","MGF1",MGF1ParameterSpec.SHA1,PSource.PSpecified.DEFAULT)
+    private val keys=mutableMapOf<String,java.security.PublicKey>()
+    private val submitted=mutableMapOf<String,Long>()
+    private var ready=false
+
+    init {
+        synchronized(InternetTransport::class.java){
+            ks.load(null)
+            if(!ks.containsAlias(alias)) KeyPairGenerator.getInstance("RSA","AndroidKeyStore").apply {
+                initialize(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_DECRYPT)
+                    .setKeySize(2048).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+                    .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA1).build())
+            }.generateKeyPair()
+            ks.load(null)
+        }
+    }
+
+    private fun canonical(b:JSONObject)=listOf("scp-relay-v1",b.getString("action"),b.getString("sender"),
+        b.getString("recipient"),b.getString("id"),b.getString("data"),b.getString("nonce"),b.getLong("issuedAt").toString())
+        .joinToString("\n").toByteArray(Charsets.UTF_8)
+    private fun sign(b:JSONObject):String {
+        // PeerIdentity's existing signaling signature API is bounded; relay messages
+        // use the same signing identity with a separately bounded payload.
+        return identity.signRelay(canonical(b))
+    }
+    private fun request(action:String,recipient:String="",id:String="",data:String=""):Pair<Int,JSONObject>{
+        val b=JSONObject().put("action",action).put("sender",identity.fingerprint).put("recipient",recipient)
+            .put("id",id).put("data",data).put("nonce",UUID.randomUUID().toString()).put("issuedAt",System.currentTimeMillis())
+        b.put("signature",sign(b))
+        return directory.request("/v1/relay",b,262144)
+    }
+    private fun verify(b:JSONObject,encoded:String,expected:String){
+        val bytes=decoder.decode(encoded)
+        require(PeerIdentity.fingerprint(bytes)==expected && b.getString("sender")==expected)
+        val public=KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(bytes))
+        require(Signature.getInstance("SHA256withECDSA").apply{initVerify(public);update(canonical(b))}
+            .verify(decoder.decode(b.getString("signature"))))
+    }
+    private fun recipientKey(peer:String):java.security.PublicKey{
+        require(trust.list().any{it.id==peer})
+        return keys[peer] ?: run {
+            val (status,response)=request("get",peer)
+            require(status==200)
+            val proof=response.getJSONObject("proof")
+            require(proof.getString("action")=="key")
+            verify(proof,response.getString("key"),peer)
+            val key=KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(decoder.decode(proof.getString("data")))) as java.security.interfaces.RSAPublicKey
+            require(key.modulus.bitLength()==2048)
+            keys[peer]=key
+            key
+        }
+    }
+    private fun aad(sender:String,recipient:String,id:String)=("scp-envelope-v1\n"+sender+"\n"+recipient+"\n"+id).toByteArray(Charsets.UTF_8)
+    private fun encrypt(peer:String,id:String,body:JSONObject):String{
+        val key=ByteArray(32).also{random.nextBytes(it)}
+        val iv=ByteArray(12).also{random.nextBytes(it)}
+        try{
+            val rsa=Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
+            rsa.init(Cipher.ENCRYPT_MODE,recipientKey(peer),oaep)
+            val wrapped=rsa.doFinal(key)
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(key,"AES"),GCMParameterSpec(128,iv))
+            cipher.updateAAD(aad(identity.fingerprint,peer,id))
+            val encrypted=cipher.doFinal(body.toString().toByteArray(Charsets.UTF_8))
+            return encoder.encodeToString(wrapped+iv+encrypted)
+        }finally{key.fill(0)}
+    }
+    private fun decrypt(sender:String,id:String,data:String):JSONObject{
+        val bytes=decoder.decode(data);require(bytes.size in 284..135000)
+        val rsa=Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
+        rsa.init(Cipher.DECRYPT_MODE,ks.getKey(alias,null) as java.security.PrivateKey,oaep)
+        val key=rsa.doFinal(bytes.copyOfRange(0,256))
+        try{
+            require(key.size==32)
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(key,"AES"),GCMParameterSpec(128,bytes.copyOfRange(256,268)))
+            cipher.updateAAD(aad(sender,identity.fingerprint,id))
+            return JSONObject(String(cipher.doFinal(bytes.copyOfRange(268,bytes.size)),Charsets.UTF_8))
+        }finally{key.fill(0)}
+    }
+    private fun ensureReady(){
+        if(ready)return
+        val entry=directory.lookup(username)
+        require(entry?.fingerprint==identity.fingerprint){"Сначала подтвердите глобальный никнейм"}
+        val (status,_)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
+        require(status==200){"Не удалось зарегистрировать ключ шифрования"}
+        ready=true
+    }
+    private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
+        val (status,_)=request("send",peer,id,encrypt(peer,id,body))
+        return status==201
+    }
+    private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
+    private fun poll():Boolean{
+        val (status,response)=request("poll");require(status==200)
+        val item=response.optJSONObject("item")?:return false
+        val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
+        require(sender.matches(Regex("[0-9a-f]{64}")) && item.getString("recipient")==identity.fingerprint)
+        if(trust.list().none{it.id==sender}){
+            request("ack",sender,id);return false
+        }
+        val payload=runCatching{
+            val proof=JSONObject(item.getString("signature"))
+            val signed=JSONObject().put("action","send").put("sender",sender).put("recipient",identity.fingerprint)
+                .put("id",id).put("data",item.getString("data")).put("nonce",proof.getString("nonce"))
+                .put("issuedAt",proof.getLong("issuedAt")).put("signature",proof.getString("signature"))
+            verify(signed,item.getString("key"),sender)
+            decrypt(sender,id,item.getString("data"))
+        }.getOrNull()
+        if(payload==null){request("ack",sender,id);return false}
+        when(payload.getString("kind")){
+            "receipt" -> {
+                val target=UUID.fromString(payload.getString("target")).toString()
+                store.acknowledge(sender,target)
+                submitted.remove(target)
+            }
+            "text" -> {
+                val body=payload.getString("body")
+                require(body.isNotBlank() && body.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES)
+                val reply=payload.optString("replyTo").takeIf{it.isNotEmpty()}?.let{UUID.fromString(it).toString()}
+                val preview=payload.optString("replyPreview").takeIf{reply!=null}?.take(160)
+                val revision=payload.optLong("revision");require(revision>=0)
+                val saved=store.receiveText(LocalMessage(id,sender,body,false,payload.getLong("time"),"delivered",
+                    replyTo=reply,replyPreview=preview,forwarded=payload.optBoolean("forwarded"),revision=revision))
+                if(!saved)return false
+                if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
+            }
+            "control" -> {
+                if(!store.receiveControl(sender,id,payload.getLong("time"),payload.getString("body")))return false
+                if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
+            }
+            else -> {request("ack",sender,id);return false}
+        }
+        val (ack,_)=request("ack",sender,id);require(ack==200)
+        return true
+    }
+    /** Called serially on an IO dispatcher, only during foreground lifecycle. */
+    fun step():Boolean{
+        ensureReady()
+        var changed=poll()
+        val now=android.os.SystemClock.elapsedRealtime()
+        for(peer in trust.list()){
+            val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
+            val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
+                .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
+                .put("forwarded",item.forwarded).put("revision",item.revision)
+            if(runCatching{sendEnvelope(peer.id,item.id,body)}.getOrDefault(false))submitted[item.id]=now
+            break
+        }
+        return changed
+    }
+}

@@ -38,7 +38,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             val status = c.responseCode
             val stream = if (status in 200..299) c.inputStream else c.errorStream
             val result = stream?.use {
-                require(maxResponse in 1..32768)
+                require(maxResponse in 1..262144)
                 val buffer = ByteArray(maxResponse + 1)
                 var n = 0
                 while (n < buffer.size) {

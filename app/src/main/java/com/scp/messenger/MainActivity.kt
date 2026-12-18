@@ -315,6 +315,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             delay(3000)
         }
     }
+    LaunchedEffect(transport, globalDirectory.configured) {
+        if(transport==null || !globalDirectory.configured) return@LaunchedEffect
+        val internet=withContext(Dispatchers.IO){runCatching{InternetTransport(user.getString("id"),user.getString("username"),globalDirectory,trust,store)}.getOrNull()} ?: return@LaunchedEffect
+        while(true){
+            val result=withContext(Dispatchers.IO){runCatching{internet.step()}}
+            if(result.getOrDefault(false)) historyRevision++
+            delay(if(result.isSuccess) 5000L else 20000L)
+        }
+    }
     BackHandler(selectedChat != null) { if(editingItem != null) cancelEditing() else if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
@@ -367,7 +376,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Text("@" + entry.username, color = White, fontWeight = FontWeight.Bold)
                                     Text("Публичный ключ зарегистрирован; сетевой статус неизвестен", color = Muted, fontSize = 11.sp)
                                     Text("Ключ: " + entry.fingerprint.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                                    Text("Подключение через интернет ещё не реализовано.", color = Muted, fontSize = 11.sp)
+                                    Text("Интернет-канал доступен после подтверждения глобального никнейма.", color = Muted, fontSize = 11.sp)
                                     val already=trusted.any{it.id==entry.fingerprint}
                                     val conflict=trusted.any{it.id!=entry.fingerprint && it.username.equals(entry.username,true)}
                                     if(already) Text("Контакт уже добавлен",color=White,fontSize=12.sp)
@@ -619,7 +628,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Сравните этот отпечаток с отпечатком в профиле друга через доверенный канал. Регистрация никнейма сама по себе не подтверждает личность.")
                 SelectionContainer{Text(entry.fingerprint.chunked(4).joinToString(" "),fontFamily=FontFamily.Monospace,fontSize=13.sp)}
-                Text("Контакт можно сохранить сейчас. Глобальный транспорт пока не подключён.",color=Muted,fontSize=12.sp)
+                Text("Для интернет-связи оба аккаунта должны быть зарегистрированы в общем реестре.",color=Muted,fontSize=12.sp)
             }
         },confirmButton={TextButton(enabled=trusted.none{it.id!=entry.fingerprint && it.username.equals(entry.username,true)},onClick={
             runCatching{trust.approveIdentity(TrustedPeer(entry.fingerprint,entry.username))}.onSuccess{trusted=trust.list();trustError=""}.onFailure{trustError="Не удалось сохранить контакт"}

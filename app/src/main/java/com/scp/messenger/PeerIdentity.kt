@@ -46,6 +46,11 @@ internal class PeerIdentity(accountId: String) {
         return Base64.getEncoder().encodeToString(signed)
     }
 
+    internal fun signRelay(payload: ByteArray): String {
+        require(payload.size in 1..190000)
+        return Base64.getEncoder().encodeToString(Signature.getInstance("SHA256withECDSA").apply { initSign(keyStore.getKey(alias,null) as java.security.PrivateKey); update(payload) }.sign())
+    }
+
     fun directoryClaim(username: String): JSONObject {
         require(validName(username))
         val name = username.lowercase(java.util.Locale.ROOT)
