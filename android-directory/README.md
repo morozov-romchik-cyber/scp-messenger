@@ -1,3 +1,4 @@
+Cloudflare deployment
 # Optional global directory (prototype, not deployed)
 A managed Cloudflare Worker + SQLite Durable Object, independent of the existing website.
 Only normalized nicknames, public keys, and fingerprints are retained. The unique database
