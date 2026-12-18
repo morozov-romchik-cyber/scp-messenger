@@ -82,7 +82,7 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
 @Composable
 internal fun ProfileAvatar(bitmap: ImageBitmap?,modifier: Modifier=Modifier) {
     Box(modifier.clip(CircleShape).background(Color.Black).border(1.dp,Color.White,CircleShape),contentAlignment=Alignment.Center) {
-        if(bitmap!=null) Image(bitmap,"Аватар пользователя",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        if(bitmap!=null) Image(bitmap,tr("Аватар пользователя"),modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         else Icon(painterResource(R.drawable.scp_logo),"SCP",tint=Color.White,modifier=Modifier.fillMaxSize(.68f))
     }
 }

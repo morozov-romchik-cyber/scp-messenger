@@ -45,7 +45,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
         textContentColor = Color.White,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("ИСТОРИЯ ОБНОВЛЕНИЙ", fontFamily = FontFamily.Monospace, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(tr("ИСТОРИЯ ОБНОВЛЕНИЙ"), fontFamily = FontFamily.Monospace, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("FOUNDATION // UPDATE LOG", color = Color(0xFFB0B0B0), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             }
         },
@@ -56,7 +56,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
                         .border(1.dp, Color(0xFF444444), RoundedCornerShape(8.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(note.version, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 19.sp)
-                        if (note.code == current) Text("УСТАНОВЛЕНО", color = Color(0xFFB0B0B0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        if (note.code == current) Text(tr("УСТАНОВЛЕНО"), color = Color(0xFFB0B0B0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text(note.title, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
                         HorizontalDivider(color = Color(0xFF444444))
                         note.changes.forEach { change ->
@@ -69,6 +69,6 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("ЗАКРЫТЬ", color = Color.White) } }
+        confirmButton = { TextButton(onClick = onClose) { Text(tr("ЗАКРЫТЬ"), color = Color.White) } }
     )
 }

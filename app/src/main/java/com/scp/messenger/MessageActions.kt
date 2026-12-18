@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply: ()->Unit,
     onEdit: ()->Unit, onForward: ()->Unit, onSelect: ()->Unit, onDelete: (Boolean)->Unit, onReact: (String)->Unit) {
     AlertDialog(onDismissRequest = onClose, containerColor = Color(0xFF111111),
-        title = { Text("Действия с сообщением", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+        title = { Text(tr("Действия с сообщением"), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -29,14 +29,14 @@ internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply
                     LocalStore.REACTIONS.drop(4).forEach { emoji -> ReactionButton(emoji,item.reaction==emoji) { onReact(emoji) } }
                 }
                 HorizontalDivider(color = Color.DarkGray)
-                ActionRow(Icons.Default.Reply,"Ответить",onReply)
-                if(item.outgoing && item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file")) ActionRow(Icons.Default.Edit,"Редактировать",onEdit)
-                ActionRow(Icons.Default.Forward,"Переслать в другой чат",onForward)
-                ActionRow(Icons.Default.CheckBox,"Выбрать несколько",onSelect)
-                ActionRow(Icons.Default.DeleteOutline,"Удалить у себя") { onDelete(false) }
-                if(item.outgoing && item.peer!="local-favorites") ActionRow(Icons.Default.DeleteForever,"Удалить у всех") { onDelete(true) }
+                ActionRow(Icons.Default.Reply,tr("Ответить"),onReply)
+                if(item.outgoing && item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file")) ActionRow(Icons.Default.Edit,tr("Редактировать"),onEdit)
+                ActionRow(Icons.Default.Forward,tr("Переслать в другой чат"),onForward)
+                ActionRow(Icons.Default.CheckBox,tr("Выбрать несколько"),onSelect)
+                ActionRow(Icons.Default.DeleteOutline,tr("Удалить у себя")) { onDelete(false) }
+                if(item.outgoing && item.peer!="local-favorites") ActionRow(Icons.Default.DeleteForever,tr("Удалить у всех")) { onDelete(true) }
             }
-        }, confirmButton = { TextButton(onClick = onClose) { Text("Закрыть") } })
+        }, confirmButton = { TextButton(onClick = onClose) { Text(tr("Закрыть")) } })
 }
 
 @Composable

@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        UiLanguage.load(applicationContext)
         setContent {
             ScpTheme {
                 val appearance = remember { applicationContext.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
@@ -135,7 +136,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val composerFocus = remember { FocusRequester() }
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()
-    val favorite = Chat(name = "Избранное", id = FAVORITES_ID, message = "Личный архив", time = "", online = false, unread = 0, symbol = "★")
+    val favorite = Chat(name = tr("Избранное"), id = FAVORITES_ID, message = tr("Личный архив"), time = "", online = false, unread = 0, symbol = "★")
     val scope = rememberCoroutineScope()
     var transport by remember { mutableStateOf<LanTransport?>(null) }
     var historyRevision by remember { mutableStateOf(0) }
@@ -319,20 +320,20 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             if (selectedChat == null) {
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
-                    Text(when(selected) { 1 -> "КОНТАКТЫ"; 2 -> "ФАЙЛЫ"; 3 -> "ЛИЧНОЕ ДЕЛО"; else -> "СООБЩЕНИЯ" }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(when(selected) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text("ЛОКАЛЬНЫЙ ДОПУСК  •  L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (selected in 0..1) {
                         if (selected == 0) {
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, "Избранное", tint = White, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) { Text("Избранное", color = White, fontWeight = FontWeight.Bold); Text("Личный архив • только на этом устройстве", color = Muted, fontSize = 11.sp) }
+                                Column(Modifier.weight(1f)) { Text(tr("Избранное"), color = White, fontWeight = FontWeight.Bold); Text("Личный архив • только на этом устройстве", color = Muted, fontSize = 11.sp) }
                                 Icon(Icons.Default.ChevronRight, null, tint = White)
                             }
                             Spacer(Modifier.height(12.dp))
                         }
-                        if (selected == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск по @username", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                        if (selected == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск по @username"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (selected == 1 && globalDirectory.configured) {
                             OutlinedButton(onClick = {
                                 val requested = search
@@ -345,7 +346,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                             .onFailure { globalStatus = "Глобальный поиск недоступен" }
                                     }
                                 }
-                            }, enabled = search.matches(Regex("[a-zA-Z0-9_]{3,32}")), modifier = Modifier.fillMaxWidth()) { Text("Поиск по всему миру") }
+                            }, enabled = search.matches(Regex("[a-zA-Z0-9_]{3,32}")), modifier = Modifier.fillMaxWidth()) { Text(tr("Поиск по всему миру")) }
                             if (globalStatus.isNotBlank()) Text(globalStatus, color = Muted, fontSize = 12.sp)
                             globalResult?.let { entry ->
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp)) {
@@ -374,8 +375,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
                                     Text(if (online) "Сохранённый контакт • обнаружен рядом" else "Сохранённый контакт • не обнаружен", color = if (online) Green else Muted, fontSize = 11.sp)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        TextButton(onClick = { message = ""; selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase()); sent = emptyList() }) { Text("Открыть канал", color = Green) }
-                                        TextButton(onClick = { removing = peer }) { Text("Удалить доверие", color = Muted) }
+                                        TextButton(onClick = { message = ""; selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase()); sent = emptyList() }) { Text(tr("Открыть канал"), color = Green) }
+                                        TextButton(onClick = { removing = peer }) { Text(tr("Удалить доверие"), color = Muted) }
                                     }
                                 }
                             }
@@ -385,7 +386,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                     Text("Подпись устройства проверена", color = Green, fontSize = 11.sp)
                                     Text("Отпечаток ключа: " + peer.id.chunked(4).joinToString(" "), color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                     Text("Никнейм не подтверждает личность. Сравните ключи перед подключением.", color = Muted, fontSize = 11.sp)
-                                    TextButton(onClick = { approving = peer }) { Text("Проверить и добавить") }
+                                    TextButton(onClick = { approving = peer }) { Text(tr("Проверить и добавить")) }
                                 }
                             }
                         }
@@ -396,7 +397,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                 Text("АРХИВ ВЛОЖЕНИЙ // " + localFiles.size, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                                 Spacer(Modifier.height(10.dp))
                                 if (filesError.isNotBlank()) Text(filesError, color = MaterialTheme.colorScheme.error)
-                                if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, "Архив пуст", "Прикрепите файл в переписке или в «Избранном».")
+                                if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, tr("Архив пуст"), "Прикрепите файл в переписке или в «Избранном».")
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(localFiles, key = { it.id }) { item ->
                                         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(12.dp)) {
@@ -404,8 +405,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                                                 Icon(Icons.Default.AttachFile, null, tint = White)
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.body, color = White, maxLines = 2)
-                                                    Text(if (item.peer == FAVORITES_ID) "Избранное" else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
-                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; "offered" -> "Не скачан"; "download_requested" -> "Ожидает загрузки"; "download_unavailable" -> "Файл недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                    Text(if (item.peer == FAVORITES_ID) tr("Избранное") else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
+                                                    Text(when (item.state) { "pending" -> tr("В очереди"); "delivered" -> tr("Доставлено"); "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; "offered" -> tr("Не скачан"); "download_requested" -> tr("Ожидает загрузки"); "download_unavailable" -> "Файл недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
                                                     Text(if (item.state in setOf("offered","download_requested","download_unavailable")) "Только описание • без загрузки" else if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
@@ -435,20 +436,20 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 }
                 HorizontalDivider(color = Line)
                 Row(Modifier.fillMaxWidth().background(Bg).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    NavItem(Icons.Default.ChatBubble, "Чаты", selected == 0) { selected = 0; query = "" }
-                    NavItem(Icons.Default.People, "Контакты", selected == 1) { selected = 1; query = "" }
-                    NavItem(Icons.Default.Folder, "Файлы", selected == 2) { selected = 2 }
-                    NavItem(Icons.Default.Settings, "Профиль", selected == 3) { selected = 3 }
+                    NavItem(Icons.Default.ChatBubble, tr("Чаты"), selected == 0) { selected = 0; query = "" }
+                    NavItem(Icons.Default.People, tr("Контакты"), selected == 1) { selected = 1; query = "" }
+                    NavItem(Icons.Default.Folder, tr("Файлы"), selected == 2) { selected = 2 }
+                    NavItem(Icons.Default.Settings, tr("Профиль"), selected == 3) { selected = 3 }
                 }
             } else {
                 val chat = selectedChat!!
                 Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }) { Icon(if(selectionIds.isNotEmpty()) Icons.Default.Close else Icons.Default.ArrowBack, null, tint = White) }
                     if (selectionIds.isNotEmpty()) {
-                        Text("Выбрано: " + selectedItems.size, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { forwardItems = selectedItems }) { Icon(Icons.Default.Forward, "Переслать выбранное", tint = White) }
-                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { deleteEveryone = false; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteOutline, "Удалить у себя", tint = White) }
-                        if(selectedItems.isNotEmpty() && selectedItems.all { it.outgoing && it.peer != FAVORITES_ID }) IconButton(enabled = !actionBusy, onClick = { deleteEveryone = true; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteForever, "Удалить у всех", tint = White) }
+                        Text(tr("Выбрано: ") + selectedItems.size, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { forwardItems = selectedItems }) { Icon(Icons.Default.Forward, tr("Переслать выбранное"), tint = White) }
+                        IconButton(enabled = selectedItems.isNotEmpty() && !actionBusy, onClick = { deleteEveryone = false; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteOutline, tr("Удалить у себя"), tint = White) }
+                        if(selectedItems.isNotEmpty() && selectedItems.all { it.outgoing && it.peer != FAVORITES_ID }) IconButton(enabled = !actionBusy, onClick = { deleteEveryone = true; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteForever, tr("Удалить у всех"), tint = White) }
                     } else Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         val online = nearby.any { it.id == chat.id }
@@ -488,15 +489,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         Icon(Icons.Default.Reply, null, tint = White)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Ответ на сообщение", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Ответ на сообщение"), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(reply.body, color = Muted, maxLines = 2, fontSize = 12.sp)
                         }
-                        IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,"Отменить ответ", tint = White) }
+                        IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,tr("Отменить ответ"), tint = White) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = White) }
-                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text("Сообщение…") }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
+                    IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
+                    OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) message = it }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     IconButton(enabled = !sending && message.isNotBlank(), onClick = {
                         val body = message
                         val reply = replyItem
@@ -508,7 +509,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             }
                             sending = false
                         }
-                    }) { Icon(Icons.Default.Send, "Отправить", tint = Green) }
+                    }) { Icon(Icons.Default.Send, tr("Отправить"), tint = Green) }
                 }
             }
         }
@@ -523,9 +524,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
     }
     editingItem?.let { item ->
-        AlertDialog(onDismissRequest = { if(!actionBusy) editingItem = null }, title = { Text("Редактировать") }, text = {
+        AlertDialog(onDismissRequest = { if(!actionBusy) editingItem = null }, title = { Text(tr("Редактировать")) }, text = {
             OutlinedTextField(value=editDraft,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) editDraft=it},
-                label={Text(if(item.kind=="file") "Подпись к файлу" else "Сообщение")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+                label={Text(if(item.kind=="file") tr("Подпись к файлу") else tr("Сообщение"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
         },confirmButton={TextButton(enabled=!actionBusy && (item.kind=="file" || editDraft.isNotBlank()),onClick={
             val value=editDraft
             actionBusy=true
@@ -534,15 +535,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 actionBusy=false
                 result.onSuccess{editingItem=null;historyRevision++}.onFailure{android.widget.Toast.makeText(context,"Не удалось изменить сообщение",android.widget.Toast.LENGTH_LONG).show()}
             }
-        }){Text("Сохранить")}},dismissButton={TextButton(enabled=!actionBusy,onClick={editingItem=null}){Text("Отмена")}})
+        }){Text(tr("Сохранить"))}},dismissButton={TextButton(enabled=!actionBusy,onClick={editingItem=null}){Text(tr("Отмена"))}})
     }
     pendingAttachment?.let { uri ->
         val peer=pendingAttachmentPeer
-        AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text("Отправить файл")},text={
+        AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text(tr("Отправить файл"))},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
-                OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text("Подпись к файлу")},placeholder={Text("Добавить сообщение…")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
-                Text("Получатель скачает файл только по желанию.",color=Muted,fontSize=11.sp)
+                OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+                Text(tr("Получатель скачает файл только по желанию."),color=Muted,fontSize=11.sp)
             }
         },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
             val destination=peer ?: return@TextButton
@@ -556,29 +557,29 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 result.onSuccess{pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
                     .onFailure{android.widget.Toast.makeText(context,"Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
             }
-        }){Text(if(sending)"Отправка…" else "Отправить")}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text("Отмена")}})
+        }){Text(if(sending)tr("Отправка…") else tr("Отправить"))}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text(tr("Отмена"))}})
     }
     if(forwardItems.isNotEmpty()) {
         val batch = forwardItems
-        AlertDialog(onDismissRequest = { if(!actionBusy) forwardItems = emptyList() }, title = { Text("Переслать в чат") }, text = {
+        AlertDialog(onDismissRequest = { if(!actionBusy) forwardItems = emptyList() }, title = { Text(tr("Переслать в чат")) }, text = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Выбрано: " + batch.size, color = Muted, fontSize = 12.sp)
+                Text(tr("Выбрано: ") + batch.size, color = Muted, fontSize = 12.sp)
                 Text("Для пересылки полученный файл нужно сначала скачать.", color = Muted, fontSize = 11.sp)
                 if(batch.none { it.peer == FAVORITES_ID }) TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,FAVORITES_ID) } } }, modifier = Modifier.fillMaxWidth()) { Text("★ Избранное") }
                 trusted.filter { peer -> batch.none { it.peer == peer.id } }.forEach { peer ->
                     TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,peer.id) } } }, modifier = Modifier.fillMaxWidth()) { Text("@" + peer.username) }
                 }
             }
-        }, confirmButton = { TextButton(enabled = !actionBusy, onClick = { forwardItems = emptyList() }) { Text("Отмена") } })
+        }, confirmButton = { TextButton(enabled = !actionBusy, onClick = { forwardItems = emptyList() }) { Text(tr("Отмена")) } })
     }
     if(deleteItems.isNotEmpty()) {
         val batch = deleteItems
         val everyone = deleteEveryone
         AlertDialog(onDismissRequest = { if(!actionBusy) deleteItems = emptyList() },
-            title = { Text(if(everyone) "Удалить у всех?" else "Удалить у себя?") },
-            text = { Text("Выбрано: " + batch.size + ". " + if(everyone) "Сообщения будут удалены у собеседника после доставки команды. Уже экспортированные файлы удалить нельзя." else "Сообщения исчезнут только на этом устройстве. Оригиналы файлов вне приложения останутся.") },
-            confirmButton = { TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.deleteMessage(it,everyone) } } }) { Text(if(actionBusy) "Удаление…" else "Удалить") } },
-            dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text("Отмена") } })
+            title = { Text(if(everyone) tr("Удалить у всех?") else tr("Удалить у себя?")) },
+            text = { Text(tr("Выбрано: ") + batch.size + ". " + if(everyone) "Сообщения будут удалены у собеседника после доставки команды. Уже экспортированные файлы удалить нельзя." else "Сообщения исчезнут только на этом устройстве. Оригиналы файлов вне приложения останутся.") },
+            confirmButton = { TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.deleteMessage(it,everyone) } } }) { Text(if(actionBusy) tr("Удаление…") else tr("Удалить")) } },
+            dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text(tr("Отмена")) } })
     }
     approving?.let { peer ->
         AlertDialog(onDismissRequest = { approving = null }, title = { Text("Проверка @" + peer.username) }, text = {
@@ -592,11 +593,11 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 runCatching { trust.approve(peer) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось сохранить контакт" }
                 approving = null
             }) { Text("Отпечаток совпадает") }
-        }, dismissButton = { TextButton(onClick = { approving = null }) { Text("Отмена") } })
+        }, dismissButton = { TextButton(onClick = { approving = null }) { Text(tr("Отмена")) } })
     }
     deletingFile?.let { item ->
         AlertDialog(onDismissRequest = { if (!deleteFileBusy) deletingFile = null },
-            title = { Text("Удалить файл?") },
+            title = { Text(tr("Удалить файл?")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.body, fontWeight = FontWeight.SemiBold)
@@ -614,9 +615,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                             .onFailure { deletingFile = null; android.widget.Toast.makeText(context, "Не удалось удалить файл. Попробуйте ещё раз.", android.widget.Toast.LENGTH_LONG).show() }
                         deleteFileBusy = false
                     }
-                }) { Text(if (deleteFileBusy) "Удаление…" else "Удалить") }
+                }) { Text(if (deleteFileBusy) tr("Удаление…") else tr("Удалить")) }
             },
-            dismissButton = { TextButton(enabled = !deleteFileBusy, onClick = { deletingFile = null }) { Text("Отмена") } })
+            dismissButton = { TextButton(enabled = !deleteFileBusy, onClick = { deletingFile = null }) { Text(tr("Отмена")) } })
     }
     removing?.let { peer ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
@@ -624,8 +625,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             confirmButton = { TextButton(onClick = {
                 runCatching { trust.remove(peer.id) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
                 removing = null
-            }) { Text("Удалить") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Отмена") } })
+            }) { Text(tr("Удалить")) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Отмена")) } })
     }
 }
 
@@ -649,10 +650,10 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
 }
 
 private fun attachmentAction(item: LocalMessage): String = when (item.state) {
-    "offered" -> "Скачать"
-    "download_requested" -> "Ожидание загрузки…"
-    "download_unavailable" -> "Повторить загрузку"
-    else -> if (item.linked) "Открыть оригинал" else "Сохранить файл"
+    "offered" -> tr("Скачать")
+    "download_requested" -> tr("Ожидание загрузки…")
+    "download_unavailable" -> tr("Повторить загрузку")
+    else -> if (item.linked) tr("Открыть оригинал") else tr("Сохранить файл")
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -665,11 +666,11 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
     CompositionLocalProvider(LocalViewConfiguration provides holdConfiguration) {
     Row(Modifier.fillMaxWidth().background(if(selected) Color.White.copy(alpha = 0.18f) else Color.Transparent), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
         if(selecting) Checkbox(checked = selected, onCheckedChange = { onTap() })
-        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(if(selected) 2.dp else 1.dp, if (mine || selected) Color.White else Line, shape).combinedClickable(onClick = onTap, onLongClick = onLongPress, onLongClickLabel = "Действия с сообщением").padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if(message.forwarded) Text("Пересланное сообщение", color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Column(Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp).background(if (mine) Color.White else Color(0xEE151515), shape).border(if(selected) 2.dp else 1.dp, if (mine || selected) Color.White else Line, shape).combinedClickable(onClick = onTap, onLongClick = onLongPress, onLongClickLabel = tr("Действия с сообщением")).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if(message.forwarded) Text(tr("Пересланное сообщение"), color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
             message.replyTo?.let { target ->
                 Column(Modifier.fillMaxWidth().background(if(mine) Color(0xFFE0E0E0) else Card,RoundedCornerShape(4.dp)).clickable { onReplyJump(target) }.padding(6.dp)) {
-                    Text("Ответ", color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Ответ"), color = if(mine) Color.DarkGray else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
                 }
             }
@@ -681,18 +682,18 @@ private fun MessageBubble(message: LocalMessage, selected: Boolean, selecting: B
                 if(message.caption.isNotBlank()) Text(message.caption,color=if(mine) Color.Black else White,fontSize=14.sp)
                 if (message.size >= 0) Text(android.text.format.Formatter.formatFileSize(LocalContext.current,message.size), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 if (message.state in setOf("file_deleted", "file_delete_pending")) {
-                    Text("Удалён с устройства", color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
+                    Text(tr("Удалён с устройства"), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
             } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if(message.revision>0) Text("Изменено",color=if(mine) Color.DarkGray else Muted,fontSize=10.sp)
+                if(message.revision>0) Text(tr("Изменено"),color=if(mine) Color.DarkGray else Muted,fontSize=10.sp)
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
-                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") "Доставлено" else if (message.state == "source_unavailable") "Оригинал недоступен" else "В очереди", tint = Color.DarkGray, modifier = Modifier.size(14.dp))
+                    Icon(if (message.state == "delivered") Icons.Default.DoneAll else if (message.state == "source_unavailable") Icons.Default.ErrorOutline else Icons.Default.Schedule, contentDescription = if (message.state == "delivered") tr("Доставлено") else if (message.state == "source_unavailable") "Оригинал недоступен" else tr("В очереди"), tint = Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -759,7 +760,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 Box(Modifier.size(76.dp).clickable(enabled = !profileBusy) { avatarPicker.launch(arrayOf("image/*")) }, contentAlignment = Alignment.Center) {
                     ProfileAvatar(avatar, Modifier.size(72.dp))
                     Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(Color.Black,CircleShape).border(1.dp,White,CircleShape),contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Edit,"Изменить аватар",tint = White,modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Edit,tr("Изменить аватар"),tint = White,modifier = Modifier.size(14.dp))
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -770,8 +771,8 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
-            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить никнейм") }
-            OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить аватар") }
+            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить никнейм")) }
+            OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
                 profileBusy = true
                 profileScope.launch {
@@ -779,18 +780,18 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     result.onSuccess { avatar = null; profileError = "" }.onFailure { profileError = "Не удалось удалить аватар" }
                     profileBusy = false
                 }
-            }) { Text("Убрать аватар") }
+            }) { Text(tr("Убрать аватар")) }
             Text("Никнейм и аватар пока видны только на этом устройстве. @username для входа и поиска не меняется.", color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
             Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
-        Text("01 // БЕЗОПАСНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(tr("01 // БЕЗОПАСНОСТЬ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null, tint = Green)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("Локальное хранилище", color = White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Локальное хранилище"), color = White, fontWeight = FontWeight.SemiBold)
                     Text("Текст сообщений • AES-256-GCM", color = Muted, fontSize = 11.sp)
                 }
             }
@@ -803,42 +804,43 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 SelectionContainer { Text(fingerprint, color = White, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
             }
         }
-        Text("ГЛОБАЛЬНЫЙ НИКНЕЙМ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(tr("ГЛОБАЛЬНЫЙ НИКНЕЙМ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Text(if (directory.configured) directoryStatus else "Глобальный реестр не подключён", color = White)
+            Text(if (directory.configured) directoryStatus else tr("Глобальный реестр не подключён"), color = White)
             Text("Без общего реестра никнейм уникален только на этом устройстве.", color = Muted, fontSize = 11.sp)
-            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy, modifier = Modifier.fillMaxWidth()) { Text("Зарезервировать никнейм") }
+            if (directory.configured) OutlinedButton(onClick = { confirmClaim = true }, enabled = !directoryBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Зарезервировать никнейм")) }
         }
-        Text("02 // ОФОРМЛЕНИЕ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Text("Погодные эффекты • вход и переписки", color = White, fontWeight = FontWeight.SemiBold)
+            Text(tr("Погодные эффекты • вход и переписки"), color = White, fontWeight = FontWeight.SemiBold)
             Box(Modifier.fillMaxWidth().height(100.dp).background(Color.Black, RoundedCornerShape(6.dp)).border(1.dp, Line, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                 WeatherLayer(Modifier.matchParentSize(), weather)
-                Text(when(weather) { "snow" -> "СНЕГ"; "rain" -> "ДОЖДЬ"; else -> "ЭФФЕКТЫ ВЫКЛ." }, color = White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Text(when(weather) { "snow" -> tr("СНЕГ"); "rain" -> tr("ДОЖДЬ"); else -> tr("ЭФФЕКТЫ ВЫКЛ.") }, color = White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("snow" to "Снег", "rain" to "Дождь", "off" to "Выкл.").forEach { (mode, label) ->
+                listOf("snow" to tr("Снег"), "rain" to tr("Дождь"), "off" to tr("Выкл.")).forEach { (mode, label) ->
                     FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(label) })
                 }
             }
         }
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp)) {
-            Text("Фон переписок", color = White, fontWeight = FontWeight.SemiBold)
+            Text(tr("Фон переписок"), color = White, fontWeight = FontWeight.SemiBold)
             Text(if (customWallpaper) "Своё изображение • оригинал сохранён" else "Стандартный SCP-фон", color = Muted, fontSize = 11.sp)
-            OutlinedButton(onClick = onChooseWallpaper, enabled = !wallpaperBusy, modifier = Modifier.fillMaxWidth()) { Text("Выбрать изображение") }
-            if (customWallpaper) TextButton(onClick = onResetWallpaper, enabled = !wallpaperBusy) { Text("Вернуть стандартный фон") }
+            OutlinedButton(onClick = onChooseWallpaper, enabled = !wallpaperBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Выбрать изображение")) }
+            if (customWallpaper) TextButton(onClick = onResetWallpaper, enabled = !wallpaperBusy) { Text(tr("Вернуть стандартный фон")) }
             if (wallpaperError.isNotBlank()) Text(wallpaperError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
         }
-        Text("03 // СИСТЕМА", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        LanguageSettings()
+        Text(tr("03 // СИСТЕМА"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Версия " + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
+            Text(tr("Версия ") + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
             Text("Локальная сеть • экспериментальный TLS-канал", color = Muted, fontSize = 12.sp)
             HorizontalDivider(color = Line)
             Row(Modifier.fillMaxWidth().clickable { showUpdateHistory = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.History, "История обновлений", tint = White)
+                Icon(Icons.Default.History, tr("История обновлений"), tint = White)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("История обновлений", color = White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("История обновлений"), color = White, fontWeight = FontWeight.SemiBold)
                     Text("Последние 3 версии • журнал изменений", color = Muted, fontSize = 11.sp)
                 }
                 Icon(Icons.Default.ChevronRight, null, tint = White)
@@ -847,12 +849,12 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
         OutlinedButton(onClick = { confirmLogout = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp)) {
             Icon(Icons.Default.ExitToApp, null)
             Spacer(Modifier.width(8.dp))
-            Text("ЗАВЕРШИТЬ СЕАНС")
+            Text(tr("ЗАВЕРШИТЬ СЕАНС"))
         }
     }
-    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text("Изменить никнейм") },text = {
+    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text(tr("Изменить никнейм")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text("Отображаемое имя") },singleLine = true)
+            OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text(tr("Отображаемое имя")) },singleLine = true)
             Text("До 48 символов. @username остаётся прежним.",color = Muted,fontSize = 12.sp)
         }
     },confirmButton = { TextButton(enabled = draftName.isNotBlank() && !profileBusy,onClick = {
@@ -863,7 +865,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
             result.onSuccess { displayName = name; editName = false; profileError = "" }.onFailure { profileError = "Не удалось сохранить никнейм"; editName = false }
             profileBusy = false
         }
-    }) { Text("Сохранить") } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text("Отмена") } })
+    }) { Text(tr("Сохранить")) } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text(tr("Отмена")) } })
     if (showUpdateHistory) UpdateHistoryDialog { showUpdateHistory = false }
     if (confirmClaim) AlertDialog(onDismissRequest = { confirmClaim = false }, title = { Text("Зарезервировать никнейм?") }, text = { Text("В общий реестр будут отправлены никнейм, публичный ключ и его цифровая подпись. Пароль и переписки не передаются.") }, confirmButton = {
         TextButton(onClick = {
@@ -874,12 +876,12 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                 directoryStatus = result.fold({ "Глобальный никнейм подтверждён: @" + it.username }, { it.message ?: "Реестр недоступен" })
                 directoryBusy = false
             }
-        }) { Text("Подтвердить") }
-    }, dismissButton = { TextButton(onClick = { confirmClaim = false }) { Text("Отмена") } })
-    if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text("Завершить сеанс?") },
+        }) { Text(tr("Подтвердить")) }
+    }, dismissButton = { TextButton(onClick = { confirmClaim = false }) { Text(tr("Отмена")) } })
+    if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text(tr("Завершить сеанс?")) },
         text = { Text("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.") },
-        confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("Выйти") } },
-        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Отмена") } })
+        confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text(tr("Выйти")) } },
+        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("Отмена")) } })
 }
 
 @Composable
