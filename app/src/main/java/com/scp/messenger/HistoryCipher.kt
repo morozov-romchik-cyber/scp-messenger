@@ -144,12 +144,12 @@ internal class HistoryCipher(accountKey: String) {
 
 
     // Seek over earlier encrypted records without loading the complete clip into RAM.
-    fun range(file: java.io.File,id: String,peer: String,offset: Int,length: Int): ByteArray {
+    fun range(file: java.io.File,id: String,peer: String,offset: Long,length: Int): ByteArray {
         val result = ByteArray(length)
         val secret = key(false)
         java.io.RandomAccessFile(file,"r").use { input ->
             require(ByteArray(fileMagic.size).also { input.readFully(it) }.contentEquals(fileMagic))
-            var pos = 0
+            var pos = 0L
             var index = 0L
             while (pos < offset + length) {
                 val n = input.readInt()
@@ -161,7 +161,7 @@ internal class HistoryCipher(accountKey: String) {
                     val c = Cipher.getInstance("AES/GCM/NoPadding")
                     c.init(Cipher.DECRYPT_MODE,secret,GCMParameterSpec(128,iv))
                     c.updateAAD(chunkAad(id,peer,index,n))
-                    c.doFinal(ciphertext).copyInto(result,maxOf(0,pos-offset),maxOf(0,offset-pos),minOf(n,offset+length-pos))
+                    c.doFinal(ciphertext).copyInto(result,maxOf(0L,pos-offset).toInt(),maxOf(0L,offset-pos).toInt(),minOf(n.toLong(),offset+length-pos).toInt())
                 }
                 pos += n
                 index++

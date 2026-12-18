@@ -259,11 +259,136 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     fun canServe(item: LocalMessage): Boolean =
         item.outgoing && item.kind == "file" && item.peer != "local-favorites" && messageState(item) in setOf("pending","delivered")
 
+    // The source stays with its owner. Only a digest list, never a copy of
+    // the outgoing document, is kept to validate each requested range.
+    private val transfers = app.getSharedPreferences("pull_"+accountKey,Context.MODE_PRIVATE)
+    private fun partial(id:String) = File(attachments,UUID.fromString(id).toString()+".partial")
+    private fun hashes(id:String) = File(attachments,UUID.fromString(id).toString()+".hashes")
+    private fun keyFor(m:LocalMessage) = m.peer+":"+m.id
+    internal fun expected(m:LocalMessage):String? = transfers.getString(keyFor(m),null)?.let {
+        cipher.decrypt(m.id+"-file-digest",m.peer,it)
+    }
+    internal fun rememberDigest(m:LocalMessage,digest:String) {
+        require(Base64.decode(digest,Base64.NO_WRAP).size==32)
+        val old=expected(m)
+        if(old==null) check(transfers.edit().putString(keyFor(m),cipher.encrypt(m.id+"-file-digest",m.peer,digest)).commit())
+        else require(old==digest)
+    }
+    internal fun fileDigest(m:LocalMessage):String {
+        val src=original(m)
+        if (src!=null) return Base64.encodeToString(src.hash,Base64.NO_WRAP)
+        val digest=MessageDigest.getInstance("SHA-256")
+        writeAttachment(m,object:OutputStream(){
+            override fun write(b:Int) { digest.update(b.toByte()) }
+            override fun write(bytes:ByteArray,off:Int,len:Int) { digest.update(bytes,off,len) }
+        })
+        return Base64.encodeToString(digest.digest(),Base64.NO_WRAP)
+    }
+    internal fun serveRange(m:LocalMessage,offset:Long):ByteArray {
+        require(canServe(m) && offset>=0 && offset%VIDEO_BLOCK==0L && (offset<m.size || offset==0L && m.size==0L))
+        val length=minOf(VIDEO_BLOCK.toLong(),m.size-offset).toInt()
+        val src=original(m)
+        if(src==null) {
+            val ref=blobOf(m)
+            return cipher.range(attachmentPath(ref.first),ref.first,ref.second,offset,length)
+        }
+        check(attachments.isDirectory || attachments.mkdirs())
+        val index=hashes(m.id)
+        if(!index.exists()) {
+            val temp=File.createTempFile("parts-", ".tmp",attachments)
+            try {
+                val digest=MessageDigest.getInstance("SHA-256")
+                val part=MessageDigest.getInstance("SHA-256")
+                openOriginal(src.uri).use { stream ->
+                    val input=java.io.DataInputStream(stream)
+                    temp.outputStream().buffered().use { out ->
+                        var pos=0L
+                        val buf=ByteArray(VIDEO_BLOCK)
+                        while(pos<m.size) {
+                            val n=minOf(buf.size.toLong(),m.size-pos).toInt()
+                            input.readFully(buf,0,n)
+                            digest.update(buf,0,n)
+                            part.update(buf,0,n)
+                            out.write(part.digest())
+                            pos+=n
+                        }
+                        if(input.read()!=-1 || !MessageDigest.isEqual(digest.digest(),src.hash)) throw SourceUnavailable()
+                    }
+                }
+                check(temp.renameTo(index))
+            } finally { temp.delete() }
+        }
+        if(length==0) return ByteArray(0)
+        val bytes=ByteArray(length)
+        openOriginal(src.uri).use { stream ->
+            var left=offset
+            while(left>0) {
+                val n=stream.skip(left)
+                if(n>0) left-=n else { if(stream.read()<0) throw SourceUnavailable(); left-- }
+            }
+            java.io.DataInputStream(stream).readFully(bytes)
+        }
+        val want=ByteArray(32)
+        java.io.RandomAccessFile(index,"r").use { it.seek(offset/VIDEO_BLOCK*32);it.readFully(want) }
+        if(!MessageDigest.isEqual(want,MessageDigest.getInstance("SHA-256").digest(bytes))) throw SourceUnavailable()
+        check(canServe(m))
+        return bytes
+    }
+    internal fun nextOffset(m:LocalMessage):Long {
+        val length=partial(m.id).length()
+        return minOf(maxOf(0L,m.size-1)/VIDEO_BLOCK,length/(VIDEO_BLOCK+28L))*VIDEO_BLOCK
+    }
+    @Synchronized internal fun acceptRange(m:LocalMessage,offset:Long,bytes:ByteArray):Boolean {
+        if(!downloadRequested(m) || nextOffset(m)!=offset) return false
+        val hash=expected(m) ?: return false
+        require(offset>=0 && offset<=m.size && bytes.size.toLong()==minOf(VIDEO_BLOCK.toLong(),m.size-offset))
+        check(attachments.isDirectory || attachments.mkdirs())
+        val f=partial(m.id)
+        check(attachments.usableSpace>32L*1024*1024+bytes.size)
+        fun tag(pos:Long)="pull-"+m.id+"-"+pos
+        java.io.RandomAccessFile(f,"rw").use { out ->
+            val start=offset/VIDEO_BLOCK*(VIDEO_BLOCK+28L)
+            out.setLength(start)
+            out.seek(start)
+            out.write(cipher.encryptFile(tag(offset),m.peer,bytes))
+            out.fd.sync()
+        }
+        if (offset+bytes.size<m.size) return false
+        val input=java.io.DataInputStream(f.inputStream().buffered())
+        try {
+            val parts=object:java.util.Enumeration<InputStream>{
+                var pos=0L
+                override fun hasMoreElements()=pos<m.size
+                override fun nextElement():InputStream {
+                    val n=minOf(VIDEO_BLOCK.toLong(),m.size-pos).toInt()
+                    val data=ByteArray(n+28)
+                    input.readFully(data)
+                    val block=cipher.decryptFile(tag(pos),m.peer,data)
+                    pos+=n
+                    return block.inputStream()
+                }
+            }
+            val sum=MessageDigest.getInstance("SHA-256")
+            val checked=object:java.security.DigestInputStream(java.io.SequenceInputStream(parts),sum) {
+                private var verified=false
+                override fun read(b:ByteArray,off:Int,len:Int):Int {
+                    val n=super.read(b,off,len)
+                    if(n<0 && !verified) {
+                        require(MessageDigest.isEqual(sum.digest(),Base64.decode(hash,Base64.NO_WRAP)))
+                        verified=true
+                    }
+                    return n
+                }
+            }
+            return receiveDownload(m,checked)
+        } finally { input.close(); f.delete() }
+    }
+
     fun videoBlock(item: LocalMessage, i: Int): ByteArray {
         check(item.isRoundClip() && isPending(item))
         val ref = blobOf(item)
         val offset = i * VIDEO_BLOCK
-        return cipher.range(attachmentPath(ref.first),ref.first,ref.second,offset,minOf(VIDEO_BLOCK,item.size.toInt()-offset))
+        return cipher.range(attachmentPath(ref.first),ref.first,ref.second,offset.toLong(),minOf(VIDEO_BLOCK,item.size.toInt()-offset))
     }
 
     // Acknowledge individual blocks only after encrypted storage. Blocks can
@@ -397,6 +522,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val args = arrayOf(message.id, message.peer)
         val state = messageState(message) ?: error("Файл не найден")
         if (state == "file_deleted") return
+        partial(message.id).delete()
+        hashes(message.id).delete()
+        transfers.edit().remove(keyFor(message)).apply()
         val mark = ContentValues().apply { put("state", "file_delete_pending"); putNull("source") }
         check(db.update("messages", mark, "id = ? AND peer = ? AND kind = 'file'", args) == 1)
         val blob = blobOf(message)

@@ -303,7 +303,7 @@ internal class InternetTransport(
     private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject):Boolean {
         val known = trust.list().any { it.id == sender }
         if (!known) {
-            if (payload.optString("kind") !in setOf("text","voice","clip")) { request("ack",sender,id); return false }
+            if (payload.optString("kind") !in setOf("text","voice","clip","offer")) { request("ack",sender,id); return false }
             val name = item.optString("username").ifBlank { payload.optString("username") }
             if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { request("ack",sender,id); return false }
             val text = payload.optString("body")
@@ -316,6 +316,52 @@ internal class InternetTransport(
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
+            "offer" -> {
+                val caption=payload.optString("caption")
+                val size=payload.getLong("size")
+                val reply=payload.optString("replyTo").takeIf { it.isNotEmpty() }?.let { UUID.fromString(it).toString() }
+                require(size>=0 && caption.toByteArray().size<=LanTransport.MAX_BYTES)
+                val offer=LocalMessage(id,sender,payload.getString("body"),false,payload.getLong("time"),"offered","file",false,size,
+                    replyTo=reply,replyPreview=payload.optString("replyPreview").takeIf { reply!=null }?.take(160),
+                    forwarded=payload.optBoolean("forwarded"),caption=caption,revision=payload.optLong("revision"))
+                val hash=payload.getString("hash")
+                require(decoder.decode(hash).size==32)
+                if(store.receiveOffer(offer)) {
+                    store.rememberDigest(offer,hash)
+                    queueReceipt(sender,id)
+                    historyChanged=true
+                }
+            }
+            "pull" -> {
+                val target=UUID.fromString(payload.getString("target")).toString()
+                val offset=payload.getLong("offset")
+                val source=store.message(sender,target)
+                val bytes=if(source!=null && store.canServe(source)) runCatching { store.serveRange(source,offset) }.getOrNull() else null
+                val reply=JSONObject().put("target",target).put("offset",offset)
+                if(bytes==null) reply.put("kind","missing")
+                else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
+                // A failed response can be requested again; do not pin the inbox.
+                runCatching { sendEnvelope(sender,UUID.randomUUID().toString(),reply) }
+            }
+            "part","missing" -> {
+                val target=UUID.fromString(payload.getString("target")).toString()
+                val note=store.message(sender,target)
+                if(note!=null && !note.outgoing && note.kind=="file" && store.downloadRequested(note) &&
+                    store.expected(note)!=null && payload.getLong("offset")==store.nextOffset(note)) {
+                    val offset=payload.getLong("offset")
+                    pulls.remove(target)
+                    val done=runCatching {
+                        require(payload.getString("kind")=="part")
+                        store.acceptRange(note,offset,Base64.getUrlDecoder().decode(payload.getString("bytes")))
+                    }.getOrElse {
+                        store.markDownloadUnavailable(note)
+                        warning="Файл недоступен или не прошёл проверку"
+                        true
+                    }
+                    historyChanged=done
+                    if(done) peerStatuses=peerStatuses-sender
+                }
+            }
             "typing" -> {
                 val age = System.currentTimeMillis() - payload.optLong("time")
                 if (age in -3000L..5999L) typingUntil[sender] = clock() + 6000L - maxOf(0L,age)
@@ -471,6 +517,7 @@ internal class InternetTransport(
             }
         }
         deliverReceipt()
+        requestBlock()
         if (sent > 0 && prefetched == null) {
             while (sent < 3 && flushOne()) sent++
         }
@@ -482,6 +529,26 @@ internal class InternetTransport(
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
         return changed
+    }
+
+    private val pulls=mutableMapOf<String,Long>()
+    private fun requestBlock() {
+        if (clock()<blockedUntil) return
+        for(peer in trust.list()) {
+            if(trust.isBlocked(peer.id)) continue
+            val note=store.downloads(peer.id).firstOrNull {
+                (pulls[it.id] ?: 0L)<=clock() && store.expected(it)!=null
+            } ?: continue
+            val pos=store.nextOffset(note)
+            pulls[note.id]=clock()+30000L
+            val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
+            peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
+            runCatching {
+                sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","pull").put("target",note.id).put("offset",pos))
+            }.onFailure { pulls[note.id]=clock()+4000L }
+            nextPoll=minOf(nextPoll,clock()+400L)
+            return
+        }
     }
 
     private fun flushOne():Boolean {
@@ -499,10 +566,9 @@ internal class InternetTransport(
                 peerStatuses = peerStatuses + (peer.id to "Контакт ограничил общение")
                 continue
             }
-            if (peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
+            if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
             val item = store.pending(peer.id).asSequence()
-                .filter { it.id !in retryAfter && (it.isRoundClip() || it.kind == "text" || it.kind == "control" ||
-                    (it.kind == "file" && !it.linked && it.body.matches(Regex("voice-[0-9]+[.]m4a")) && it.size in 1L..MAX_VOICE)) }
+                .filter { it.id !in retryAfter && it.kind in setOf("text","control","file") }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
@@ -526,7 +592,9 @@ internal class InternetTransport(
                     peerStatuses = peerStatuses + (peer.id to "Видео: "+((index+1)*100/count)+"%")
                     return@runCatching true
                 }
-                if (item.kind == "file") {
+                if (item.kind == "file" && (item.linked || item.size !in 1L..MAX_VOICE || !item.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
+                    body.put("kind","offer").put("size",item.size).put("caption",item.caption).put("hash",store.fileDigest(item))
+                } else if (item.kind == "file") {
                     val out = java.io.ByteArrayOutputStream()
                     store.writeAttachment(item,out)
                     require(out.size().toLong() == item.size)

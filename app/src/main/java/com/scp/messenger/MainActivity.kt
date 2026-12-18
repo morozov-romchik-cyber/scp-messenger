@@ -322,7 +322,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         if (item.state in setOf("offered","download_unavailable")) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { store.requestDownload(item) } }
-                result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось запросить файл" }
+                result.onSuccess { wakeRelay.trySend(Unit); historyRevision++ }.onFailure { storageError = "Не удалось запросить файл" }
             }
             return
         }
@@ -712,7 +712,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                                     Text(item.body, color = White, maxLines = 2)
                                                     Text(if (item.peer == FAVORITES_ID) tr("Избранное") else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
                                                     Text(when (item.state) { "pending" -> tr("В очереди"); "delivered" -> tr("Доставлено"); "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; "offered" -> tr("Не скачан"); "download_requested" -> tr("Ожидает загрузки"); "download_unavailable" -> "Файл недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
-                                                    Text(if (item.state in setOf("offered","download_requested","download_unavailable")) "Только описание • без загрузки" else if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
+                                                    Text(if (item.state in setOf("offered","download_requested","download_unavailable")) "Скачивание по запросу" else if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -942,7 +942,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             scope.launch {
                 val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption,reply)}}
                 sending=false
-                result.onSuccess{pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
+                result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
                     .onFailure{android.widget.Toast.makeText(context,"Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
             }
         }){Text(if(sending)tr("Отправка…") else tr("Отправить"))}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text(tr("Отмена"))}})
@@ -1027,7 +1027,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
     item.body.matches(Regex("voice-[0-9]+[.]m4a")) && item.state in setOf("saved","pending","delivered") -> "▶ / ■"
     else -> when (item.state) {
     "offered" -> tr("Скачать")
-    "download_requested" -> tr("Ожидание загрузки…")
+    "download_requested" -> tr("Загрузка от отправителя…")
     "download_unavailable" -> tr("Повторить загрузку")
     else -> if (item.linked) tr("Открыть оригинал") else tr("Сохранить файл")
     }
@@ -1099,7 +1099,7 @@ private fun MessageBubble(message: LocalMessage, queuedOnServer: Boolean, playin
                         Text("На сервере", color = Color.DarkGray, fontSize = 10.sp)
                     } else if (message.state == "pending" && message.kind == "file" &&
                         !message.isRoundClip() && (message.linked || message.size > InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
-                        Text("Ждёт общей сети Wi-Fi", color = Color.DarkGray, fontSize = 10.sp)
+                        Text("Отправка описания", color = Color.DarkGray, fontSize = 10.sp)
                     } else Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.Done; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> "Прочитано"; "delivered" -> "Отправлено"; "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
