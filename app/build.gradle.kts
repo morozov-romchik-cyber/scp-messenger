@@ -10,8 +10,10 @@ val scpVersionCode = 100 + scpBuildNumber
 val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
 
 val directoryOrigin = (providers.environmentVariable("SCP_DIRECTORY_ORIGIN").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "https://scp-messenger-directory.morozov-romchik.workers.dev").trimEnd('/')
-require(directoryOrigin.isEmpty() || directoryOrigin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?"))) {
-    "SCP_DIRECTORY_ORIGIN must be an HTTPS origin"
+val supabaseAnon = providers.environmentVariable("SCP_SUPABASE_ANON_KEY").orNull?.trim().orEmpty()
+require(supabaseAnon.isEmpty() || supabaseAnon.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) { "Expected legacy anon JWT" }
+require(directoryOrigin.isEmpty() || directoryOrigin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/functions/v1/scp-api)?"))) {
+    "SCP_DIRECTORY_ORIGIN must be an HTTPS origin or scp-api endpoint"
 }
 
 android {
@@ -23,6 +25,7 @@ android {
         targetSdk = 35
         versionCode = scpVersionCode
         versionName = scpVersionName
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"" + supabaseAnon + "\"")
         buildConfigField("String", "DIRECTORY_ORIGIN", "\"" + directoryOrigin + "\"")
     }
     val signingPath = providers.environmentVariable("SCP_KEYSTORE_PATH").orNull

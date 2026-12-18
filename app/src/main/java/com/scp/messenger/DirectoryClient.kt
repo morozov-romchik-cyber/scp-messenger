@@ -20,6 +20,13 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         require(configured) { "Глобальный реестр ещё не подключён" }
         val url = URL(origin.trimEnd('/') + path)
         require(url.protocol == "https" && url.userInfo == null)
+        val supabase = origin.trimEnd('/').endsWith("/functions/v1/scp-api")
+        if (supabase) {
+            require(BuildConfig.SUPABASE_ANON_KEY.isNotBlank()) { "Не настроен публичный ключ Supabase" }
+            require(path == "/health" || path.startsWith("/v1/lookup?") || path == "/v1/claim") {
+                "Этот маршрут Supabase ещё не реализован"
+            }
+        }
         val c = url.openConnection() as HttpsURLConnection
         try {
             c.connectTimeout = 15000
@@ -27,6 +34,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             c.instanceFollowRedirects = false
             c.useCaches = false
             c.setRequestProperty("Accept", "application/json")
+            if (supabase) c.setRequestProperty("Authorization", "Bearer " + BuildConfig.SUPABASE_ANON_KEY)
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 c.requestMethod = "POST"
