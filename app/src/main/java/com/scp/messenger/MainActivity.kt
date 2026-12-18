@@ -1,5 +1,9 @@
 package com.scp.messenger
 
+import androidx.compose.ui.input.pointer.pointerInput
+
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -338,8 +342,19 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
-            if (selectedChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        AnimatedContent(
+            targetState = selectedChat,
+            contentKey = { it?.id },
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            transitionSpec = {
+                val direction = if (targetState != null) 1 else -1
+                slideInHorizontally(tween(260)) { it * direction } togetherWith
+                    slideOutHorizontally(tween(260)) { -it * direction }
+            },
+            label = "chat-screen-slide"
+        ) { screenChat ->
+        Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
+            if (screenChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.scp_logo), contentDescription = "SCP Foundation", tint = White, modifier = Modifier.size(32.dp))
                 }
@@ -350,10 +365,26 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     Text("TERMINAL // " + BuildConfig.VERSION_NAME, fontSize = 8.sp, color = Muted, fontFamily = FontFamily.Monospace)
                 }
             }
-            if (selectedChat == null) {
+            if (screenChat == null) {
                 AnimatedContent(
                     targetState = selected,
-                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                        .pointerInput(selected) {
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { distance = 0f },
+                                onDragCancel = { distance = 0f },
+                                onDragEnd = {
+                                    val threshold = 64.dp.toPx()
+                                    val next = when {
+                                        distance < -threshold -> (selected + 1).coerceAtMost(3)
+                                        distance > threshold -> (selected - 1).coerceAtLeast(0)
+                                        else -> selected
+                                    }
+                                    if (next != selected) { selected = next; query = "" }
+                                }
+                            ) { change, amount -> change.consume(); distance += amount }
+                        },
                     transitionSpec = {
                         val direction = if (targetState > initialState) 1 else -1
                         slideInHorizontally(tween(220)) { it * direction } togetherWith
@@ -494,7 +525,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     NavItem(Icons.Default.Settings, tr("Профиль"), selected == 3) { selected = 3 }
                 }
             } else {
-                val chat = selectedChat!!
+                val chat = screenChat
                 Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }) { Icon(if(selectionIds.isNotEmpty()) Icons.Default.Close else Icons.Default.ArrowBack, null, tint = White) }
                     if (selectionIds.isNotEmpty()) {
@@ -578,6 +609,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }) { Icon(if(editingItem != null) Icons.Default.Check else Icons.Default.Send, if(editingItem != null) tr("Сохранить") else tr("Отправить"), tint = Green) }
                 }
             }
+        }
         }
         if(selectedChat == null) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
         }
