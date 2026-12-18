@@ -31,7 +31,7 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
 }
 
 @Composable
-internal fun PersonnelPanel(id:String) {
+internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth()) {
     val scope=rememberCoroutineScope()
     var self by remember(id) { mutableStateOf<JSONObject?>(null) }
     var opened by remember { mutableStateOf(false) }
@@ -43,11 +43,28 @@ internal fun PersonnelPanel(id:String) {
     var level by remember { mutableStateOf(1) }
     var error by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    LaunchedEffect(id) {
-        self=withContext(Dispatchers.IO) { runCatching { personnel(id,null,"inspect") }.getOrNull() }
+    var retry by remember(id){mutableStateOf(0)}
+    var reason by remember(id){mutableStateOf("")}
+    TerminalKey("02  //  STAFF","Админпанель",modifier){opened=true}
+    if(!opened)return
+    LaunchedEffect(id,retry) {
+        reason=""
+        val result=withContext(Dispatchers.IO) { runCatching { personnel(id,null,"inspect") } }
+        self=result.getOrNull()
+        reason=result.exceptionOrNull()?.message.orEmpty()
     }
-    val actor=self?.optString("actor") ?: return
-    if(actor !in setOf("sysadmin","admin","moderator")) return
+    fun closePanel(){opened=false;self=null;reason="";card=null;target=null;search="";error=""}
+    val actor=self?.optString("actor").orEmpty()
+    if(actor !in setOf("sysadmin","admin","moderator")) {
+        AlertDialog(onDismissRequest={closePanel()},containerColor=androidx.compose.ui.graphics.Color(0xff111111),
+            title={Column{TerminalCode("SCP FOUNDATION   //   STAFF");Text("Админпанель")}},
+            text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                if(reason.isEmpty()){Text("Проверяем доступ…");LinearProgressIndicator(Modifier.fillMaxWidth())}
+                else {Text(reason);Text("Нужны права модератора, администратора или владельца в реестре сервера. Локальный допуск L5 не открывает панель.") }
+            }},confirmButton={if(reason.isNotEmpty())TextButton(onClick={retry++}){Text("Повторить")}},
+            dismissButton={TextButton(onClick={closePanel()}){Text("Закрыть")}})
+        return
+    }
     fun runAction(action:String) {
         if(busy) return
         val selected=target
@@ -68,9 +85,8 @@ internal fun PersonnelPanel(id:String) {
             busy=false
         }
     }
-    OutlinedButton(onClick={ opened=true },modifier=Modifier.fillMaxWidth()) { Text("Управление персоналом") }
-    if(!opened) return
-    AlertDialog(onDismissRequest={ if(!busy) opened=false },title={Text("Персонал Foundation")},text={
+    AlertDialog(onDismissRequest={ if(!busy) closePanel() },containerColor=androidx.compose.ui.graphics.Color(0xff111111),
+        title={Column{TerminalCode("SCP FOUNDATION   //   STAFF");Text("Персонал")}},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             RolePlate(actor)
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
@@ -111,7 +127,7 @@ internal fun PersonnelPanel(id:String) {
                 }
             }
         }
-    },confirmButton={TextButton(enabled=!busy,onClick={opened=false}){Text("Закрыть")}})
+    },confirmButton={TextButton(enabled=!busy,onClick={closePanel()}){Text("Закрыть")}})
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
             "block" -> "Заблокировать доступ к интернет-каналу?"
