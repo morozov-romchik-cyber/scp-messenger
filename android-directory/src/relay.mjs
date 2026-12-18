@@ -1,0 +1,73 @@
+import { derToRaw } from "./protocol.mjs";
+const fp=/^[0-9a-f]{64}$/;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ttl=7*86400000;
+const b64=/^[A-Za-z0-9+/]+={0,2}$/;
+const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+const result=(body,status=200)=>({body,status});
+export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
+ sql.exec("CREATE INDEX IF NOT EXISTS relay_inbox ON relay_items(recipient,expires)");
+ sql.exec("CREATE TABLE IF NOT EXISTS relay_nonces (owner TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,nonce))");
+}
+export function purgeRelay(sql,now){
+ sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
+ sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
+}
+export function relayPayload(b){
+ const {action,sender,recipient,id,data,nonce,issuedAt}=b;
+ if(!["key","get","send","poll","ack"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
+ else if(action==="get"){if(!fp.test(recipient)||id||data)throw Error("invalid");}
+ else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
+ else if(action==="ack"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
+ else if(recipient||id||data)throw Error("invalid");
+ return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
+}
+export async function handleRelay(sql,transaction,b,now=Date.now()){
+ let owner,payload;
+ try{
+  payload=relayPayload(b);
+  if(Math.abs(now-b.issuedAt)>120000||typeof b.signature!=="string"||b.signature.length>128||!b64.test(b.signature))throw Error("invalid");
+  owner=sql.exec("SELECT public_key FROM names WHERE fingerprint=?",b.sender).toArray()[0];
+  if(!owner)return result({error:"unregistered_key"},403);
+  const key=await crypto.subtle.importKey("spki",bytes(owner.public_key),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+  if(!await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,derToRaw(bytes(b.signature)),payload))throw Error("invalid");
+  if(b.action==="key"){
+   const rsa=await crypto.subtle.importKey("spki",bytes(b.data),{name:"RSA-OAEP",hash:"SHA-256"},false,["encrypt"]);
+   if(rsa.algorithm.modulusLength!==2048)throw Error("invalid");
+  }
+ }catch{return result({error:"invalid_request"},400);}
+ return transaction(()=>{
+  purgeRelay(sql,now);
+  const {action,sender,recipient,id,data,nonce,issuedAt,signature}=b;
+  if(sql.exec("SELECT 1 FROM relay_nonces WHERE owner=? AND nonce=?",sender,nonce).toArray().length)return result({error:"replay"},409);
+  if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=?",sender).toArray()[0].n>=120)return result({error:"rate_limit"},429);
+  sql.exec("INSERT INTO relay_nonces VALUES(?,?,?)",sender,nonce,now+241000);
+  if(action==="key"){
+   const old=sql.exec("SELECT key FROM relay_keys WHERE owner=?",sender).toArray()[0];
+   if(old&&old.key!==data)return result({error:"key_conflict"},409);
+   sql.exec("INSERT OR IGNORE INTO relay_keys VALUES(?,?,?)",sender,data,JSON.stringify({action,sender,recipient,id,data,nonce,issuedAt,signature}));
+   return result({ok:true});
+  }
+  if(action==="get"){
+   const row=sql.exec("SELECT relay_keys.proof,names.public_key FROM relay_keys JOIN names ON names.fingerprint=relay_keys.owner WHERE relay_keys.owner=?",recipient).toArray()[0];
+   return row?result({proof:JSON.parse(row.proof),key:row.public_key}):result({error:"key_unavailable"},404);
+  }
+  if(action==="poll"){
+   const row=sql.exec("SELECT relay_items.*,names.public_key FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
+   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key}:null});
+  }
+  if(action==="ack"){
+   sql.exec("DELETE FROM relay_items WHERE recipient=? AND sender=? AND id=?",sender,recipient,id);
+   return result({ok:true});
+  }
+  if(!sql.exec("SELECT 1 FROM relay_keys WHERE owner=?",recipient).toArray().length)return result({error:"recipient_unavailable"},404);
+  const previous=sql.exec("SELECT recipient FROM relay_items WHERE sender=? AND id=?",sender,id).toArray()[0];
+  if(previous)return previous.recipient===recipient?result({ok:true},201):result({error:"conflict"},409);
+  if(sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE sender=?",sender).toArray()[0].n>=100||sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE recipient=?",recipient).toArray()[0].n>=100)return result({error:"mailbox_full"},429);
+  sql.exec("INSERT INTO relay_items VALUES(?,?,?,?,?,?)",sender,id,recipient,data,JSON.stringify({nonce,issuedAt,signature}),now+ttl);
+  return result({ok:true},201);
+ });
+}
