@@ -43,6 +43,7 @@ internal class InternetTransport(
         private set
     var warning: String? = null
         private set
+    private var lastSentPeer: String? = null
     private var ready=false
     var incomingRequests: List<DirectoryEntry> = emptyList()
         private set
@@ -265,21 +266,29 @@ internal class InternetTransport(
             if (warning == null) warning = "Ошибка синхронизации контактов"
         }
         val now=android.os.SystemClock.elapsedRealtime()
-        submitted.entries.removeAll { now - it.value > 60000L }
-        for(peer in trust.list()){
+        // Rotate contacts and prioritise new items over retries. Otherwise an
+        // offline peer with a long queue can starve all subsequent contacts.
+        submitted.entries.removeAll { now - it.value > 86400000L }
+        val contacts = trust.list()
+        val start = contacts.indexOfFirst { it.id == lastSentPeer } + 1
+        for(peer in contacts.drop(start) + contacts.take(start)){
             if (trust.isBlocked(peer.id)) continue
             if (outgoingInvites[peer.id] == "declined" && peer.id !in acceptedPeers) {
                 peerStatuses = peerStatuses + (peer.id to "Контакт ограничил общение")
                 continue
             }
             if (peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
-            val item=store.pending(peer.id).firstOrNull{it.kind in setOf("text","control") && now-(submitted[it.id]?:-300000L)>60000L}?:continue
+            val item = store.pending(peer.id).asSequence()
+                .filter { it.kind == "text" || it.kind == "control" }
+                .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
+                .minByOrNull { submitted[it.id] ?: -1L } ?: continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
                 .put("forwarded",item.forwarded).put("revision",item.revision).put("username",networkName)
             val attempt=runCatching{sendEnvelope(peer.id,item.id,body)}
             if(attempt.getOrDefault(false)) {
                 peerStatuses = peerStatuses - peer.id
+                lastSentPeer = peer.id
                 submitted[item.id]=now
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 break
