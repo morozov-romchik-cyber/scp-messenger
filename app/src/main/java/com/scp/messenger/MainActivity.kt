@@ -121,6 +121,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var historyRevision by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     var storageError by remember { mutableStateOf("") }
+    var localFiles by remember { mutableStateOf(emptyList<LocalMessage>()) }
+    var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
     val wallpaper = remember { ChatWallpaper(context.applicationContext) }
@@ -208,6 +210,12 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
     val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
     val trustedIds = trusted.map { it.id }.toSet()
+    LaunchedEffect(selected, historyRevision) {
+        if (selected == 2) {
+            val result = withContext(Dispatchers.IO) { runCatching { store.files() } }
+            result.onSuccess { localFiles = it; filesError = "" }.onFailure { filesError = "Не удалось открыть список файлов" }
+        }
+    }
     val activeChatId = selectedChat?.id
     LaunchedEffect(activeChatId, historyRevision) {
         if (activeChatId != null) {
@@ -296,7 +304,27 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     } else {
                         when(selected) {
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
-                            2 -> EmptyPanel(Icons.Default.Folder, "Локальные файлы", "Здесь будут храниться фотографии и документы на устройстве.")
+                            2 -> {
+                                Text("АРХИВ ВЛОЖЕНИЙ // " + localFiles.size, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                Spacer(Modifier.height(10.dp))
+                                if (filesError.isNotBlank()) Text(filesError, color = MaterialTheme.colorScheme.error)
+                                if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, "Архив пуст", "Прикрепите файл в переписке или в «Избранном».")
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(localFiles, key = { it.id }) { item ->
+                                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Icon(Icons.Default.AttachFile, null, tint = White)
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(item.body, color = White, maxLines = 2)
+                                                    Text(if (item.peer == FAVORITES_ID) "Избранное" else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
+                                                    Text(when (item.state) { "pending" -> "В очереди"; "delivered" -> "Доставлено"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
+                                                }
+                                            }
+                                            TextButton(onClick = { exportTarget = item; exportPicker.launch(item.body) }) { Text("Сохранить на устройство") }
+                                        }
+                                    }
+                                }
+                            }
                             else -> SettingsPanel(user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {

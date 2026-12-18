@@ -153,6 +153,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return writableDatabase.update("messages", values, "peer = ? AND id = ? AND outgoing = 1", arrayOf(peer, id)) == 1
     }
 
+    fun files(): List<LocalMessage> = read("kind = ?", arrayOf("file")).asReversed()
+
     fun history(peer: String): List<LocalMessage> = read("peer = ?", arrayOf(peer))
 
     fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND state = 'pending'", arrayOf(peer))

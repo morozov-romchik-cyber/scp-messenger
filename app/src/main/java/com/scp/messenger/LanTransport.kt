@@ -27,6 +27,7 @@ internal class LanTransport(
     private val stopped = AtomicBoolean(false)
     @Volatile private var listener: SSLServerSocket? = null
     @Volatile private var inbound: SSLSocket? = null
+    @Volatile private var outbound: SSLSocket? = null
 
     private fun context(expected: String? = null): SSLContext {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -128,7 +129,10 @@ internal class LanTransport(
         val bytes = if (file) null else message.body.toByteArray(Charsets.UTF_8)
         if (bytes != null) require(bytes.size in 1..MAX_BYTES)
         val socket = context(peer.id).socketFactory.createSocket() as SSLSocket
+        outbound = socket
+        try {
         socket.use {
+            require(!stopped.get())
             configure(it)
             it.connect(InetSocketAddress(peer.address, PORT), 3500)
             it.startHandshake()
@@ -151,6 +155,7 @@ internal class LanTransport(
             require(DataInputStream(it.inputStream).readUTF() == message.id)
             store.acknowledge(peer.id, message.id)
         }
+        } finally { outbound = null }
     }.getOrDefault(false)
 
     private class ChunkInput(private val source: DataInputStream, private val allowed: () -> Unit) : InputStream() {
@@ -195,6 +200,7 @@ internal class LanTransport(
         stopped.set(true)
         runCatching { listener?.close() }
         runCatching { inbound?.close() }
+        runCatching { outbound?.close() }
     }
 
     companion object {
