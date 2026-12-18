@@ -18,6 +18,9 @@ import java.security.MessageDigest
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L, val replyTo: String? = null, val replyPreview: String? = null, val reaction: String? = null, val peerReaction: String? = null, val forwarded: Boolean = false, val caption: String = "", val revision: Long = 0L)
 
 class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 8) {
+    private val app = context.applicationContext
+    @Volatile var alertAccount: String? = null
+    val clipProgress = app.getSharedPreferences("clip_queue_"+accountKey,Context.MODE_PRIVATE)
     private val resolver = context.applicationContext.contentResolver
     private val attachments = File(context.applicationContext.filesDir, "scp_files_" + accountKey)
     private val cipher = HistoryCipher(accountKey)
@@ -121,7 +124,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             blob?.let { put("blob_ref",it.first); put("blob_peer",it.second) }
             if (source != null) put("source", source)
         }
-        return writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        val inserted = writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        if (inserted && !message.outgoing && message.kind in setOf("text","file") && message.state != "revoked") {
+            alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,message.peer) } }
+        }
+        return inserted
     }
 
     companion object {
@@ -239,6 +246,53 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     fun canServe(item: LocalMessage): Boolean =
         item.outgoing && item.kind == "file" && item.peer != "local-favorites" && messageState(item) in setOf("pending","delivered")
+
+    fun videoBlock(item: LocalMessage, i: Int): ByteArray {
+        check(item.isRoundClip() && isPending(item))
+        val ref = blobOf(item)
+        val offset = i * VIDEO_BLOCK
+        return cipher.range(attachmentPath(ref.first),ref.first,ref.second,offset,minOf(VIDEO_BLOCK,item.size.toInt()-offset))
+    }
+
+    // Acknowledge individual blocks only after encrypted storage. Blocks can
+    // arrive out of order or be redelivered across process restarts.
+    fun collectVideo(note: LocalMessage,index: Int,block: ByteArray): Boolean {
+        require(note.isRoundClip() && !note.outgoing && note.peer.matches(Regex("[0-9a-f]{64}")))
+        val count = (note.size.toInt()+VIDEO_BLOCK-1)/VIDEO_BLOCK
+        require(index in 0 until count && block.size == minOf(VIDEO_BLOCK,note.size.toInt()-index*VIDEO_BLOCK))
+        val previous = message(note.peer,note.id)
+        if (previous != null && previous.state in setOf("delivered","hidden","revoked","file_deleted")) {
+            require(!previous.outgoing)
+            return true
+        }
+        val root = File(attachments,"incoming")
+        val dir = File(root,note.peer+"-"+UUID.fromString(note.id)+"-"+note.size)
+        check(dir.isDirectory || dir.mkdirs())
+        if (index == 0) root.listFiles()?.filter { it != dir && it.lastModified() < System.currentTimeMillis()-8*86400000L }?.forEach { it.deleteRecursively() }
+        check(dir.usableSpace > 64L*1024*1024) { "Недостаточно места для видео" }
+        fun tag(i:Int) = "clip-"+note.id+"-"+note.size+"-"+i
+        val part = android.util.AtomicFile(File(dir,index.toString()))
+        val out = part.startWrite()
+        try {
+            out.write(cipher.encryptFile(tag(index),note.peer,block))
+            part.finishWrite(out)
+        } catch(e: Exception) { part.failWrite(out); throw e }
+        if ((0 until count).any { !File(dir,it.toString()).isFile }) return false
+        val streams = object : java.util.Enumeration<InputStream> {
+            var n = 0
+            override fun hasMoreElements() = n < count
+            override fun nextElement(): InputStream {
+                val i = n++
+                return cipher.decryptFile(tag(i),note.peer,File(dir,i.toString()).readBytes()).inputStream()
+            }
+        }
+        check(receiveOffer(note))
+        val current = message(note.peer,note.id) ?: error("Не удалось сохранить видео")
+        if (current.state in setOf("offered","download_unavailable")) requestDownload(current)
+        if (current.state != "delivered") java.io.SequenceInputStream(streams).use { check(receiveDownload(current,it)) }
+        dir.deleteRecursively()
+        return true
+    }
 
     fun receiveVoice(item: LocalMessage, bytes: ByteArray): Boolean {
         require(!item.outgoing && item.kind == "file" && item.size == bytes.size.toLong())
@@ -532,3 +586,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return result
     }
 }
+
+
+
+internal const val VIDEO_BLOCK = 88000
+internal fun LocalMessage.isRoundClip() = kind == "file" && !linked && size in 1L..32000000L &&
+    body.matches(Regex("round-[0-9]+[.]mp4"))

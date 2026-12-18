@@ -94,5 +94,10 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   now+=60001;
   assert.equal((await call(busy,"poll")).status,200);
   assert.equal((await handleRelay(sql,tx,original,now)).body.error,"replay");
+  const hidden=await call(a,"quiet");
+  assert.equal(hidden.status,200);
+  assert.equal(hidden.body.item.id,first.id);
+  assert.equal(hidden.body.quietSupported,true);
+  assert.ok(!(await poll(c)).online.includes(a.id));
   db.close();
 });

@@ -25,7 +25,7 @@ export function purgeRelay(sql,now){
 }
 export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
- if(!["key","get","send","poll","ack","defer","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(!["key","get","send","poll","quiet","ack","defer","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
@@ -106,15 +106,15 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
    sql.exec("UPDATE relay_links SET state='declined',expires=? WHERE sender=? AND recipient=?",now+ttl,recipient,sender);
    return result({ok:true});
   }
-  if(action==="poll"){
+  if(action==="poll" || action==="quiet"){
    reconcileInvites(sender);
-   sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires",sender,now+45000);
+   if(action==="poll") sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires",sender,now+45000);
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
    const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
-   return result({item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key,username:row.username}:null,requests,outgoing,accepted,online});
+   return result({quietSupported:true,item:row?{sender:row.sender,id:row.id,recipient:row.recipient,data:row.data,signature:row.signature,key:row.public_key,username:row.username}:null,requests,outgoing,accepted,online});
   }
   if(action==="defer"){
    // Move only this authenticated recipient's failed envelope behind the rest.

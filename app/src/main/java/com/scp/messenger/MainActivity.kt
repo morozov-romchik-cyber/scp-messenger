@@ -73,7 +73,12 @@ private val Green = Color.White
 private val Cyan = Color.White
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        MessageAlerts.tapped.value = intent.getStringExtra("peer")
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) MessageAlerts.tapped.value = intent.getStringExtra("peer")
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -101,10 +106,14 @@ class MainActivity : ComponentActivity() {
                     val accountKey = java.security.MessageDigest.getInstance("SHA-256")
                         .digest((current.first + "\n" + user.getString("id")).toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it.toInt() and 255) }
-                    val store = remember(accountKey) { LocalStore(applicationContext, accountKey) }
+                    val store = remember(accountKey) { LocalStore(applicationContext, accountKey).apply { alertAccount = user.getString("id") } }
                     DisposableEffect(store) { onDispose { store.close() } }
                     ScpApp(store, user, weather, changeWeather) {
-                        runCatching { auth.logout() }.onSuccess { account = null }.onFailure {
+                        runCatching { auth.logout() }.onSuccess {
+                            store.alertAccount = null
+                            MessageAlerts.stop(applicationContext)
+                            getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
+                            account = null }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
@@ -165,6 +174,21 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
+    val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
+    val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
+    }
+    LaunchedEffect(store) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !alerts.getBoolean("asked",false)) {
+            alerts.edit().putBoolean("asked",true).apply()
+            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    DisposableEffect(selectedChat?.id) {
+        MessageAlerts.openPeer = selectedChat?.id
+        selectedChat?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id,1) }
+        onDispose { MessageAlerts.openPeer = null }
+    }
     var recordMode by remember { mutableStateOf(1) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -183,7 +207,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             scope.launch {
                 val result = withContext(Dispatchers.IO) { try { runCatching { store.saveVoice(peer, file, true) } } finally { file.delete() } }
                 sending = false
-                result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить видеосообщение" }
+                result.onSuccess { wakeRelay.trySend(Unit); historyRevision++ }.onFailure { storageError = "Не удалось сохранить видеосообщение" }
             }
         })
     }
@@ -364,11 +388,16 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
         fun start() {
+            MessageAlerts.visible = true
+            MessageAlerts.start(context,user.getString("id"))
+            trusted = trust.list()
+            historyRevision++
             if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
                 { nearby = it }, { networkStatus = it }, { presencePrefs.getBoolean("visible", true) }).also { it.start() }
         }
         fun stop() {
+            MessageAlerts.visible = false
             transport?.close()
             transport = null
             discovery?.close()
@@ -387,6 +416,18 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
             if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
         } else start()
         onDispose { owner?.lifecycle?.removeObserver(observer); stop() }
+    }
+    val tapped = MessageAlerts.tapped.value
+    LaunchedEffect(tapped,store) {
+        if (tapped != null) {
+            MessageAlerts.tapped.value = null
+            val peer = trust.list().find { it.id == tapped }
+            if (peer != null && selectedChat?.id != peer.id) {
+                sent = emptyList()
+                message = ""
+                selectedChat = Chat(peer.username,peer.id,"","",false,0,peer.username.take(2).uppercase())
+            }
+        }
     }
     val chatsScroll = rememberLazyListState()
     val contactsScroll = rememberLazyListState()
@@ -456,7 +497,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         val created=withContext(Dispatchers.IO){runCatching{InternetTransport(user.getString("id"),user.getString("username"),globalDirectory,trust,store)}}
         val internet=created.getOrElse { globalTransportStatus = "Интернет-канал: " + (it.message ?: "ошибка ключа"); return@LaunchedEffect }
         while(true){
-            val result=withContext(Dispatchers.IO){runCatching{internet.step()}}
+            val result=withContext(Dispatchers.IO){runCatching{ synchronized(MessageAlerts.relayLock) { internet.step() } }}
             if(result.isSuccess) {
                 onRelay = internet.acceptedIds()
                 globalOnline = internet.onlinePeers
@@ -713,6 +754,15 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
                         Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                         }
+                    }
+                    if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
+                        var muted by remember(chat.id) { mutableStateOf(alerts.getBoolean(chat.id,false)) }
+                        IconButton(onClick = {
+                            muted = !muted
+                            alerts.edit().putBoolean(chat.id,muted).apply()
+                            android.widget.Toast.makeText(context,if (muted) "Чат без звука и уведомлений" else "Уведомления чата включены",android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Icon(if (muted) Icons.Default.NotificationsOff else Icons.Default.Notifications,
+                            if (muted) "Включить уведомления чата" else "Выключить уведомления чата",tint = White) }
                     }
                 }
                 if (chat.id != FAVORITES_ID && globalTransportStatus.isNotBlank()) Text(
@@ -1028,7 +1078,7 @@ private fun MessageBubble(message: LocalMessage, queuedOnServer: Boolean, playin
                     if (message.state == "pending" && queuedOnServer) {
                         Text("На сервере", color = Color.DarkGray, fontSize = 10.sp)
                     } else if (message.state == "pending" && message.kind == "file" &&
-                        (message.linked || message.size > InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
+                        !message.isRoundClip() && (message.linked || message.size > InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
                         Text("Ждёт общей сети Wi-Fi", color = Color.DarkGray, fontSize = 10.sp)
                     } else Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.Done; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> "Прочитано"; "delivered" -> "Отправлено"; "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
@@ -1126,6 +1176,35 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     Text("Текст сообщений • AES-256-GCM", color = Muted, fontSize = 11.sp)
                 }
             }
+        }
+        val uid = user.getString("id")
+        val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
+        var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
+        var background by remember(uid) { mutableStateOf(notices.getBoolean("background",true)) }
+        val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,profileContext.packageName))
+        }
+        Text("УВЕДОМЛЕНИЯ",color=Muted,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Сообщения из всех чатов",Modifier.weight(1f),color=White)
+                Switch(checked=enabled,onCheckedChange={ value ->
+                    enabled=value
+                    notices.edit().putBoolean("enabled",value).apply()
+                    if (value && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                })
+            }
+            Text("Колокольчик в чате отключает уведомления только для него.",color=Muted,fontSize=12.sp)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Принимать в фоне",Modifier.weight(1f),color=White)
+                Switch(checked=background,onCheckedChange={ value ->
+                    background=value
+                    notices.edit().putBoolean("background",value).apply()
+                    if (value) MessageAlerts.start(profileContext,uid) else MessageAlerts.stop(profileContext)
+                })
+            }
+            Text("Служба работает при закрытом окне и показывает постоянное уведомление. Может увеличить расход батареи.",color=Muted,fontSize=12.sp)
         }
         Text("КОНФИДЕНЦИАЛЬНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {

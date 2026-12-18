@@ -211,8 +211,18 @@ internal class InternetTransport(
         return true
     }
     private fun receiptId(sender:String,id:String)=UUID.nameUUIDFromBytes(("scp-receipt-v1\n"+sender+"\n"+id).toByteArray(Charsets.UTF_8)).toString()
-    private fun poll():Boolean{
-        val (status,response)=request("poll");require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
+    private fun clipId(target:String,index:Int) =
+        UUID.nameUUIDFromBytes("scp-clip-v1:$target:$index".toByteArray(Charsets.UTF_8)).toString()
+    private var quietSupported = true
+    private fun poll(background:Boolean):Boolean{
+        val quiet = background && quietSupported
+        val first = request(if (quiet) "quiet" else "poll")
+        val (status,response) = if (quiet && first.first == 400) {
+            quietSupported = false
+            request("poll")
+        } else first
+        require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
+        quietSupported = response.optBoolean("quietSupported")
         updateContacts(response)
         val item=response.optJSONObject("item")?:return false
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
@@ -242,7 +252,7 @@ internal class InternetTransport(
     private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject):Boolean {
         val known = trust.list().any { it.id == sender }
         if (!known) {
-            if (payload.optString("kind") !in setOf("text","voice")) { request("ack",sender,id); return false }
+            if (payload.optString("kind") !in setOf("text","voice","clip")) { request("ack",sender,id); return false }
             val name = item.optString("username").ifBlank { payload.optString("username") }
             if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { request("ack",sender,id); return false }
             val text = payload.optString("body")
@@ -258,6 +268,18 @@ internal class InternetTransport(
                 val target=UUID.fromString(payload.getString("target")).toString()
                 store.acknowledge(sender,target)
                 submitted.remove(target)
+                if (store.clipProgress.contains(target)) store.clipProgress.edit().remove(target).apply()
+            }
+            "clip" -> {
+                val target = UUID.fromString(payload.getString("target")).toString()
+                val index = payload.getInt("index")
+                require(id == clipId(target,index))
+                val note = LocalMessage(target,sender,payload.getString("body"),false,payload.getLong("time"),
+                    "offered","file",false,payload.getLong("size"))
+                val bytes = Base64.getUrlDecoder().decode(payload.getString("block"))
+                if (store.collectVideo(note,index,bytes)) {
+                    sendEnvelope(sender,receiptId(sender,target),JSONObject().put("kind","receipt").put("target",target))
+                }
             }
             "voice" -> {
                 val name = payload.getString("body")
@@ -295,8 +317,8 @@ internal class InternetTransport(
         val (ack,_)=request("ack",sender,id);require(ack==200)
         return true
     }
-    /** Called serially on an IO dispatcher, only during foreground lifecycle. */
-    fun step():Boolean {
+    /** Called serially on an IO dispatcher, shared between the UI and background service. */
+    fun step(background:Boolean = false):Boolean {
         sleepMs = 5000L
         if (clock() < blockedUntil) {
             sleepMs = blockedUntil - clock()
@@ -309,13 +331,13 @@ internal class InternetTransport(
         while (sent < 3 && flushOne()) sent++
         if (sent > 0) {
             activeUntil = clock() + 15000L
-            if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+900L)
+            if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+300L)
         }
         var changed = false
         if (clock() >= nextPoll && clock() >= blockedUntil) {
             var received = false
             try {
-                received = poll()
+                received = poll(background)
                 changed = received
                 if (received) activeUntil = clock() + 15000L
                 if (!received) syncContacts()
@@ -325,16 +347,18 @@ internal class InternetTransport(
             }
             nextPoll = clock() + when {
                 warning != null -> 4000L
-                received -> 80L
+                received -> 25L
+                background -> 8000L
                 recent.size >= 90 -> 6500L
-                clock() < activeUntil -> 1200L
+                clock() < activeUntil -> 400L
+                recent.size < 55 -> 1500L
                 else -> 4500L
             }
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
-            sent == 3 -> 100L
-            else -> (nextPoll - clock()).coerceIn(60L,6500L)
+            sent == 3 -> 33L
+            else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
         return changed
     }
@@ -356,16 +380,31 @@ internal class InternetTransport(
             }
             if (peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
             val item = store.pending(peer.id).asSequence()
-                .filter { it.id !in retryAfter && (it.kind == "text" || it.kind == "control" ||
+                .filter { it.id !in retryAfter && (it.isRoundClip() || it.kind == "text" || it.kind == "control" ||
                     (it.kind == "file" && !it.linked && it.body.matches(Regex("voice-[0-9]+[.]m4a")) && it.size in 1L..MAX_VOICE)) }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
+                    .thenBy { it.isRoundClip() }
                     .thenBy { submitted[it.id] ?: it.createdAt }) ?: continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
                 .put("forwarded",item.forwarded).put("revision",item.revision).put("username",networkName)
+            var complete = true
             val attempt=runCatching {
+                if (item.isRoundClip()) {
+                    val count = (item.size.toInt()+VIDEO_BLOCK-1)/VIDEO_BLOCK
+                    val index = store.clipProgress.getInt(item.id,0).coerceIn(0,count-1)
+                    val block = store.videoBlock(item,index)
+                    val part = JSONObject().put("kind","clip").put("target",item.id).put("body",item.body)
+                        .put("index",index).put("size",item.size).put("time",item.createdAt)
+                        .put("block",Base64.getUrlEncoder().encodeToString(block)).put("username",networkName)
+                    sendEnvelope(peer.id,clipId(item.id,index),part)
+                    complete = index+1 == count
+                    store.clipProgress.edit().putInt(item.id,index+1).apply()
+                    peerStatuses = peerStatuses + (peer.id to "Видео: "+((index+1)*100/count)+"%")
+                    return@runCatching true
+                }
                 if (item.kind == "file") {
                     val out = java.io.ByteArrayOutputStream()
                     store.writeAttachment(item,out)
@@ -375,9 +414,9 @@ internal class InternetTransport(
                 sendEnvelope(peer.id,item.id,body)
             }
             if(attempt.getOrDefault(false)) {
-                peerStatuses = peerStatuses - peer.id
+                if (complete) peerStatuses = peerStatuses - peer.id
                 lastSentPeer = peer.id
-                submitted[item.id]=now
+                if (complete) submitted[item.id]=now
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
             } else {
