@@ -240,6 +240,15 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     fun canServe(item: LocalMessage): Boolean =
         item.outgoing && item.kind == "file" && item.peer != "local-favorites" && messageState(item) in setOf("pending","delivered")
 
+    fun receiveVoice(item: LocalMessage, bytes: ByteArray): Boolean {
+        require(!item.outgoing && item.kind == "file" && item.size == bytes.size.toLong())
+        if (!receiveOffer(item)) return false
+        val current = message(item.peer,item.id) ?: return false
+        if (current.state in setOf("delivered","file_deleted","hidden","revoked")) return true
+        if (current.state in setOf("offered","download_unavailable")) requestDownload(current)
+        return receiveDownload(current,bytes.inputStream())
+    }
+
     fun receiveDownload(item: LocalMessage, data: InputStream): Boolean {
         require(!item.outgoing && item.kind == "file" && downloadRequested(item))
         check(attachments.isDirectory || attachments.mkdirs())

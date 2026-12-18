@@ -156,6 +156,8 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
     val favorite = Chat(name = tr("Избранное"), id = FAVORITES_ID, message = tr("Личный архив"), time = "", online = false, unread = 0, symbol = "★")
     val scope = rememberCoroutineScope()
     var transport by remember { mutableStateOf<LanTransport?>(null) }
+    val wakeRelay = remember(store) { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+    var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var historyRevision by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     var storageError by remember { mutableStateOf("") }
@@ -230,7 +232,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         scope.launch {
             val result = withContext(Dispatchers.IO) { try { runCatching { store.saveVoice(peer, file) } } finally { file.delete() } }
             sending = false
-            result.onSuccess { historyRevision++ }.onFailure { storageError = "Не удалось сохранить голосовое сообщение" }
+            result.onSuccess { wakeRelay.trySend(Unit); historyRevision++ }.onFailure { storageError = "Не удалось сохранить голосовое сообщение" }
         }
     }
     LaunchedEffect(voicePeer) {
@@ -456,6 +458,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
         while(true){
             val result=withContext(Dispatchers.IO){runCatching{internet.step()}}
             if(result.isSuccess) {
+                onRelay = internet.acceptedIds()
                 globalOnline = internet.onlinePeers
                 trusted = trust.list()
                 globalRequests = internet.incomingRequests
@@ -466,7 +469,9 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                 globalOnline = emptySet()
                 globalTransportStatus = "Интернет-канал: " + (result.exceptionOrNull()?.message ?: "нет ответа").take(160)
             }
-            delay(if(result.isSuccess) 5000L else 10000L)
+            kotlinx.coroutines.withTimeoutOrNull(if (result.isSuccess) internet.sleepMs else 8000L) {
+                wakeRelay.receive()
+            }
         }
     }
     // Both discovery paths validate public keys before presenting a result.
@@ -742,7 +747,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                     }
                     }
                     items(sent, key = { it.id }) { item ->
-                        MessageBubble(item, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        MessageBubble(item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -816,7 +821,7 @@ private fun ScpApp(store: LocalStore, user: org.json.JSONObject, weather: String
                         sending = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { if(edit != null) store.editMessage(edit,body) else store.enqueue(chat.id, body, reply) } }
-                            result.onSuccess { if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null } }; storageError = ""; historyRevision++ }.onFailure {
+                            result.onSuccess { wakeRelay.trySend(Unit); if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null } }; storageError = ""; historyRevision++ }.onFailure {
                                 storageError = "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
                             }
                             sending = false
@@ -960,7 +965,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(message: LocalMessage, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
@@ -1020,7 +1025,12 @@ private fun MessageBubble(message: LocalMessage, playing: Boolean, paused: Boole
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
-                    Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.Done; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> "Прочитано"; "delivered" -> "Отправлено"; "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
+                    if (message.state == "pending" && queuedOnServer) {
+                        Text("На сервере", color = Color.DarkGray, fontSize = 10.sp)
+                    } else if (message.state == "pending" && message.kind == "file" &&
+                        (message.linked || message.size > InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
+                        Text("Ждёт общей сети Wi-Fi", color = Color.DarkGray, fontSize = 10.sp)
+                    } else Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.Done; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> "Прочитано"; "delivered" -> "Отправлено"; "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }

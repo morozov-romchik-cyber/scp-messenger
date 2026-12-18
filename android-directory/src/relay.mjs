@@ -14,6 +14,7 @@ export function initRelay(sql){
  sql.exec("CREATE INDEX IF NOT EXISTS relay_links_inbox ON relay_links(recipient,state)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_presence (owner TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_nonces (owner TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,nonce))");
+ sql.exec("CREATE INDEX IF NOT EXISTS relay_owner_time ON relay_nonces(owner,expires)");
 }
 export function purgeRelay(sql,now){
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
@@ -50,7 +51,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now()){
   purgeRelay(sql,now);
   const {action,sender,recipient,id,data,nonce,issuedAt,signature}=b;
   if(sql.exec("SELECT 1 FROM relay_nonces WHERE owner=? AND nonce=?",sender,nonce).toArray().length)return result({error:"replay"},409);
-  if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=?",sender).toArray()[0].n>=120)return result({error:"rate_limit"},429);
+  // Preserve the 241s replay window, but count traffic over the last minute.
+  if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=? AND expires>?",sender,now+241000-60000).toArray()[0].n>=120)return result({error:"rate_limit"},429);
   sql.exec("INSERT INTO relay_nonces VALUES(?,?,?)",sender,nonce,now+241000);
   if(action==="key"){
    const old=sql.exec("SELECT key FROM relay_keys WHERE owner=?",sender).toArray()[0];

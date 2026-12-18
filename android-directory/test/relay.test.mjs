@@ -86,5 +86,13 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   await call(a,"ack",c.id,next);
   assert.equal((await poll(a)).item.id,first.id);
   assert.equal((await call(c,"send",a.id,first.id,data)).body.consumed,undefined);
+  const busy=device("busy");
+  const original=envelope(busy,"poll");
+  assert.equal((await handleRelay(sql,tx,original,now)).status,200);
+  for(let i=1;i<120;i++) assert.equal((await call(busy,"poll")).status,200);
+  assert.equal((await call(busy,"poll")).status,429);
+  now+=60001;
+  assert.equal((await call(busy,"poll")).status,200);
+  assert.equal((await handleRelay(sql,tx,original,now)).body.error,"replay");
   db.close();
 });

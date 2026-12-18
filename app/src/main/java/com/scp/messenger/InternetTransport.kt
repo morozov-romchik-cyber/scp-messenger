@@ -21,7 +21,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Store-and-forward internet transport. TLS plus signed hybrid-encrypted envelopes.
  * The relay sees routing metadata but not text. No forward-secrecy guarantee.
- * This prototype transports text only; attachments retain the LAN transport.
+ * Short voice notes fit one encrypted envelope. Larger attachments use LAN.
  */
 internal class InternetTransport(
     accountId: String,
@@ -38,6 +38,16 @@ internal class InternetTransport(
     private val decoder=Base64.getDecoder()
     private val oaep=OAEPParameterSpec("SHA-256","MGF1",MGF1ParameterSpec.SHA1,PSource.PSpecified.DEFAULT)
     private val keys=mutableMapOf<String,java.security.PublicKey>()
+    companion object { const val MAX_VOICE = 88000L }
+    private var nextPoll = 0L
+    private var activeUntil = 0L
+    private var blockedUntil = 0L
+    private val recent = java.util.ArrayDeque<Long>()
+    private fun clock() = android.os.SystemClock.elapsedRealtime()
+    private val retryAfter = mutableMapOf<String,Long>()
+    var sleepMs = 0L
+        private set
+    fun acceptedIds(): Set<String> = submitted.keys.toSet()
     private val submitted=mutableMapOf<String,Long>()
     var networkName = username
         private set
@@ -129,7 +139,15 @@ internal class InternetTransport(
         val b=JSONObject().put("action",action).put("sender",identity.fingerprint).put("recipient",recipient)
             .put("id",id).put("data",data).put("nonce",UUID.randomUUID().toString()).put("issuedAt",System.currentTimeMillis())
         b.put("signature",sign(b))
-        return directory.request("/v1/relay",b,262144)
+        check(clock() >= blockedUntil) { "Сервер занят, повторим автоматически" }
+        val result = directory.request("/v1/relay",b,262144)
+        recent.addLast(clock())
+        while (recent.isNotEmpty() && clock() - recent.first > 241000L) recent.removeFirst()
+        if (result.first == 429) {
+            blockedUntil = clock() + 6000L
+            error(if (result.second.optString("error") == "mailbox_full") "Очередь сервера заполнена" else "Лимит запросов сервера, повторим автоматически")
+        }
+        return result
     }
     private fun verify(b:JSONObject,encoded:String,expected:String){
         val bytes=decoder.decode(encoded)
@@ -213,9 +231,18 @@ internal class InternetTransport(
             request("defer",sender,id)
             return false
         }
+        try {
+            return process(sender,id,item,payload)
+        } catch (e: Exception) {
+            // Keep the original for retry, but let later messages through.
+            if (clock() >= blockedUntil) runCatching { request("defer",sender,id) }
+            throw e
+        }
+    }
+    private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject):Boolean {
         val known = trust.list().any { it.id == sender }
         if (!known) {
-            if (payload.optString("kind") != "text") { request("ack",sender,id); return false }
+            if (payload.optString("kind") !in setOf("text","voice")) { request("ack",sender,id); return false }
             val name = item.optString("username").ifBlank { payload.optString("username") }
             if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { request("ack",sender,id); return false }
             val text = payload.optString("body")
@@ -232,6 +259,14 @@ internal class InternetTransport(
                 store.acknowledge(sender,target)
                 submitted.remove(target)
             }
+            "voice" -> {
+                val name = payload.getString("body")
+                val bytes = Base64.getUrlDecoder().decode(payload.getString("audio"))
+                require(name.matches(Regex("voice-[0-9]+[.]m4a")) && bytes.size.toLong() in 1L..MAX_VOICE)
+                val note = LocalMessage(id,sender,name,false,payload.getLong("time"),"offered","file",false,bytes.size.toLong())
+                if (!store.receiveVoice(note,bytes)) { request("defer",sender,id); return false }
+                sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id))
+            }
             "text" -> {
                 val body=payload.getString("body")
                 require(body.isNotBlank() && body.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES)
@@ -244,7 +279,15 @@ internal class InternetTransport(
                 if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
             }
             "control" -> {
-                if(!store.receiveControl(sender,id,payload.getLong("time"),payload.getString("body"))){ request("defer",sender,id); return false }
+                val control = payload.getString("body")
+                val op = JSONObject(control)
+                // A read notification for locally removed history cannot be applied.
+                // Do not leave it blocking all subsequent messages in the inbox.
+                val obsolete = op.optString("op") == "read" && store.message(sender,op.getString("target")) == null
+                if (!obsolete && !store.receiveControl(sender,id,payload.getLong("time"),control)) {
+                    request("defer",sender,id)
+                    return false
+                }
                 if(!sendEnvelope(sender,receiptId(sender,id),JSONObject().put("kind","receipt").put("target",id)))return false
             }
             else -> {request("ack",sender,id);return false}
@@ -253,21 +296,55 @@ internal class InternetTransport(
         return true
     }
     /** Called serially on an IO dispatcher, only during foreground lifecycle. */
-    fun step():Boolean{
+    fun step():Boolean {
+        sleepMs = 5000L
+        if (clock() < blockedUntil) {
+            sleepMs = blockedUntil - clock()
+            return false
+        }
         ensureReady()
         warning = null
-        // A failed receipt, malformed item or contact sync must not stop the outbox.
-        val changed = try { poll() } catch (e: Exception) {
-            warning = "Приём: " + (e.message ?: "повторим попытку").take(120)
-            // A local insert may have succeeded before a receipt request failed.
-            true
+        // Wake-ups from the composer flush immediately, without an extra poll.
+        var sent = 0
+        while (sent < 3 && flushOne()) sent++
+        if (sent > 0) {
+            activeUntil = clock() + 15000L
+            if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+900L)
         }
-        try { syncContacts() } catch (e: Exception) {
-            if (warning == null) warning = "Ошибка синхронизации контактов"
+        var changed = false
+        if (clock() >= nextPoll && clock() >= blockedUntil) {
+            var received = false
+            try {
+                received = poll()
+                changed = received
+                if (received) activeUntil = clock() + 15000L
+                if (!received) syncContacts()
+            } catch (e: Exception) {
+                warning = (e.message ?: "Ошибка приёма").take(120)
+                changed = true // local insert may have succeeded before a failed ack
+            }
+            nextPoll = clock() + when {
+                warning != null -> 4000L
+                received -> 80L
+                recent.size >= 90 -> 6500L
+                clock() < activeUntil -> 1200L
+                else -> 4500L
+            }
         }
+        sleepMs = when {
+            clock() < blockedUntil -> blockedUntil - clock()
+            sent == 3 -> 100L
+            else -> (nextPoll - clock()).coerceIn(60L,6500L)
+        }
+        return changed
+    }
+
+    private fun flushOne():Boolean {
+        if (clock() < blockedUntil) return false
         val now=android.os.SystemClock.elapsedRealtime()
         // Rotate contacts and prioritise new items over retries. Otherwise an
         // offline peer with a long queue can starve all subsequent contacts.
+        retryAfter.entries.removeAll { it.value <= now }
         submitted.entries.removeAll { now - it.value > 86400000L }
         val contacts = trust.list()
         val start = contacts.indexOfFirst { it.id == lastSentPeer } + 1
@@ -279,23 +356,35 @@ internal class InternetTransport(
             }
             if (peerStatuses[peer.id]?.startsWith("Отправка:") != true) peerStatuses = peerStatuses - peer.id
             val item = store.pending(peer.id).asSequence()
-                .filter { it.kind == "text" || it.kind == "control" }
+                .filter { it.id !in retryAfter && (it.kind == "text" || it.kind == "control" ||
+                    (it.kind == "file" && !it.linked && it.body.matches(Regex("voice-[0-9]+[.]m4a")) && it.size in 1L..MAX_VOICE)) }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
-                .minByOrNull { submitted[it.id] ?: -1L } ?: continue
+                .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
+                    .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
+                    .thenBy { submitted[it.id] ?: it.createdAt }) ?: continue
             val body=JSONObject().put("kind",item.kind).put("body",item.body).put("time",item.createdAt)
                 .put("replyTo",item.replyTo.orEmpty()).put("replyPreview",item.replyPreview.orEmpty())
                 .put("forwarded",item.forwarded).put("revision",item.revision).put("username",networkName)
-            val attempt=runCatching{sendEnvelope(peer.id,item.id,body)}
+            val attempt=runCatching {
+                if (item.kind == "file") {
+                    val out = java.io.ByteArrayOutputStream()
+                    store.writeAttachment(item,out)
+                    require(out.size().toLong() == item.size)
+                    body.put("kind","voice").put("audio",Base64.getUrlEncoder().encodeToString(out.toByteArray()))
+                }
+                sendEnvelope(peer.id,item.id,body)
+            }
             if(attempt.getOrDefault(false)) {
                 peerStatuses = peerStatuses - peer.id
                 lastSentPeer = peer.id
                 submitted[item.id]=now
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
-                break
+                return true
             } else {
+                retryAfter[item.id] = clock() + 8000L
                 peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))
             }
         }
-        return changed
+        return false
     }
 }
