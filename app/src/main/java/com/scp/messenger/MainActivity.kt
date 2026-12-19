@@ -1226,7 +1226,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                 }
             }
             points?.let { ExperienceCard(it,user) }
-            AgentCode(uid)
+            AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
