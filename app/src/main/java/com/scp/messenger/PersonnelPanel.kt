@@ -40,8 +40,9 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
             else -> "Сервер не подтвердил права этого ключа."
         }
         400 -> "Обновите Worker android-directory для этой функции"
-        429 -> "Достигнут лимит запросов или открытых обращений"
-        404 -> if(action.startsWith("join:"))"Код недействителен или истёк" else "Пользователь не найден"
+        409 -> "Пользователь уже в канале"
+        429 -> if(action=="rotate")"Код можно менять раз в 24 часа" else "Достигнут лимит запросов или открытых обращений"
+        404 -> if(action.substringBefore(":") in listOf("join","offer","take","skip"))"Код недействителен или истёк" else "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
     } }
     return result

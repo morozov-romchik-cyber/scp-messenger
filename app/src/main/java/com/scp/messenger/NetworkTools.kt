@@ -57,13 +57,15 @@ internal fun banLabel(until:Long)=when(until){
     var refresh by remember{mutableIntStateOf(0)}
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
+    var agent by remember(feed){mutableStateOf("")}
     val id=feed?.optString("id")
     fun request(action:String){
         if(busy)return
         busy=true;problem=""
         scope.launch {
             runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
-                if(result.has("items")){
+                if(result.optBoolean("offered")){agent="";problem="Приглашение отправлено в SCP-Helper"}
+                else if(result.has("items")){
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
                 } else if(result.has("code"))code=result.getString("code")
@@ -96,6 +98,8 @@ internal fun banLabel(until:Long)=when(until){
                                 if(staff)OutlinedButton(enabled=!busy && field.isNotBlank(),onClick={request("create:"+encoded())}){Text("Создать канал")}
                             }else{
                                 Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
+                                OutlinedTextField(agent,{agent=it.trim().uppercase().take(20)},enabled=!busy,singleLine=true,label={Text("Личный код получателя")})
+                                OutlinedButton(enabled=!busy && agent.matches(Regex("SCP-[A-F0-9]{16}")),onClick={request("offer:$id:$agent")}){Text("Пригласить через SCP-Helper")}
                                 OutlinedButton(enabled=!busy,onClick={request("code:"+id)}){Text("Создать инвайт-код")}
                                 if(code.isNotBlank()){
                                     Text("Одноразовый • 24 часа\n"+code)
