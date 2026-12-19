@@ -87,18 +87,21 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     if(error.isNotEmpty())Text(error)
     val response=data ?: return
     if(op=="stats"){
-        listOf("users" to "Пользователи","online" to "В сети","blocked" to "Заблокированы","pending" to "Пакеты в очереди","packets" to "Доставлено пакетов за 7 дней").forEach { (k,v)->
+        People(uid,response.optInt("users"),revision,select)
+        listOf("online" to "В сети","blocked" to "Заблокированы","pending" to "Пакеты в очереди","packets" to ("Доставлено пакетов "+period(response.optLong("packetStart")))).forEach { (k,v)->
             OutlinedCard(Modifier.fillMaxWidth()){ Text(v+"   /   "+response.optInt(k),Modifier.padding(14.dp)) }
         }
         if(index==1){
-            Text("Топ отправителей по пакетам")
+            Text("Топ отправителей "+period(response.optLong("topStart")))
             response.optJSONArray("top")?.let{ a-> for(i in 0 until a.length()){
                 val t=a.getJSONObject(i)
                 Text("@"+t.optString("username")+"  •  "+t.optInt("n"))
             }}
         }
+        if(actor=="sysadmin")ResetStats(uid){revision++}
         return
     }
+    if(op=="audit")Text("Последние 40 действий персонала • время устройства")
     val rows=response.optJSONArray("items") ?: return
     if(rows.length()==0)Text("Записей пока нет")
     for(i in 0 until rows.length()){
@@ -107,7 +110,12 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         OutlinedCard(Modifier.fillMaxWidth()){
             Column(Modifier.padding(12.dp)){
                 if(row.has("stamp"))TerminalCode(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.getLong("stamp"))))
-                if(op=="audit")Text("@"+row.optString("actor")+" → @"+row.optString("target")+" • "+row.optString("change"))
+                if(op=="audit"){
+                    val byName=row.optString("actor","удалён")
+                    val toName=row.optString("target","удалён")
+                    Text(auditLabel(row.optString("change")))
+                    Text("@"+byName+if(toName==byName)"" else " → @"+toName)
+                }
                 else {
                     TextButton(onClick={select(name)}){Text("@"+name)}
                     if(op=="roster")Text(row.optString("role").uppercase()+" • L"+row.optInt("level"))
@@ -125,4 +133,100 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                 .onSuccess{revision++}.onFailure{error=it.message.orEmpty()}
         }}){Text("Подтвердить")}
     },dismissButton={TextButton(onClick={close=""}){Text("Отмена")}})
+}
+
+private val metricNames=mapOf("packets" to "Доставленные пакеты", "top" to "Рейтинг отправителей", "people" to "Пакеты по пользователям")
+internal fun auditLabel(code:String):String {
+    val arg=code.substringAfter(":","")
+    return when(val op=code.substringBefore(":")){
+        "alert"->"Объявление для всех"
+        "admin","moderator","helper","user"->"Назначена роль "+mapOf("admin" to "администратора","moderator" to "модератора","helper" to "помощника","user" to "пользователя")[op]+" · L"+arg
+        "reset"->"Сброс статистики · "+(metricNames[arg]?:"все счётчики")
+        "ban"->if(arg=="-1")"Бессрочная блокировка" else "Блокировка на $arg мин."
+        "block"->if(arg.isEmpty())"Бессрочная блокировка" else "Блокировка на $arg ч."
+        "unblock"->"Снятие блокировки"
+        "erase"->"Удаление аккаунта"
+        "wipe"->"Глобальная очистка переписки"
+        "close"->"Закрытие обращения"
+        else->code
+    }
+}
+private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"с "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(stamp)) else "за 7 дней"
+
+@Composable internal fun People(uid:String,total:Int?,revision:Int,select:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    var chosen by remember(revision){mutableStateOf("")}
+    var users by remember(revision){mutableStateOf(listOf<JSONObject>())}
+    var more by remember(revision){mutableStateOf(true)}
+    var page by remember(revision){mutableIntStateOf(0)}
+    var error by remember{mutableStateOf("")}
+    var info by remember(chosen,revision){mutableStateOf<JSONObject?>(null)}
+    OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()){
+        Text("Пользователи"+(total?.let{"   /   $it"}?:""),Modifier.weight(1f))
+        Text(if(expanded)"▲" else "▼")
+    }
+    if(!expanded)return
+    LaunchedEffect(page,revision){
+        error=""
+        runCatching{withContext(Dispatchers.IO){personnel(uid,null,"people:$page")}}.onSuccess{
+            val a=it.getJSONArray("items")
+            users=users.take(page)+List(a.length()){i->a.getJSONObject(i)}
+            more=it.optBoolean("more")
+        }.onFailure{error=it.message.orEmpty()}
+    }
+    LaunchedEffect(chosen,revision){
+        if(chosen!="") {
+            error=""
+            runCatching{withContext(Dispatchers.IO){personnel(uid,chosen,"metrics")}}.onSuccess{info=it}.onFailure{error=it.message.orEmpty()}
+        }
+    }
+    if(error!="")Text(error)
+    if(users.isEmpty() && error=="")Text(if(more)"Загрузка…" else "Реестр пуст")
+    users.forEach {user->
+        val fp=user.getString("fingerprint")
+        val active=chosen==fp
+        OutlinedCard(Modifier.fillMaxWidth()){
+            TextButton(onClick={chosen=if(active)"" else fp},modifier=Modifier.fillMaxWidth()){
+                Text("@"+user.getString("username"),Modifier.weight(1f));Text(if(active)"−" else "+")
+            }
+            if(active)Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                val row=info
+                if(row==null)Text(if(error=="")"Получение статистики…" else error)
+                else {
+                    Text(row.getString("role").uppercase()+"  •  Допуск L"+row.optInt("clearance"))
+                    Text(if(row.optInt("blocked")==1)banLabel(row.optLong("until")) else if(row.optInt("online")==1)"В сети" else "Вне сети")
+                    Text("Пакеты "+period(row.optLong("since")))
+                    Text("Отправлено  /  "+row.optInt("sent")+"   Получено  /  "+row.optInt("received"))
+                    Text("В очереди  •  исходящие "+row.optInt("outgoing")+"  /  входящие "+row.optInt("incoming"))
+                    Text("Каналы  /  "+row.optInt("channels")+"   Подписки  /  "+row.optInt("subscriptions"))
+                    Button(onClick={select(row.getString("username"))}){Text("Меню действий")}
+                }
+            }
+        }
+    }
+    if(more && users.size>page)TextButton(onClick={page=users.size}){Text("Показать ещё")}
+}
+
+@Composable private fun ResetStats(uid:String,done:()->Unit){
+    var mode by remember{mutableStateOf("")}
+    var choice by remember{mutableStateOf("packets")}
+    var busy by remember{mutableStateOf(false)}
+    var result by remember{mutableStateOf("")}
+    val scope=rememberCoroutineScope()
+    OutlinedButton(enabled=!busy,onClick={mode="all"}){Text("Обнулить всю статистику")}
+    OutlinedButton(enabled=!busy,onClick={mode="one"}){Text("Обнулить выборочно")}
+    if(result!="")Text(result)
+    if(mode!="")AlertDialog(onDismissRequest={mode=""},title={Text(if(mode=="all")"Обнулить все счётчики?" else "Выберите счётчик")},text={
+        Column {
+            if(mode=="one")metricNames.forEach{(k,v)->TextButton(onClick={choice=k}){Text((if(choice==k)"●  " else "○  ")+v)}}
+            Text("Отсчёт пакетов начнётся заново. Пользователи, статусы, блокировки, очередь и аудит сохранятся.")
+        }
+    },confirmButton={Button(onClick={
+        val key=if(mode=="all")"all" else choice
+        mode="";busy=true;result=""
+        scope.launch{
+            runCatching{withContext(Dispatchers.IO){personnel(uid,null,"reset:"+key)}}.onSuccess{result="Статистика обнулена";done()}.onFailure{result=it.message.orEmpty()}
+            busy=false
+        }
+    }){Text("Обнулить")}},dismissButton={TextButton(onClick={mode=""}){Text("Отмена")}})
 }

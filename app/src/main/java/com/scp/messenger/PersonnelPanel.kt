@@ -186,8 +186,9 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
                 HorizontalDivider(color=Color.DarkGray)
-                if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7}
+                if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7;if(it.isNotBlank())runAction("inspect")}
                 else {
+            if(!busy && card==null)People(id,null,0){search=it;target=null;runAction("inspect")}
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
                 singleLine=true,label={Text("@никнейм")})
             Button(onClick={runAction("inspect")},enabled=!busy && search.isNotBlank()){Text("Найти")}
@@ -232,7 +233,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     Text("Последние действия")
                     for(i in 0 until logs.length()) {
                         val log=logs.getJSONObject(i)
-                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(log.getLong("stamp")))+" • @"+log.getString("actor")+" • "+log.getString("change"))
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(log.getLong("stamp")))+" • @"+log.getString("actor")+" • "+auditLabel(log.getString("change")))
                     }
                 }
             }

@@ -141,6 +141,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
         return
     }
+    var attach by remember{mutableStateOf(false)}
     val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){ uri->
         if(uri!=null && !busy){
             busy=true
@@ -152,6 +153,13 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             }
         }
     }
+    if(attach)AlertDialog(onDismissRequest={attach=false},title={Text("Прикрепить к группе")},text={
+        Column{
+            listOf("Фото и видео" to arrayOf("image/*","video/*"),"Аудио" to arrayOf("audio/*"),"Любой файл" to arrayOf("*/*")).forEach{(title,types)->
+                TextButton(onClick={attach=false;runCatching{picker.launch(types)}.onFailure{failure="Не удалось открыть выбор файлов"}}){Text(title)}
+            }
+        }
+    },confirmButton={TextButton(onClick={attach=false}){Text("Отмена")}})
     val bans by session.bans.collectAsState()
     val names=contacts.associate { it.id to it.username }
     fun member(id:String)=if(id==me)"Вы" else names[id]?.let { "@"+it } ?: "ID "+id.take(10)
@@ -168,7 +176,12 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         onDispose { MessageAlerts.openGroup=null }
     }
     Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().imePadding()) {
+        val dialogWindow=(androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow){
+            dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            onDispose {}
+        }
+        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
             Row(Modifier.fillMaxWidth().background(panel).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
                 Row(Modifier.weight(1f).clickable {profile=true},verticalAlignment=Alignment.CenterVertically) {
@@ -183,7 +196,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 }
             }
             val scroll=rememberLazyListState()
-            LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.lastIndex)}
+            LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.size)}
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(wallpaper!=null)Image(wallpaper,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
@@ -218,9 +231,9 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 }
             }
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
-            Row(Modifier.fillMaxWidth().background(panel).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                IconButton(enabled=!busy && !missing,onClick={picker.launch(arrayOf("*/*"))}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
-                OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=4,shape=RoundedCornerShape(24.dp))
+            Row(Modifier.fillMaxWidth().background(panel).padding(horizontal=6.dp).padding(top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(enabled=!busy && !missing,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
+                OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={
                     val text=draft
                     busy=true

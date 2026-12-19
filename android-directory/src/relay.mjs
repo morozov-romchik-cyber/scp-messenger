@@ -20,6 +20,7 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, actor TEXT, kind TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS bulletin (slot INTEGER PRIMARY KEY, id TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
+ sql.exec("CREATE TABLE IF NOT EXISTS metric_start (metric TEXT PRIMARY KEY, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS staff_log (actor TEXT, target TEXT, change TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_receipts (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
@@ -46,7 +47,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -152,7 +153,33 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       return result({ok:true});
     }
     if(rank[actor.role]<3)return result({error:!root && recipient===sender && data==="inspect"?"owner_unconfigured":"forbidden"},403);
-    if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packets:count("SELECT count(*) n FROM relay_receipts"),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender GROUP BY sender ORDER BY n DESC LIMIT 5")});
+    if(op==="reset"){
+      if(sender!==root || recipient!==sender)return deny();
+      for(const key of arg==="all"?["packets","top","people"]:[arg])
+        sql.exec("INSERT OR REPLACE INTO metric_start VALUES(?,?)",key,now);
+      logAction(data);
+      return result({ok:true});
+    }
+    const start=key=>rows("SELECT stamp FROM metric_start WHERE metric=?",key)[0]?.stamp||0;
+    const cutoff=key=>Math.max(now,start(key)+ttl);
+    if(op==="people"){
+      const items=rows("SELECT username,fingerprint FROM names ORDER BY username LIMIT 51 OFFSET ?",Number(arg));
+      return result({items:items.slice(0,50),more:items.length>50});
+    }
+    if(op==="metrics"){
+      const profile=rows("SELECT username FROM names WHERE fingerprint=?",recipient)[0];
+      if(!profile)return result({error:"not_found"},404);
+      const person=personnel(recipient),after=cutoff("people");
+      return result({...profile,...person,until:person.blocked?until(recipient):0,
+        online:count("SELECT count(*) n FROM relay_presence WHERE owner=? AND expires>?",recipient,now),
+        sent:count("SELECT count(*) n FROM relay_receipts WHERE sender=? AND expires>?",recipient,after),
+        received:count("SELECT count(*) n FROM relay_receipts WHERE recipient=? AND expires>?",recipient,after),
+        outgoing:count("SELECT count(*) n FROM relay_items WHERE sender=?",recipient),
+        incoming:count("SELECT count(*) n FROM relay_items WHERE recipient=?",recipient),
+        channels:count("SELECT count(*) n FROM feeds WHERE owner=?",recipient),
+        subscriptions:count("SELECT count(*) n FROM subscribers WHERE owner=?",recipient),since:start("people")});
+    }
+    if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packetStart:start("packets"),topStart:start("top"),packets:count("SELECT count(*) n FROM relay_receipts WHERE expires>?",cutoff("packets")),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender WHERE expires>? GROUP BY sender ORDER BY n DESC LIMIT 5",cutoff("top"))});
     if(op==="audit")return result({items:rows("SELECT a.username actor,t.username target,change,stamp FROM staff_log LEFT JOIN names a ON a.fingerprint=actor LEFT JOIN names t ON t.fingerprint=target ORDER BY staff_log.rowid DESC LIMIT 40")});
     if(op==="roster")return result({items:rows("SELECT username,CASE WHEN n.fingerprint=? THEN 'sysadmin' ELSE role END role,CASE WHEN n.fingerprint=? THEN 5 ELSE clearance END level FROM names n LEFT JOIN personnel p ON p.fingerprint=n.fingerprint WHERE n.fingerprint=? OR role!='user' ORDER BY username LIMIT 100",root,root,root)});
     if(op==="reports"||op==="council"){
