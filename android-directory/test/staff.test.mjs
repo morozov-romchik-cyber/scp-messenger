@@ -96,8 +96,18 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   now+=3600001;
   assert.equal((await call(b,"poll")).status,200);
   const encode=text=>Buffer.from(text).toString("base64url");
+  assert.equal((await staff(a,a,"feeds")).body.canCreate,true);
   const feed=(await staff(a,a,"create:"+encode("SCP"))).body.id;
   assert.ok(feed);
+  assert.equal((await staff(a,a,"feeds")).body.items[0].mine,1);
+  assert.equal((await staff(c,c,"feeds")).body.items.length,0);
+  const exec=sql.exec;
+  sql.exec=(q,...args)=>{if(q.startsWith("SELECT id,title,owner FROM feeds"))throw Error("list");return exec(q,...args)};
+  const fallback=(await staff(a,a,"feeds")).body;
+  assert.equal(fallback.listUnavailable,true);
+  assert.equal(fallback.canCreate,true);
+  assert.equal((await staff(a,a,"create:"+encode("Резерв"))).status,200);
+  sql.exec=exec;
   for(const role of ["moderator","admin"]){
     await staff(a,b,role+":4");
     assert.equal((await staff(b,b,"rotate")).body.unlimited,true);
@@ -128,8 +138,10 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   now+=86400000;
   assert.equal((await staff(c,c,"rotate")).status,200);
   await staff(a,b,"user:2");
+  assert.equal((await staff(b,b,"feeds")).body.canCreate,false);
   assert.equal((await staff(b,b,"create:"+encode("L2"))).status,403);
   await staff(a,b,"user:3");
+  assert.equal((await staff(b,b,"feeds")).body.canCreate,true);
   const extra=(await staff(b,b,"create:"+encode("L3"))).body.id;
   assert.ok(extra);
   assert.equal((await staff(c,c,"code:"+extra)).status,403);

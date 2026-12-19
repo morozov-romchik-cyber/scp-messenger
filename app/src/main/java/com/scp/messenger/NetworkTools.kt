@@ -54,7 +54,8 @@ internal fun banLabel(until:Long)=when(until){
     var field by remember{mutableStateOf("")}
     var profile by remember(feed){mutableStateOf<JSONObject?>(null)}
     var show by remember(feed){mutableStateOf(false)}
-    var canCreate by remember{mutableStateOf(false)}
+    var canCreate by remember{mutableStateOf<Boolean?>(null)}
+    var clearance by remember{mutableIntStateOf(0)}
     var title by remember{mutableStateOf("")}
     var deadline by remember(feed){mutableLongStateOf(0L)}
     var problem by remember{mutableStateOf("")}
@@ -69,25 +70,33 @@ internal fun banLabel(until:Long)=when(until){
     fun request(action:String){
         if(busy)return
         busy=true;problem=""
+        if(action=="feeds")canCreate=null
         scope.launch {
             runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
-                if(action.startsWith("editor:")){handle="";nickname="";refresh++}
+                if(action.startsWith("create:") && result.optString("id").isNotBlank()){
+                    feed=JSONObject().put("id",result.optString("id")).put("title",title.trim()).put("mine",1)
+                    title="";field=""
+                }else if(action.startsWith("editor:")){handle="";nickname="";refresh++}
                 else if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
                 else if(result.has("items")){
-                    if(result.has("canCreate"))canCreate=result.optBoolean("canCreate")
+                    if(action=="feeds"){
+                        clearance=result.optInt("clearance")
+                        if(result.has("canCreate"))canCreate=result.optBoolean("canCreate")
+                        if(result.optBoolean("listUnavailable"))problem="Список каналов временно недоступен. Повторите загрузку."
+                    }
                     profile=result.optJSONObject("profile")
                     profile?.let{deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
                 }
                 else {field="";title="";refresh++}
-            }.onFailure {problem=if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
+            }.onFailure {problem=if(action=="feeds")"Список каналов не загружен. "+it.message.orEmpty() else if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
             busy=false
         }
     }
     fun encoded(value:String=field)=Base64.getUrlEncoder().withoutPadding().encodeToString(value.trim().toByteArray())
     fun back(){if(feed==null)exit() else if(!busy){feed=null;field=""}}
-    LaunchedEffect(id,refresh){entries=emptyList();request(if(id==null)"feeds" else "read:"+id)}
+    LaunchedEffect(id,refresh){request(if(id==null)"feeds" else "read:"+id)}
     LaunchedEffect(id,deadline){
         if(id!=null && deadline>0){
             delay((deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
@@ -137,11 +146,13 @@ internal fun banLabel(until:Long)=when(until){
                                 label={Text(if(id!=null)"Публикация" else "Код канала")})
                             if(id==null){
                                 Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
-                                if(canCreate){
+                                if(canCreate!=false){
+                                    if(canCreate==null && !busy)Text("Допуск проверит сервер при создании канала.")
+                                    if(canCreate==true && clearance>0)Text("Серверный допуск L$clearance")
                                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                                     OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
                                     OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
-                                }else if(!busy)Text("Создание каналов доступно с серверным допуском L3.")
+                                }else if(!busy)Text("Для создания нужен серверный допуск L3."+if(clearance>0)" Ваш допуск L$clearance." else "")
                             }else{
                                 Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
                                 HorizontalDivider(Modifier.padding(vertical=10.dp))

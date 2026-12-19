@@ -156,7 +156,16 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("INSERT OR REPLACE INTO wipe_marker VALUES(1,?)",now);
         logAction("wipe");return result({ok:true});
       }
-      if(op==="feeds")return result({canCreate:actor.clearance>=3,items:rows("SELECT id,title,feeds.owner=? AS mine FROM feeds JOIN subscribers ON feed=id WHERE subscribers.owner=? ORDER BY feeds.rowid DESC LIMIT 100",sender,sender)});
+      if(op==="feeds"){
+        const rights={clearance:actor.clearance,canCreate:actor.clearance>=3};
+        try{
+          const feeds=rows("SELECT id,title,owner FROM feeds WHERE owner=? OR id IN (SELECT feed FROM subscribers WHERE owner=?) ORDER BY rowid DESC LIMIT 100",sender,sender);
+          return result({...rights,items:feeds.map(f=>({id:f.id,title:f.title,mine:Number(f.owner===sender)}))});
+        }catch(error){
+          console.error("Channel list failed",error.name);
+          return result({...rights,listUnavailable:true,items:[]});
+        }
+      }
       if(op==="join"){
         const code=rows("SELECT feed FROM feed_profile WHERE code=? AND expires>?",arg,now)[0]??rows("SELECT feed FROM access_codes WHERE code=? AND expires>?",arg,now)[0];
         if(!code)return result({error:"invalid_code"},404);
@@ -183,7 +192,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":").at(-1).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"invalid"},400)}
         if(!text || text.length>(op==="create"?48:400))return result({error:"invalid"},400);
         if(op==="create"){
-          if(actor.clearance<3 || count("SELECT COUNT(*) n FROM feeds WHERE owner=?",sender)>=30)return deny();
+          if(actor.clearance<3)return result({error:"clearance",clearance:actor.clearance},403);
+          if(count("SELECT COUNT(*) n FROM feeds WHERE owner=?",sender)>=30)return result({error:"feed_limit"},409);
           sql.exec("INSERT INTO feeds VALUES(?,?,?)",nonce,sender,text);
           sql.exec("INSERT INTO subscribers VALUES(?,?)",nonce,sender);
           sql.exec("INSERT INTO feed_profile VALUES(?,?,?,?)",nonce,now,crypto.randomUUID(),now+43200000);

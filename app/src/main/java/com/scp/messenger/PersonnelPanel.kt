@@ -34,13 +34,14 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     check(status==200) { when(status) {
         403 -> when(result.optString("error")) {
+            "clearance" -> "Для создания нужен допуск L3. Сервер подтвердил L"+result.optInt("clearance")
             "unregistered_key" -> "Ключ устройства пока не зарегистрирован. Проверьте интернет-канал."
             "blocked" -> "Сервер заблокировал этот аккаунт."
             "owner_unconfigured" -> "На сервере не задан корректный ADMIN_FINGERPRINT."
             else -> "Сервер не подтвердил права этого ключа."
         }
         400 -> "Обновите Worker android-directory для этой функции"
-        409 -> "Пользователь уже в канале"
+        409 -> if(result.optString("error")=="feed_limit")"Достигнут лимит в 30 каналов" else "Пользователь уже в канале"
         429 -> if(action=="rotate")"Код можно менять раз в 24 часа" else "Достигнут лимит запросов или открытых обращений"
         404 -> if(action.substringBefore(":") in listOf("join","offer","take","skip"))"Код недействителен или истёк" else "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
