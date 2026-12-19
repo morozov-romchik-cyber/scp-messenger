@@ -105,6 +105,24 @@ internal object LiveCall {
         if(cameraOn) capture?.startCapture(640,480,24) else capture?.stopCapture()
     }
     private var connection:PeerConnection?=null
+    var reception by mutableStateOf("")
+        private set
+    private fun monitor(token:String){
+        if(token!=id || direct || started==0L)return
+        connection?.getStats { report->
+            val packets=report.statsMap.values.filter{it.type=="inbound-rtp"}
+            fun received(kind:String)=packets.filter{it.members["kind"]==kind || it.members["mediaType"]==kind}
+                .sumOf{(it.members["bytesReceived"] as? Number)?.toLong()?:0L}
+            val audio=received("audio")
+            val frames=received("video")
+            main.post{
+                if(id==token){
+                    reception="Получено • звук "+audio/1024+" КБ"+(if(video)" • видео "+frames/1024+" КБ" else "")
+                    main.postDelayed({monitor(token)},2000)
+                }
+            }
+        }
+    }
     private var source:AudioSource?=null
     private var track:AudioTrack?=null
     private var localSent=false
@@ -154,6 +172,7 @@ internal object LiveCall {
         }
         main.post {
             if(RelaySession.current()?.uid!=uid)return@post
+            if(event=="offer" && stage=="Соединено" && peer==sender && direct && !body.optBoolean("direct") && sdp.startsWith("v=0"))end(false)
             if(event=="offer" && stage.isEmpty() && sdp.startsWith("v=0")) {
                 val name=TrustedPeers(context,uid).list().find{it.id==sender}?.username ?: return@post
                 direct=body.optBoolean("direct")
@@ -188,6 +207,7 @@ internal object LiveCall {
         } },75000L)
     }
     fun dial(contact:String,name:String,withVideo:Boolean=false,dataOnly:Boolean=false) {
+        if(stage=="Соединено" && direct && !dataOnly)end()
         if(stage.isNotEmpty())return
         incoming=false;direct=dataOnly;peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
         stage="Начать звонок?"
@@ -234,13 +254,18 @@ internal object LiveCall {
                 override fun onAddStream(stream:MediaStream) {}
                 override fun onRemoveStream(stream:MediaStream) {}
                 override fun onRenegotiationNeeded() {}
-                override fun onTrack(transceiver:RtpTransceiver) {
-                    val remoteTrack=transceiver.receiver.track() as? VideoTrack ?: return
-                    main.post {
-                        if (id==token && video) {
-                            renderer?.let { incomingVideo?.removeSink(it) }
-                            incomingVideo=remoteTrack
-                            renderer?.let { remoteTrack.addSink(it) }
+                override fun onAddTrack(receiver:RtpReceiver,streams:Array<out MediaStream>){
+                    val remoteTrack=receiver.track() ?: return
+                    main.post{
+                        if(id!=token || direct)return@post
+                        when(remoteTrack){
+                            is AudioTrack->{remoteTrack.setEnabled(true);remoteTrack.setVolume(1.0)}
+                            is VideoTrack->if(video){
+                                remoteTrack.setEnabled(true)
+                                renderer?.let{incomingVideo?.removeSink(it)}
+                                incomingVideo=remoteTrack
+                                renderer?.let{remoteTrack.addSink(it)}
+                            }
                         }
                     }
                 }
@@ -252,7 +277,16 @@ internal object LiveCall {
                     if(id==token) when(state) {
                         PeerConnection.PeerConnectionState.CONNECTED -> {
                             silence()
-                            if(started==0L)started=android.os.SystemClock.elapsedRealtime()
+                            if(started==0L){
+                                started=android.os.SystemClock.elapsedRealtime()
+                                if(!direct){
+                                    connection?.setAudioPlayout(true)
+                                    connection?.setAudioRecording(true)
+                                    track?.setEnabled(!muted)
+                                    cameraTrack?.setEnabled(cameraOn)
+                                    monitor(token)
+                                }
+                            }
                             stage="Соединено"
                         }
                         PeerConnection.PeerConnectionState.FAILED -> {
@@ -271,6 +305,9 @@ internal object LiveCall {
             } else {
             manager=app.getSystemService(android.media.AudioManager::class.java)
             manager?.let { oldMode=it.mode;oldSpeaker=it.isSpeakerphoneOn;it.mode=android.media.AudioManager.MODE_IN_COMMUNICATION }
+            if(video && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
+                manager?.isSpeakerphoneOn=true;loud=true
+            }
             val audio=engine.createAudioSource(MediaConstraints())
             source=audio
             val mic=engine.createAudioTrack("scp-mic",audio)
@@ -289,7 +326,7 @@ internal object LiveCall {
                 val vt=engine.createVideoTrack("scp-camera",src)
                 cameraTrack=vt
                 pc.addTrack(vt,listOf("scp"))
-                cap.startCapture(640,480,24)
+                cap.startCapture(640,480,15)
                 cameraOn=true
             }
             }
@@ -322,7 +359,7 @@ internal object LiveCall {
             val duration=if(started==0L)null else (android.os.SystemClock.elapsedRealtime()-started)/1000
             appContext?.let { history(it,peer,id,incoming,video,duration,System.currentTimeMillis()) }
         }
-        started=0L;incoming=false;appContext=null
+        reception="";started=0L;incoming=false;appContext=null
         if(notify && id.isNotEmpty() && (remote!=null || localSent))signal("end")
         pendingIce.clear();ready=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
@@ -355,6 +392,7 @@ internal fun CallWindow(context:Context) {
     AlertDialog(onDismissRequest={},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
+            if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
             if (LiveCall.video && !asking) {
                 Box(Modifier.fillMaxWidth().height(210.dp)) {
                     androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxSize())

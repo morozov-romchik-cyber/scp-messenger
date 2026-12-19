@@ -30,6 +30,13 @@ internal val rankTitles=listOf("СОТРУДНИК КЛАССА D","ПОЛЕВО
 }
 @Composable internal fun CallPicker(peer:String,name:String){
     var open by remember(peer){mutableStateOf(false)}
+    var replace by remember(peer){mutableStateOf<Boolean?>(null)}
+    replace?.let{video->
+        AlertDialog(onDismissRequest={replace=null},title={Text("Перейти к звонку?")},
+            text={Text("Сеанс передачи данных P2P завершится. Собеседник получит вызов после подтверждения.")},
+            confirmButton={Button(onClick={replace=null;LiveCall.dial(peer,name,video)}){Text("Продолжить")}},
+            dismissButton={TextButton(onClick={replace=null}){Text("Отмена")}})
+    }
     val angle by animateFloatAsState(if(open)135f else 0f,label="dial")
     val view=LocalView.current
     Box {
@@ -38,7 +45,7 @@ internal val rankTitles=listOf("СОТРУДНИК КЛАССА D","ПОЛЕВО
             listOf(false,true).forEach { video ->
                 DropdownMenuItem(text={Text(if(video)"Видеозвонок" else "Голосовой звонок")},
                     leadingIcon={Icon(if(video)Icons.Default.Videocam else Icons.Default.Call,null)},
-                    onClick={open=false;LiveCall.dial(peer,name,video)})
+                    onClick={open=false;if(LiveCall.direct && LiveCall.stage=="Соединено")replace=video else LiveCall.dial(peer,name,video)})
             }
         }
     }

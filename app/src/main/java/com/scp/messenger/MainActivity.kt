@@ -590,7 +590,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         ) { screenChat ->
         Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
             if(LiveCall.direct && LiveCall.stage=="Соединено") {
-                TextButton(onClick={LiveCall.end()}) { Text("P2P с @"+LiveCall.label+" • Отключить",color=White) }
+                TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
             }
             if (screenChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
@@ -819,7 +819,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                 }
                 if(chat.id!=FAVORITES_ID && LiveCall.stage.isEmpty()) {
-                    Text("Подключить P2P",color=White,fontSize=12.sp,modifier=Modifier.clickable { LiveCall.dial(chat.id,chat.name,dataOnly=true) }.padding(horizontal=12.dp,vertical=8.dp))
+                    Text("P2P • только данные",color=White,fontSize=12.sp,modifier=Modifier.clickable { LiveCall.dial(chat.id,chat.name,dataOnly=true) }.padding(horizontal=12.dp,vertical=8.dp))
                 }
                 if (chat.id != FAVORITES_ID && globalTransportStatus.isNotBlank()) Text(
                     globalPeerStatuses[chat.id]?.let { globalTransportStatus + " • " + it } ?: globalTransportStatus,
@@ -855,7 +855,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     items(sent, key = { it.id }) { item ->
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
-                        else MessageBubble(item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        else MessageBubble(store,item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -1090,7 +1090,7 @@ private fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: LocalMessage, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
@@ -1131,6 +1131,9 @@ private fun MessageBubble(message: LocalMessage, queuedOnServer: Boolean, playin
                         Text(when { unavailable -> "Запись удалена"; needsDownload -> attachmentAction(message); playing -> "%d:%02d / %d:%02d".format(audioPosition / 60000, audioPosition / 1000 % 60, audioDuration / 60000, audioDuration / 1000 % 60); audioDuration > 0 -> "%d:%02d".format(audioDuration / 60000, audioDuration / 1000 % 60); else -> "Голосовое сообщение" }, color = ink, fontSize = 11.sp)
                     }
                 }
+            } else if(message.visual() && !selecting){
+                ChatMedia(store,message,onExport)
+                if(message.caption.isNotBlank())Text(message.caption,color=if(mine)Color.Black else White)
             } else if (message.kind == "file") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
