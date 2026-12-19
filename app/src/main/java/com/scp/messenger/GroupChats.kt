@@ -22,9 +22,15 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.UUID
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
 
 /** Membership is immutable. A different roster is a different conversation. */
-internal data class Room(val title:String,val seed:String,val members:List<String>) {
+internal data class Room(val title:String,val seed:String,val members:List<String>,val created:Long=0,val firstSeen:Long=0) {
     init {
         require(title.length in 1..48 && title.none { it.isISOControl() })
         require(UUID.fromString(seed).toString()==seed)
@@ -34,14 +40,14 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
     val id="room-"+MessageDigest.getInstance("SHA-256").digest(
         ("room-v1\n"+seed+"\n"+title+"\n"+members.joinToString(",")).toByteArray()
     ).joinToString("") { "%02x".format(it.toInt() and 255) }
-    fun encode()=JSONObject().put("title",title).put("seed",seed).put("members",members.joinToString(","))
+    fun encode()=JSONObject().put("title",title).put("created",created).put("seed",seed).put("members",members.joinToString(","))
     companion object {
-        fun parse(json:JSONObject)=Room(json.getString("title"),json.getString("seed"),json.getString("members").split(","))
+        fun parse(json:JSONObject)=Room(json.getString("title"),json.getString("seed"),json.getString("members").split(","),json.optLong("created"))
     }
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -74,7 +80,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     if(!open)return
     val current=room
     fun back() {
-        if(current!=null) { room=null;draft="";rows=emptyList() }
+        if(current!=null) { room=null;refresh++;draft="";rows=emptyList() }
         else if(creating) creating=false else open=false
         failure=""
     }
@@ -112,10 +118,21 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         Row {
                             TextButton(onClick={back()}){Text("Назад")}
                             Button(enabled=me.isNotBlank() && title.isNotBlank() && selected.size in 2..15,onClick={
-                                runCatching {Room(title.trim(),UUID.randomUUID().toString(),(selected+me).sorted())}
-                                    .onSuccess {room=it;creating=false;rows=emptyList()}
-                                    .onFailure {failure="Проверьте название и контакты"}
-                            }){Text("Далее")}
+                                if(!busy) {
+                                    val participants=(selected+me).sorted()
+                                    val name=title.trim()
+                                    busy=true
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO){
+                                            val group=Room(name,UUID.randomUUID().toString(),participants,System.currentTimeMillis())
+                                            store.saveRoom(group,group.created)
+                                            group
+                                        }}.onSuccess {room=it;creating=false;rows=emptyList();failure="";refresh++}
+                                            .onFailure {failure="Не удалось создать группу"}
+                                        busy=false
+                                    }
+                                }
+                            }){Text("Создать")}
                         }
                     }
                 }
@@ -123,55 +140,85 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
         return
     }
-    Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(modifier=Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(onClick={back()}) { Text("Назад") }
-                    Text(current.title,Modifier.weight(1f).padding(10.dp),fontWeight=FontWeight.Bold)
-                }
-                if(failure.isNotEmpty()) Text(failure,color=MaterialTheme.colorScheme.error)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    val names=contacts.associate { it.id to it.username }
-                    val missing=current.members.any { it!=me && it !in names }
-                    Text(current.members.joinToString(" • ") { if(it==me) "Вы" else names[it]?.let { n->"@"+n } ?: "Нет контакта" })
-                    val prefs=remember { MessageAlerts.prefs(context,session.uid) }
-                    var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
-                    DisposableEffect(current.id) {
-                        MessageAlerts.openGroup=current.id
-                        context.getSystemService(android.app.NotificationManager::class.java)?.cancel(current.id,1)
-                        onDispose { MessageAlerts.openGroup=null }
+    val names=contacts.associate { it.id to it.username }
+    fun member(id:String)=if(id==me)"Вы" else names[id]?.let { "@"+it } ?: "ID "+id.take(10)
+    val missing=current.members.any { it!=me && it !in names }
+    val prefs=remember { MessageAlerts.prefs(context,session.uid) }
+    var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
+    var profile by remember(current.id){ mutableStateOf(false) }
+    val panel=Color(0xff111111)
+    val muted=Color(0xffbbbbbb)
+    val time=remember { java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()) }
+    DisposableEffect(current.id) {
+        MessageAlerts.openGroup=current.id
+        context.getSystemService(android.app.NotificationManager::class.java)?.cancel(current.id,1)
+        onDispose { MessageAlerts.openGroup=null }
+    }
+    Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().background(panel).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
+                Row(Modifier.weight(1f).clickable {profile=true},verticalAlignment=Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.scp_logo),null,Modifier.size(42.dp))
+                    Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
+                        Text(current.title,color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text("Участники · "+current.members.size,color=muted,fontSize=12.sp)
                     }
-                    TextButton(onClick={silent=!silent;prefs.edit().putBoolean(current.id,silent).apply()}) { Text(if(silent)"Включить уведомления" else "Отключить уведомления") }
-                    val scroll=rememberLazyListState()
-                    LaunchedEffect(rows.size) { if(rows.isNotEmpty()) scroll.scrollToItem(rows.lastIndex) }
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        items(rows,key={it.id}) { row ->
-                            val line=JSONObject(row.body)
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(if(row.outgoing)"Вы" else "@"+(names[line.optString("sender")] ?: "Контакт"),fontWeight=FontWeight.Bold)
-                                    Text(line.getString("text"))
-                                }
+                }
+                IconButton(onClick={silent=!silent;prefs.edit().putBoolean(current.id,silent).apply()}) {
+                    Icon(if(silent)Icons.Default.NotificationsOff else Icons.Default.Notifications,"Уведомления",tint=Color.White)
+                }
+            }
+            val scroll=rememberLazyListState()
+            LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.lastIndex)}
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if(wallpaper!=null)Image(wallpaper,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
+                else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.32f)))
+                WeatherLayer(Modifier.matchParentSize(),weather)
+                LazyColumn(Modifier.fillMaxSize(),state=scroll,contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.Bottom)) {
+                    item {Text("SCP   //   ГРУППА  •  "+current.members.size,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,textAlign=androidx.compose.ui.text.style.TextAlign.Center,fontSize=11.sp)}
+                    items(rows,key={it.id}) { row ->
+                        val line=remember(row.body){JSONObject(row.body)}
+                        val mine=row.outgoing
+                        val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
+                        Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
+                            Column(Modifier.widthIn(max=280.dp).background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                                if(!mine)Text(member(line.optString("sender")),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
+                                Text(line.optString("text"),color=if(mine)Color.Black else Color.White)
+                                Text(time.format(java.util.Date(row.createdAt)),Modifier.align(Alignment.End),fontSize=11.sp,color=if(mine)Color.DarkGray else muted)
                             }
                         }
                     }
-                    if(missing) Text("Для отправки нужны все участники в контактах.")
-                    OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},label={Text("Сообщение группе")},modifier=Modifier.fillMaxWidth(),maxLines=4)
-                    Button(enabled=!busy && !missing && draft.isNotBlank(),onClick={
-                        val text=draft
-                        busy=true
-                        scope.launch {
-                            val result=withContext(Dispatchers.IO) { runCatching { store.sendGroup(current,me,text) } }
-                            result.onSuccess { if(draft==text) draft="";refresh++;session.wake.trySend(Unit) }
-                                .onFailure { failure="Не удалось сохранить сообщение" }
-                            busy=false
-                        }
-                    }) { Text("Отправить") }
                 }
+            }
+            if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
+            Row(Modifier.fillMaxWidth().background(panel).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=4,shape=RoundedCornerShape(24.dp))
+                IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={
+                    val text=draft
+                    busy=true
+                    scope.launch {
+                        runCatching {withContext(Dispatchers.IO){store.sendGroup(current,me,text)}}
+                            .onSuccess {if(draft==text)draft="";failure="";refresh++;session.wake.trySend(Unit)}
+                            .onFailure {failure="Не удалось сохранить сообщение"}
+                        busy=false
+                    }
+                }){Icon(Icons.Default.Send,"Отправить",tint=if(draft.isBlank())Color.Gray else Color.White)}
             }
         }
     }
+    if(profile)AlertDialog(onDismissRequest={profile=false},containerColor=panel,title={Text(current.title,color=Color.White)},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            TerminalCode("SCP   //   ДОСЬЕ ГРУППЫ")
+            val date=current.created.takeIf { it>0 } ?: current.firstSeen
+            if(date>0)Text((if(current.created>0)"Создана " else "Первая запись ")+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date)),color=Color.White)
+            Text("Сообщений на устройстве · "+rows.size,color=Color.White)
+            HorizontalDivider()
+            TerminalCode("УЧАСТНИКИ   //   "+current.members.size)
+            current.members.forEach { Text(member(it),color=Color.White) }
+        }
+    },confirmButton={TextButton(onClick={profile=false}){Text("Закрыть",color=Color.White)}})
 }
 
 @Composable internal fun TerminalCode(value:String) {

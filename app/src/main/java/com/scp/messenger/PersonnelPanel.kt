@@ -13,8 +13,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.UUID
+import androidx.compose.foundation.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
-private fun personnel(id:String,target:String?,action:String):JSONObject {
+internal fun personnel(id:String,target:String?,action:String):JSONObject {
     val identity=PeerIdentity(id)
     val peer=target ?: identity.fingerprint
     val nonce=UUID.randomUUID().toString()
@@ -24,7 +31,7 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
     val request=JSONObject().put("action","staff").put("sender",identity.fingerprint)
         .put("recipient",peer).put("id","").put("data",action).put("nonce",nonce)
         .put("issuedAt",time).put("signature",identity.signRelay(bytes))
-    val (status,result)=DirectoryClient().request("/v1/relay",request,16384)
+    val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     check(status==200) { when(status) {
         403 -> when(result.optString("error")) {
             "unregistered_key" -> "Ключ устройства пока не зарегистрирован. Проверьте интернет-канал."
@@ -32,6 +39,8 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
             "owner_unconfigured" -> "На сервере не задан корректный ADMIN_FINGERPRINT."
             else -> "Сервер не подтвердил права этого ключа."
         }
+        400 -> "Обновите Worker android-directory для этой функции"
+        429 -> "Достигнут лимит запросов или открытых обращений"
         404 -> "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
     } }
@@ -77,7 +86,7 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
         modifier=Modifier.size(48.dp).semantics { contentDescription="Админпанель" }) {
         Canvas(Modifier.size(28.dp)) {
             val u=size.minDimension/28f
-            val gold=androidx.compose.ui.graphics.Color(0xFFFFD479)
+            val gold=androidx.compose.ui.graphics.Color.White
             val crown=androidx.compose.ui.graphics.Path().apply {
                 moveTo(3*u,8*u)
                 lineTo(9*u,13*u)
@@ -150,10 +159,34 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             busy=false
         }
     }
-    AlertDialog(onDismissRequest={ if(!busy) closePanel() },containerColor=androidx.compose.ui.graphics.Color(0xff111111),
-        title={Column{TerminalCode("SCP FOUNDATION   //   STAFF");Text("Персонал")}},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            RolePlate(actor)
+    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения")
+    var section by remember {mutableIntStateOf(0)}
+    Dialog(onDismissRequest={if(!busy)closePanel()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        MaterialTheme(colorScheme=darkColorScheme(primary=Color.White,onPrimary=Color.Black,secondary=Color.White,
+            secondaryContainer=Color.White,onSecondaryContainer=Color.Black,surface=Color.Black,onSurface=Color.White,
+            surfaceVariant=Color.DarkGray,onSurfaceVariant=Color.LightGray,error=Color.White,outline=Color.Gray)) {
+        Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White){
+        Column(Modifier.systemBarsPadding().imePadding()){
+            Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){TerminalCode("SCP FOUNDATION   //   CONTROL");Text("Админпанель",fontWeight=FontWeight.Bold,fontSize=21.sp)}
+                TextButton(enabled=!busy,onClick=closePanel){Text("Закрыть")}
+            }
+            Row(Modifier.fillMaxWidth().background(Color(0xff151515)).horizontalScroll(rememberScrollState())){
+                sections.forEachIndexed { i,name ->
+                    if(actor!="moderator" || i !in listOf(4,9)) {
+                        val selected=i==section
+                        Text(name,Modifier.background(if(selected)Color.White else Color.Transparent)
+                            .clickable(enabled=!busy){section=i}.padding(horizontal=15.dp,vertical=14.dp),
+                            color=if(selected)Color.Black else Color.LightGray,fontWeight=FontWeight.Bold)
+                    }
+                }
+            }
+            key(section) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
+                HorizontalDivider(color=Color.DarkGray)
+                if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7}
+                else {
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
                 singleLine=true,label={Text("@никнейм")})
             Button(onClick={runAction("inspect")},enabled=!busy && search.isNotBlank()){Text("Найти")}
@@ -178,6 +211,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                         }
                         Button(enabled=!busy,onClick={confirm=role+":"+level}) {Text("Сохранить права")}
                     }
+                    if(!blocked) {
+                        Text("Временная блокировка")
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf(1,24,72,168).forEach { h -> TextButton(enabled=!busy,onClick={confirm="block:"+h}){Text("$h ч")} }
+                        }
+                    }
                     OutlinedButton(enabled=!busy,onClick={confirm=if(blocked)"unblock" else "block"}) {
                         Text(if(blocked)"Разблокировать" else "Заблокировать")
                     }
@@ -191,13 +230,18 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     }
                 }
             }
+                }
+            }
+            }
         }
-    },confirmButton={TextButton(enabled=!busy,onClick={closePanel()}){Text("Закрыть")}})
+        }
+        }
+    }
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
-            else -> role.uppercase()+" • L"+level
+            else -> if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else role.uppercase()+" • L"+level
         })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
 }

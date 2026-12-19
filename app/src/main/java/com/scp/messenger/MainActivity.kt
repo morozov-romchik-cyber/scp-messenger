@@ -182,6 +182,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
     CallWindow(context)
+    val announcement by session.announcement.collectAsState()
+    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={Text("SCP  //  Оповещение")},text={Text(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
     val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
@@ -403,7 +405,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             historyRevision++
             if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
-                { nearby = it }, { networkStatus = it }, { presencePrefs.getBoolean("visible", true) }).also { it.start() }
+                { nearby = it }, { networkStatus = it }, { presencePrefs.getBoolean("visible", true) && !presencePrefs.getBoolean("ghost",false) }).also { it.start() }
         }
         fun stop() {
             MessageAlerts.visible = false
@@ -625,7 +627,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision)
+                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -811,6 +813,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     androidx.compose.runtime.snapshotFlow {
                         listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
                     }.collect { ids ->
+                        if(presencePrefs.getBoolean("ghost",false))return@collect
                         val changed = withContext(Dispatchers.IO) { runCatching { store.markVisibleRead(chat.id, ids) }.getOrDefault(false) }
                         if (changed) { wakeRelay.trySend(Unit); historyRevision++ }
                     }
@@ -879,7 +882,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
                         message = it
-                        if (it.isNotBlank() && chat.id != FAVORITES_ID && showOnline) session.typing(chat.id)
+                        if (it.isNotBlank() && chat.id != FAVORITES_ID && showOnline && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
                     } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
                         Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
@@ -1233,6 +1236,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
             }
         }
         val uid = user.getString("id")
+        RequestDesk(uid)
         BackupPanel(uid)
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }

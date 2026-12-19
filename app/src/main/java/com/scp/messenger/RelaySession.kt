@@ -23,6 +23,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     private var worker: Job? = null
     private var ui = false
     private var service = false
+    val announcement=MutableStateFlow("")
     val view = MutableStateFlow(RelayView())
     val wake = Channel<Unit>(Channel.CONFLATED)
     private val typingRequest = java.util.concurrent.atomic.AtomicReference<Pair<String,Long>?>(null)
@@ -109,3 +110,4 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         }
     }
 }
+

@@ -10,6 +10,9 @@ const b64=/^[A-Za-z0-9+/]+={0,2}$/;
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const result=(body,status=200)=>({body,status});
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS suspensions (owner TEXT PRIMARY KEY, until_ms INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, actor TEXT, kind TEXT, detail TEXT, stamp INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS bulletin (slot INTEGER PRIMARY KEY, id TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
  sql.exec("CREATE TABLE IF NOT EXISTS staff_log (actor TEXT, target TEXT, change TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_receipts (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
@@ -23,6 +26,9 @@ export function initRelay(sql){
  sql.exec("CREATE INDEX IF NOT EXISTS relay_owner_time ON relay_nonces(owner,expires)");
 }
 export function purgeRelay(sql,now){
+ sql.exec("UPDATE personnel SET blocked=0 WHERE fingerprint IN (SELECT owner FROM suspensions WHERE until_ms<=?)",now);
+ sql.exec("DELETE FROM suspensions WHERE until_ms<=?",now);
+ sql.exec("DELETE FROM tickets WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
@@ -33,7 +39,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|block|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|stats|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -72,17 +78,52 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   if(actor.blocked)return result({error:"blocked"},403);
   if(action==="staff"){
     const rank={sysadmin:5,admin:4,moderator:3,helper:2,user:1};
+    const rows=(q,...args)=>sql.exec(q,...args).toArray();
+    const count=(q,...args)=>rows(q,...args)[0].n;
+    const [op,arg]=data.split(":");
+    const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
+    const deny=()=>result({error:"forbidden"},403);
+    if(["report","o5","alert"].includes(op)){
+      if(sender!==recipient || (op==="alert" && rank[actor.role]<4))return deny();
+      let detail;
+      try { detail=new TextDecoder("utf-8",{fatal:true}).decode(bytes(arg.replaceAll("-","+").replaceAll("_","/"))).trim(); }
+      catch{return result({error:"invalid"},400)}
+      if(!detail || detail.length>200 || /[\x00-\x1f]/.test(detail))return result({error:"invalid"},400);
+      if(op==="alert"){
+        sql.exec("INSERT OR REPLACE INTO bulletin VALUES(1,?,?,?)",nonce,detail,now);
+        logAction("alert");
+      }else{
+        if(count("SELECT count(*) n FROM tickets WHERE actor=?",sender)>=5)return result({error:"ticket_limit"},429);
+        sql.exec("INSERT INTO tickets VALUES(?,?,?,?,?)",nonce,sender,op,detail,now);
+      }
+      return result({ok:true});
+    }
     if(rank[actor.role]<3)return result({error:!root && recipient===sender && data==="inspect"?"owner_unconfigured":"forbidden"},403);
+    if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packets:count("SELECT count(*) n FROM relay_receipts"),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender GROUP BY sender ORDER BY n DESC LIMIT 5")});
+    if(op==="audit")return result({items:rows("SELECT a.username actor,t.username target,change,stamp FROM staff_log JOIN names a ON a.fingerprint=actor JOIN names t ON t.fingerprint=target ORDER BY staff_log.rowid DESC LIMIT 40")});
+    if(op==="roster")return result({items:rows("SELECT username,CASE WHEN n.fingerprint=? THEN 'sysadmin' ELSE role END role,CASE WHEN n.fingerprint=? THEN 5 ELSE clearance END level FROM names n LEFT JOIN personnel p ON p.fingerprint=n.fingerprint WHERE n.fingerprint=? OR role!='user' ORDER BY username LIMIT 100",root,root,root)});
+    if(op==="reports"||op==="council"){
+      if(op==="council" && rank[actor.role]<4)return deny();
+      return result({items:rows("SELECT id,username,detail,stamp FROM tickets JOIN names ON fingerprint=actor WHERE kind=? ORDER BY stamp LIMIT 12",op==="reports"?"report":"o5")});
+    }
+    if(op==="close"){
+      const item=rows("SELECT kind FROM tickets WHERE id=?",arg)[0];
+      if(!item || (item.kind==="o5" && rank[actor.role]<4))return deny();
+      sql.exec("DELETE FROM tickets WHERE id=?",arg);
+      logAction(data);return result({ok:true});
+    }
     const target=sql.exec("SELECT username FROM names WHERE fingerprint=?",recipient).toArray()[0];
     if(!target)return result({error:"not_found"},404);
     const old=personnel(recipient);
     if(data!=="inspect"){
       if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return result({error:"forbidden"},403);
-      const flag=data==="block"||data==="unblock";
+      const flag=op==="block"||data==="unblock";
       const [role,level]=flag?[old.role,old.clearance]:data.split(":");
       if(!flag&&(rank[actor.role]<4||rank[role]>=rank[actor.role]||Number(level)>actor.clearance))return result({error:"forbidden"},403);
-      sql.exec("INSERT OR REPLACE INTO personnel VALUES(?,?,?,?)",recipient,role,Number(level),flag?Number(data==="block"):old.blocked);
-      if(data==="block")sql.exec("DELETE FROM relay_presence WHERE owner=?",recipient);
+      sql.exec("INSERT OR REPLACE INTO personnel VALUES(?,?,?,?)",recipient,role,Number(level),flag?Number(op==="block"):old.blocked);
+      if(flag)sql.exec("DELETE FROM suspensions WHERE owner=?",recipient);
+      if(op==="block" && arg)sql.exec("INSERT INTO suspensions VALUES(?,?)",recipient,now+Number(arg)*3600000);
+      if(op==="block")sql.exec("DELETE FROM relay_presence WHERE owner=?",recipient);
       sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,data,now);
     }
     const log=sql.exec("SELECT names.username AS actor,change,stamp FROM staff_log JOIN names ON names.fingerprint=staff_log.actor WHERE target=? ORDER BY staff_log.rowid DESC LIMIT 10",recipient).toArray();
@@ -148,7 +189,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
    const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
-   return result({quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   return result({bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

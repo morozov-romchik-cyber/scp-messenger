@@ -274,7 +274,7 @@ internal class InternetTransport(
         prefetched = null
         if (queued != null) return consume(queued)
         chainCount = 0
-        val quiet = background && quietSupported
+        val quiet = (background || store.ghost) && quietSupported
         val first = request(if (quiet) "quiet" else "poll")
         val (status,response) = if (quiet && first.first == 400) {
             quietSupported = false
@@ -282,6 +282,7 @@ internal class InternetTransport(
         } else first
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
         quietSupported = response.optBoolean("quietSupported")
+        response.optJSONObject("bulletin")?.let { store.bulletin(it) }
         updateContacts(response)
         canChain = response.optBoolean("ackNext")
         return consume(response.optJSONObject("item") ?: return false)
@@ -664,3 +665,4 @@ internal class InternetTransport(
         return false
     }
 }
+

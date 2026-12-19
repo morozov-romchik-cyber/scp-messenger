@@ -20,6 +20,15 @@ data class LocalMessage(val id: String, val peer: String, val body: String, val 
 class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 9) {
     private val app = context.applicationContext
     @Volatile var alertAccount: String? = null
+    internal val ghost get()=alertAccount?.let { app.getSharedPreferences("scp_presence_"+it,Context.MODE_PRIVATE).getBoolean("ghost",false) }==true
+    internal fun bulletin(json:JSONObject) {
+        val uid=alertAccount ?: return
+        val prefs=MessageAlerts.prefs(app,uid)
+        if(prefs.getString("lastBulletin","")!=json.optString("id")){
+            prefs.edit().putString("lastBulletin",json.optString("id")).apply()
+            RelaySession.current()?.takeIf { it.uid==uid }?.announcement?.value=json.optString("detail").take(200)
+        }
+    }
     internal val receipts = app.getSharedPreferences("receipt_queue_"+accountKey,Context.MODE_PRIVATE)
     val clipProgress = app.getSharedPreferences("clip_queue_"+accountKey,Context.MODE_PRIVATE)
     private val resolver = context.applicationContext.contentResolver
@@ -602,8 +611,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     fun files(): List<LocalMessage> = read("kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
 
-    internal fun rooms():List<Room> = read("kind='room'",emptyArray()).map { Room.parse(JSONObject(it.body)) }.asReversed()
-    private fun saveRoom(room:Room,time:Long) {
+    internal fun rooms():List<Room> = read("kind='room'",emptyArray()).map { Room.parse(JSONObject(it.body)).copy(firstSeen=it.createdAt) }.asReversed()
+    internal fun saveRoom(room:Room,time:Long) {
         if (message("rooms",room.id)==null) check(insert(LocalMessage(room.id,"rooms",room.encode().toString(),false,time,"saved","room")))
     }
     @Synchronized internal fun sendGroup(room:Room,me:String,text:String) {
