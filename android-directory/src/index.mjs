@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { normalize, verifyClaim } from "./protocol.mjs";
 import { initSignals, handleSignal } from "./signals.mjs";
-import { initRelay, handleRelay, purgeRelay } from "./relay.mjs";
+import { ownerFingerprint, initRelay, handleRelay, purgeRelay } from "./relay.mjs";
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 async function smallJson(request, max=2048) {
   if (!request.body) throw new Error("empty_body");
@@ -35,13 +35,13 @@ export class Registry extends DurableObject {
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
       if (!row) return json({error:"not_found"},404);
       const staff=this.sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",row.fingerprint).toArray()[0];
-      const isOwner=this.env.ADMIN_FINGERPRINT===row.fingerprint;
+      const isOwner=ownerFingerprint(this.env.ADMIN_FINGERPRINT)===row.fingerprint;
       return json({...row,role:isOwner?"sysadmin":staff?.role??"user",clearance:isOwner?5:staff?.clearance??1});
     }
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;
       try {body=await smallJson(request,190000);} catch {return json({error:"invalid_request"},400);}
-      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),this.env.ADMIN_FINGERPRINT);
+      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),ownerFingerprint(this.env.ADMIN_FINGERPRINT));
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
       return json(response.body,response.status);
     }
@@ -49,7 +49,7 @@ export class Registry extends DurableObject {
       let body;
       try {body=await smallJson(request,24576);} catch {return json({error:"invalid_signal"},400);}
       for (const who of [body?.sender,body?.recipient]) {
-        if(typeof who==="string" && who!==this.env.ADMIN_FINGERPRINT && this.sql.exec("SELECT 1 FROM personnel WHERE fingerprint=? AND blocked=1",who).toArray().length) return json({error:"blocked"},403);
+        if(typeof who==="string" && who!==ownerFingerprint(this.env.ADMIN_FINGERPRINT) && this.sql.exec("SELECT 1 FROM personnel WHERE fingerprint=? AND blocked=1",who).toArray().length) return json({error:"blocked"},403);
       }
       const response=await handleSignal(this.sql,fn=>this.state.storage.transactionSync(fn),body);
       // Expired signaling metadata is purged even if traffic stops.
@@ -60,7 +60,7 @@ export class Registry extends DurableObject {
       let claim;
       try {claim=await verifyClaim(await smallJson(request));} catch {return json({error:"invalid_claim"},400);}
       // The operator must explicitly reserve administrative names for a known public key.
-      if(["admin","sysadmin","moderator","helper"].includes(claim.username) && this.env.ADMIN_FINGERPRINT!==claim.fingerprint)
+      if(["admin","sysadmin","moderator","helper"].includes(claim.username) && ownerFingerprint(this.env.ADMIN_FINGERPRINT)!==claim.fingerprint)
         return json({error:"reserved_username"},403);
       return this.state.storage.transactionSync(()=>{
         const row=this.sql.exec("SELECT fingerprint FROM names WHERE username=?",claim.username).toArray()[0];
@@ -90,3 +90,4 @@ export default {
     return env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);
   }
 };
+

@@ -16,13 +16,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 
 internal fun hasLocalPost(user:org.json.JSONObject)=user.optString("role").lowercase() in setOf("sysadmin","system_admin","admin","moderator","mod")
-internal val rankTitles=listOf("АРХИВИСТ ФОНДА","ПОЛЕВОЙ АГЕНТ","ОПЕРАТИВНИК МОГ","ДИРЕКТОР ЗОНЫ","ЧЛЕН СОВЕТА O5")
+internal val rankTitles=listOf("СОТРУДНИК КЛАССА D","ПОЛЕВОЙ АГЕНТ","ОПЕРАТИВНИК МОГ","ДИРЕКТОР ЗОНЫ","ЧЛЕН СОВЕТА O5")
 @Composable internal fun LevelInfo(){
     var open by remember {mutableStateOf(false)}
     IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Награды уровней")}
     if(open)AlertDialog(onDismissRequest={open=false},title={Text("Звания Фонда")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Звание в личном деле зависит от накопленного опыта.")
+            Text("Уровень определяется по опыту или по локальному допуску, если он выше.")
             rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+milestones[i]+" XP  /  "+title) }
             Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Звания не дают прав управления.")
         }

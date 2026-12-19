@@ -621,7 +621,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         if(tab==3)LevelInfo()
                     }
-                    Text(points?.let { "АКТИВНОСТЬ  •  L"+activityLevel(it)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
@@ -1204,7 +1204,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
-            points?.let { ExperienceCard(it) }
+            points?.let { ExperienceCard(it,user) }
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
@@ -1374,12 +1374,15 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 internal val milestones=longArrayOf(0,500,5_000,25_000,50_000)
 private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)
 
+private fun profileLevel(points:Long,user:org.json.JSONObject)=
+    maxOf(activityLevel(points),user.optInt("clearance_level",1).coerceIn(1,5))
+
 @Composable
-private fun ExperienceCard(points:Long) {
-    val level=activityLevel(points)
+private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
+    val level=profileLevel(points,user)
     val start=milestones[level-1]
     val next=milestones.getOrNull(level)
-    val fraction=if(next==null)1f else (points-start).toFloat()/(next-start)
+    val fraction=if(next==null)1f else if(level>activityLevel(points))points.toFloat()/next else (points-start).toFloat()/(next-start)
     var details by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(12.dp))
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
@@ -1391,6 +1394,7 @@ private fun ExperienceCard(points:Long) {
             Text("$points XP",color=White,fontFamily=FontFamily.Monospace)
         }
         LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().height(6.dp),color=White,trackColor=Color.DarkGray)
+        if(level>activityLevel(points)) Text("Уровень по допуску · XP учитывается отдельно",color=Muted,fontSize=12.sp)
         Text(if(next==null)"Максимальный уровень" else "До L"+(level+1)+" осталось "+(next-points)+" XP",color=Muted,fontSize=13.sp)
         Text(if(details)"Скрыть правила ↑" else "Как получить опыт ↓",color=White,fontSize=13.sp)
         if(details) {

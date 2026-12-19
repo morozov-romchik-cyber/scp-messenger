@@ -53,5 +53,9 @@ test("directory roles, clearance, protected owner and moderation", async () => {
     }
   }
   assert.equal((await staff(a,a,"inspect")).body.actor,"sysadmin");
+  const inspect=root=>handleRelay(sql,tx,envelope(a,"staff",a.id,"","inspect"),now,root);
+  assert.equal((await inspect(a.id.toUpperCase().match(/.{4}/g).join(" "))).body.actor,"sysadmin");
+  assert.equal((await inspect("invalid")).body.error,"owner_unconfigured");
+  assert.equal((await inspect(c.id)).status,403);
   db.close();
 });

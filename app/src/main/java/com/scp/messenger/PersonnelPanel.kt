@@ -26,7 +26,12 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
         .put("issuedAt",time).put("signature",identity.signRelay(bytes))
     val (status,result)=DirectoryClient().request("/v1/relay",request,16384)
     check(status==200) { when(status) {
-        403 -> "Недостаточно прав для этого действия"
+        403 -> when(result.optString("error")) {
+            "unregistered_key" -> "Ключ устройства пока не зарегистрирован. Проверьте интернет-канал."
+            "blocked" -> "Сервер заблокировал этот аккаунт."
+            "owner_unconfigured" -> "На сервере не задан корректный ADMIN_FINGERPRINT."
+            else -> "Сервер не подтвердил права этого ключа."
+        }
         404 -> "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
     } }
@@ -52,7 +57,8 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
         onDispose {owner?.lifecycle?.removeObserver(observer)}
     }
     if(!visible)return
-    LaunchedEffect(id,opened) {
+    var retry by remember(id){mutableIntStateOf(0)}
+    LaunchedEffect(id,opened,retry) {
         while(isActive) {
             val result=withContext(Dispatchers.IO){runCatching { personnel(id,null,"inspect") }}
             val record=result.getOrNull()
@@ -88,9 +94,24 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
         }
     }
     if(opened && verified==null) {
+        val context=androidx.compose.ui.platform.LocalContext.current
+        var fingerprint by remember(id){mutableStateOf("")}
+        LaunchedEffect(id){ fingerprint=withContext(Dispatchers.IO){runCatching{PeerIdentity(id).fingerprint}.getOrDefault("")} }
         AlertDialog(onDismissRequest={opened=false},title={Text("Админпанель")},text={
-            Text(reason+"\n\nДля SYSADMIN обновите Worker android-directory и сверяйте ADMIN_FINGERPRINT с отпечатком этого профиля без пробелов. Локальная роль не выдаёт серверные права.")
-        },confirmButton={TextButton(onClick={opened=false}){Text("Закрыть")}})
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(reason)
+                Text("Для владельца сервера")
+                Text("В Cloudflare Workers откройте scp-messenger-directory → Settings → Variables and Secrets. Сверьте ADMIN_FINGERPRINT с публичным отпечатком устройства владельца. Сохраните изменения и повторите проверку.")
+                if(fingerprint.isNotEmpty()) {
+                    Text(fingerprint,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)
+                    TextButton(onClick={
+                        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("ADMIN_FINGERPRINT",fingerprint))
+                        android.widget.Toast.makeText(context,"Отпечаток скопирован",android.widget.Toast.LENGTH_SHORT).show()
+                    }){Text("Скопировать отпечаток")}
+                }
+            }
+        },confirmButton={TextButton(onClick={opened=false}){Text("Закрыть")}},
+        dismissButton={TextButton(onClick={retry++;reason="Проверяем права…"}){Text("Повторить")}})
     }
     if(opened && verified!=null)key(id,verified.getString("actor")) {
         StaffDialog(id,verified){opened=false}

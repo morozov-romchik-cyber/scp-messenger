@@ -1,5 +1,9 @@
 import { derToRaw } from "./protocol.mjs";
 const fp=/^[0-9a-f]{64}$/;
+export function ownerFingerprint(value) {
+  const normalized=String(value??"").replace(/[\s:-]/g,"").toLowerCase();
+  return fp.test(normalized)?normalized:null;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ttl=7*86400000;
 const b64=/^[A-Za-z0-9+/]+={0,2}$/;
@@ -39,6 +43,7 @@ export function relayPayload(b){
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
 export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
+ root=ownerFingerprint(root);
  let owner,payload;
  try{
   payload=relayPayload(b);
@@ -67,7 +72,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   if(actor.blocked)return result({error:"blocked"},403);
   if(action==="staff"){
     const rank={sysadmin:5,admin:4,moderator:3,helper:2,user:1};
-    if(rank[actor.role]<3)return result({error:"forbidden"},403);
+    if(rank[actor.role]<3)return result({error:!root && recipient===sender && data==="inspect"?"owner_unconfigured":"forbidden"},403);
     const target=sql.exec("SELECT username FROM names WHERE fingerprint=?",recipient).toArray()[0];
     if(!target)return result({error:"not_found"},404);
     const old=personnel(recipient);
@@ -170,3 +175,4 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   return result({ok:true},201);
  });
 }
+
