@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +54,17 @@ import org.json.JSONObject
 
 @Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int){
     var open by remember(uid){mutableStateOf(false)}
-    TerminalKey("03  //  FOUNDATION","SCP-Helper  ✓",Modifier.fillMaxWidth().padding(bottom=8.dp)){open=true}
+    Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp),
+        shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp),color=Color(0xff151515),
+        border=BorderStroke(1.dp,Color(0xff484848))){
+        Row(Modifier.padding(start=10.dp,end=4.dp,top=6.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){
+                TerminalCode("03  //  FOUNDATION")
+                Text("SCP-Helper",color=Color.White,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+            HelperBadge()
+        }
+    }
     if(!open)return
     val name=user.optString("username")
     val commands=listOf("/start","/help","/profile","/clearance","/info")
@@ -97,7 +111,10 @@ import org.json.JSONObject
         Surface(Modifier.fillMaxSize()){
             Column(Modifier.systemBarsPadding().imePadding().padding(12.dp)){
                 Row{TextButton(onClick={open=false}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
-                Text("SCP-Helper  ✓",style=MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("SCP-Helper",style=MaterialTheme.typography.titleLarge)
+                    HelperBadge()
+                }
                 TerminalCode("СЛУЖЕБНЫЙ ЧАТ  //  ВХОДЯЩИЕ ЗА 24 Ч")
                 if(busy)LinearProgressIndicator()
                 if(status!="")Text(status)
@@ -123,4 +140,22 @@ import org.json.JSONObject
             }
         }
     }
+}
+
+@Composable private fun HelperBadge(){
+    var show by remember{mutableStateOf(false)}
+    IconButton(onClick={show=true},modifier=Modifier.size(48.dp)){
+        Icon(Icons.Filled.Verified,"Подтверждённый аккаунт SCP-Helper. Подробнее",tint=Color.White,modifier=Modifier.size(24.dp))
+    }
+    if(show)AlertDialog(onDismissRequest={show=false},containerColor=Color(0xff151515),
+        icon={Icon(Icons.Filled.Verified,null,tint=Color.White,modifier=Modifier.size(36.dp))},
+        title={Text("SCP-Helper",color=Color.White)},
+        text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+            TerminalCode("SCP FOUNDATION  //  VERIFIED")
+            Text("Официальный сотрудник Фонда SCP • служебный бот",color=Color.White)
+            Text("Этот аккаунт встроен в SCP Messenger. Он передаёт приглашения в каналы, объявления Фонда и уведомления об обращениях.",color=Color.LightGray)
+            HorizontalDivider(color=Color.DarkGray)
+            Text("SCP-Helper никогда не запрашивает пароль или коды восстановления.",color=Color.White)
+        }},
+        confirmButton={TextButton(onClick={show=false}){Text("Понятно",color=Color.White)}})
 }
