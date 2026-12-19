@@ -1,6 +1,9 @@
 package com.scp.messenger
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -31,7 +34,7 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
 }
 
 @Composable
-internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth(),localStaff:Boolean=false) {
+internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
     val owner=androidx.compose.ui.platform.LocalContext.current as? androidx.lifecycle.LifecycleOwner
     var visible by remember(id,owner){mutableStateOf(owner==null)}
     var self by remember(id){mutableStateOf<JSONObject?>(null)}
@@ -64,7 +67,26 @@ internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth(),
     }
     val verified=self
     if(verified==null && !localStaff)return
-    TerminalKey("02  //  STAFF","Админпанель",modifier){reason="Проверяем права…";opened=true}
+    IconButton(onClick={reason="Проверяем права…";opened=true},
+        modifier=Modifier.size(48.dp).semantics { contentDescription="Админпанель" }) {
+        Canvas(Modifier.size(28.dp)) {
+            val u=size.minDimension/28f
+            val gold=androidx.compose.ui.graphics.Color(0xFFFFD479)
+            val crown=androidx.compose.ui.graphics.Path().apply {
+                moveTo(3*u,8*u)
+                lineTo(9*u,13*u)
+                lineTo(14*u,5*u)
+                lineTo(19*u,13*u)
+                lineTo(25*u,8*u)
+                lineTo(22*u,20*u)
+                lineTo(6*u,20*u)
+                close()
+            }
+            drawPath(crown,gold)
+            drawLine(gold,androidx.compose.ui.geometry.Offset(7*u,23*u),androidx.compose.ui.geometry.Offset(21*u,23*u),2*u,androidx.compose.ui.graphics.StrokeCap.Round)
+            for(x in listOf(3,14,25))drawCircle(gold,1.6f*u,androidx.compose.ui.geometry.Offset(x*u,(if(x==14)4 else 7)*u))
+        }
+    }
     if(opened && verified==null) {
         AlertDialog(onDismissRequest={opened=false},title={Text("Админпанель")},text={
             Text(reason+"\n\nДля SYSADMIN обновите Worker android-directory и сверяйте ADMIN_FINGERPRINT с отпечатком этого профиля без пробелов. Локальная роль не выдаёт серверные права.")

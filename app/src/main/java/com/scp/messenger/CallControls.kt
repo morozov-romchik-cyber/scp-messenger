@@ -21,7 +21,7 @@ internal val rankTitles=listOf("СТАЖЁР","АССИСТЕНТ","ИССЛЕД
     if(open)AlertDialog(onDismissRequest={open=false},title={Text("Награды за активность")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Каждый уровень открывает новый позывной в личном журнале.")
-            rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+listOf(0,100,350,900,2000)[i]+" XP  /  "+title) }
+            rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+milestones[i]+" XP  /  "+title) }
             Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Позывные не дают прав управления.")
         }
     },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})

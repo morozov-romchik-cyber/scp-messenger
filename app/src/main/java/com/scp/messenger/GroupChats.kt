@@ -41,7 +41,7 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,localStaff:Boolean) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -70,7 +70,6 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     }
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         TerminalKey("01  //  COMMS","Группы · "+rooms.size,Modifier.weight(1f)){open=true}
-        PersonnelPanel(session.uid,Modifier.weight(1f),localStaff)
     }
     if(!open)return
     val current=room

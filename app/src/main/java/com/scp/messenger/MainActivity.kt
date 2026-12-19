@@ -583,6 +583,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Text("SECURE • CONTAIN • PROTECT", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
                     Text("TERMINAL // " + BuildConfig.VERSION_NAME, fontSize = 8.sp, color = Muted, fontFamily = FontFamily.Monospace)
                 }
+                PersonnelPanel(session.uid,localStaff=hasLocalPost(user))
             }
             if (screenChat == null) {
                 AnimatedContent(
@@ -624,7 +625,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision,hasLocalPost(user))
+                            GroupChats(store,session,trusted,historyRevision)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -1232,7 +1233,6 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
             }
         }
         val uid = user.getString("id")
-        PersonnelPanel(uid,localStaff=hasLocalPost(user))
         BackupPanel(uid)
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
@@ -1371,7 +1371,7 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 }
 
 
-private val milestones=longArrayOf(0,100,350,900,2000)
+internal val milestones=longArrayOf(0,500,5_000,25_000,50_000)
 private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)
 
 @Composable
