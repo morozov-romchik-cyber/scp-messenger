@@ -17,7 +17,7 @@ import java.security.MessageDigest
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L, val replyTo: String? = null, val replyPreview: String? = null, val reaction: String? = null, val peerReaction: String? = null, val forwarded: Boolean = false, val caption: String = "", val revision: Long = 0L)
 
-class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 8) {
+class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 9) {
     private val app = context.applicationContext
     @Volatile var alertAccount: String? = null
     internal val receipts = app.getSharedPreferences("receipt_queue_"+accountKey,Context.MODE_PRIVATE)
@@ -50,10 +50,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT, file_size INTEGER NOT NULL DEFAULT -1, reply_to TEXT, reply_preview TEXT, reaction TEXT, peer_reaction TEXT, forwarded INTEGER NOT NULL DEFAULT 0, blob_ref TEXT, blob_peer TEXT, caption TEXT, revision INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
         db.execSQL("CREATE INDEX messages_peer_time ON messages(peer, created_at)")
+        installExperience(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..7 && newVersion == 8) { "Unsupported database migration" }
+        require(oldVersion in 1..8 && newVersion == 9) { "Unsupported database migration" }
+        if(oldVersion==8) { installExperience(db);return }
         if (oldVersion == 1) {
             db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
             db.execSQL("INSERT OR IGNORE INTO contacts SELECT DISTINCT peer FROM messages")
@@ -91,6 +93,31 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         db.execSQL("ALTER TABLE messages ADD COLUMN caption TEXT")
         db.execSQL("ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+        installExperience(db)
+    }
+
+    private fun installExperience(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE activity_xp (event TEXT PRIMARY KEY, day INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX activity_day ON activity_xp(day)")
+        db.execSQL("""INSERT OR IGNORE INTO activity_xp(event,day)
+            SELECT CASE WHEN kind='fanout' THEN 'group:'||created_at ELSE id END,created_at/86400000
+            FROM messages WHERE outgoing=1 AND kind IN ('text','file','fanout')
+            AND state IN ('delivered','read') AND peer!='local-favorites'""")
+        db.execSQL("""CREATE TRIGGER award_delivery AFTER UPDATE OF state ON messages
+            WHEN NEW.outgoing=1 AND OLD.state='pending' AND NEW.state IN ('delivered','read')
+            AND NEW.kind IN ('text','file','fanout') AND NEW.peer!='local-favorites'
+            BEGIN
+              INSERT OR IGNORE INTO activity_xp(event,day)
+              VALUES(CASE WHEN NEW.kind='fanout' THEN 'group:'||NEW.created_at ELSE NEW.id END,NEW.created_at/86400000);
+            END""")
+    }
+
+    internal fun experience():Long {
+        return readableDatabase.rawQuery("""SELECT COALESCE(SUM(10+5*MIN(n,50)),0)
+            FROM (SELECT COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getLong(0)
+        }
     }
 
     fun addContact(peer: String) {
@@ -773,3 +800,4 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 internal const val VIDEO_BLOCK = 88000
 internal fun LocalMessage.isRoundClip() = kind == "file" && !linked && size in 1L..32000000L &&
     body.matches(Regex("round-[0-9]+[.]mp4"))
+

@@ -170,7 +170,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var transport by remember { mutableStateOf<LanTransport?>(null) }
     val wakeRelay = session.wake
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
+    var points by remember(session.uid){ mutableStateOf<Long?>(null) }
     var historyRevision by remember { mutableStateOf(0) }
+    LaunchedEffect(store,historyRevision) {
+        runCatching { withContext(Dispatchers.IO){store.experience()} }.onSuccess { points=it }
+    }
     var sending by remember { mutableStateOf(false) }
     var storageError by remember { mutableStateOf("") }
     var localFiles by remember { mutableStateOf(emptyList<LocalMessage>()) }
@@ -613,7 +617,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text("ЛОКАЛЬНЫЙ ДОПУСК  •  L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text(points?.let { "АКТИВНОСТЬ  •  L"+activityLevel(it)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
@@ -737,7 +741,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                 }
                             }
-                            else -> SettingsPanel(user, weather, onWeather, onLogout, showOnline, { visible -> showOnline = visible; presencePrefs.edit().putBoolean("visible", visible).apply() }, customWallpaper != null, wallpaperBusy, wallpaperError,
+                            else -> SettingsPanel(points,user, weather, onWeather, onLogout, showOnline, { visible -> showOnline = visible; presencePrefs.edit().putBoolean("visible", visible).apply() }, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {
                                         wallpaperBusy = true
@@ -1150,7 +1154,7 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
+private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
                           showOnline: Boolean, onShowOnline: (Boolean) -> Unit,
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
@@ -1200,6 +1204,7 @@ private fun SettingsPanel(user: org.json.JSONObject, weather: String, onWeather:
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
+            points?.let { ExperienceCard(it) }
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
@@ -1363,5 +1368,35 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
             Icon(icon, null, tint = if(active) Color.Black else Color.White)
         }
         Text(label, color = if (active) White else Muted, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+
+private val milestones=longArrayOf(0,100,350,900,2000)
+private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)
+
+@Composable
+private fun ExperienceCard(points:Long) {
+    val level=activityLevel(points)
+    val start=milestones[level-1]
+    val next=milestones.getOrNull(level)
+    val fraction=if(next==null)1f else (points-start).toFloat()/(next-start)
+    var details by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(12.dp))
+        .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
+        verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        TerminalCode("SCP   //   ЖУРНАЛ АКТИВНОСТИ")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            Text("Уровень L"+level,color=White,fontWeight=FontWeight.Bold)
+            Text("$points XP",color=White,fontFamily=FontFamily.Monospace)
+        }
+        LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().height(6.dp),color=White,trackColor=Color.DarkGray)
+        Text(if(next==null)"Максимальный уровень" else "До L"+(level+1)+" осталось "+(next-points)+" XP",color=Muted,fontSize=13.sp)
+        Text(if(details)"Скрыть правила ↑" else "Как получить опыт ↓",color=White,fontSize=13.sp)
+        if(details) {
+            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Учитываем до 50 отправок за день по UTC.",color=Color.LightGray,fontSize=13.sp)
+            Text(milestones.mapIndexed { i,v -> "L"+(i+1)+" · "+v+" XP" }.joinToString("   /   "),color=White,fontSize=12.sp)
+            Text("Опыт хранится на устройстве. Уровень активности не меняет должность и права доступа.",color=Muted,fontSize=12.sp)
+        }
     }
 }
