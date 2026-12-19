@@ -3,6 +3,8 @@ package com.scp.messenger
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -14,15 +16,15 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 
 internal fun hasLocalPost(user:org.json.JSONObject)=user.optString("role").lowercase() in setOf("sysadmin","system_admin","admin","moderator","mod")
-internal val rankTitles=listOf("СТАЖЁР","АССИСТЕНТ","ИССЛЕДОВАТЕЛЬ","ЭКСПЕРТ","КУРАТОР")
+internal val rankTitles=listOf("АРХИВИСТ ФОНДА","ПОЛЕВОЙ АГЕНТ","ОПЕРАТИВНИК МОГ","ДИРЕКТОР ЗОНЫ","ЧЛЕН СОВЕТА O5")
 @Composable internal fun LevelInfo(){
     var open by remember {mutableStateOf(false)}
     IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Награды уровней")}
-    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Награды за активность")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Каждый уровень открывает новый позывной в личном журнале.")
+    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Звания Фонда")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Звание в личном деле зависит от накопленного опыта.")
             rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+milestones[i]+" XP  /  "+title) }
-            Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Позывные не дают прав управления.")
+            Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Звания не дают прав управления.")
         }
     },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
 }

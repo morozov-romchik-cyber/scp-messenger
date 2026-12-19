@@ -1384,7 +1384,8 @@ private fun ExperienceCard(points:Long) {
     Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(12.dp))
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        TerminalCode("SCP   //   "+rankTitles[level-1]+"  •  300 XP / ДЕНЬ")
+        TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
+        Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text("Уровень L"+level,color=White,fontWeight=FontWeight.Bold)
             Text("$points XP",color=White,fontFamily=FontFamily.Monospace)
