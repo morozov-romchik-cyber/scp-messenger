@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.Base64
 
@@ -51,7 +52,11 @@ internal fun banLabel(until:Long)=when(until){
     var feed by remember{mutableStateOf<JSONObject?>(null)}
     var entries by remember{mutableStateOf(emptyList<JSONObject>())}
     var field by remember{mutableStateOf("")}
-    var code by remember{mutableStateOf("")}
+    var profile by remember(feed){mutableStateOf<JSONObject?>(null)}
+    var show by remember(feed){mutableStateOf(false)}
+    var canCreate by remember{mutableStateOf(false)}
+    var title by remember{mutableStateOf("")}
+    var deadline by remember(feed){mutableLongStateOf(0L)}
     var problem by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var refresh by remember{mutableIntStateOf(0)}
@@ -66,17 +71,28 @@ internal fun banLabel(until:Long)=when(until){
             runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
                 if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
                 else if(result.has("items")){
+                    if(result.has("canCreate"))canCreate=result.optBoolean("canCreate")
+                    profile=result.optJSONObject("profile")
+                    profile?.let{deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
-                } else if(result.has("code"))code=result.getString("code")
-                else {field="";refresh++}
+                }
+                else {field="";title="";refresh++}
             }.onFailure {problem=it.message.orEmpty()}
             busy=false
         }
     }
-    fun encoded()=Base64.getUrlEncoder().withoutPadding().encodeToString(field.trim().toByteArray())
-    fun back(){if(feed==null)exit() else if(!busy){feed=null;field="";code=""}}
+    fun encoded(value:String=field)=Base64.getUrlEncoder().withoutPadding().encodeToString(value.trim().toByteArray())
+    fun back(){if(feed==null)exit() else if(!busy){feed=null;field=""}}
     LaunchedEffect(id,refresh){entries=emptyList();request(if(id==null)"feeds" else "read:"+id)}
+    LaunchedEffect(id,deadline){
+        if(id!=null && deadline>0){
+            delay((deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            profile=null
+            snapshotFlow{busy}.first{!it}
+            if(id==feed?.optString("id"))refresh++
+        }
+    }
     ChatWindow({back()}){
         Surface(Modifier.fillMaxSize()){
             Column(Modifier.fillMaxSize().padding(12.dp)){
@@ -84,7 +100,27 @@ internal fun banLabel(until:Long)=when(until){
                     TextButton(onClick={back()}){Text("Назад")}
                     TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
                 }
-                Text(feed?.optString("title") ?: "Каналы",style=MaterialTheme.typography.titleLarge)
+                Text(feed?.optString("title") ?: "Каналы",modifier=Modifier.clickable(enabled=id!=null){show=true},style=MaterialTheme.typography.titleLarge)
+                if(id!=null)TextButton(onClick={show=true}){Text("Профиль канала  ›")}
+                if(show && id!=null)AlertDialog(onDismissRequest={show=false},title={Text(feed?.optString("title").orEmpty())},text={
+                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        TerminalCode("SCP FOUNDATION  //  CHANNEL")
+                        val p=profile
+                        if(p==null)Text(if(busy)"Загрузка…" else "Обновите канал и сервер")
+                        else{
+                            val fmt=java.text.DateFormat.getDateTimeInstance()
+                            Text("Создатель · @"+p.optString("username"))
+                            Text("Создан · "+if(p.isNull("created"))"дата неизвестна" else fmt.format(java.util.Date(p.optLong("created"))))
+                            Text("Подписчики · "+p.optInt("members")+"    Публикации · "+p.optInt("posts"))
+                            HorizontalDivider()
+                            Text("Код канала • меняется каждые 12 часов")
+                            androidx.compose.foundation.text.selection.SelectionContainer{Text(p.optString("code"),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)}
+                            Text("Следующая смена · "+fmt.format(java.util.Date(p.optLong("expires"))))
+                            Text("По этому коду можно вступить без подтверждения.")
+                            OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,p.optString("code")) else refresh++}){Text("Скопировать код")}
+                        }
+                    }
+                },confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(problem.isNotEmpty())Text(problem)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -92,10 +128,14 @@ internal fun banLabel(until:Long)=when(until){
                     if(id==null || feed?.optInt("mine")==1)item {
                         Column {
                             OutlinedTextField(field,{if(it.length<=(if(id==null)48 else 400))field=it},enabled=!busy,
-                                label={Text(if(id!=null)"Публикация" else if(staff)"Код или название" else "Инвайт-код")})
+                                label={Text(if(id!=null)"Публикация" else "Код канала")})
                             if(id==null){
-                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim())}){Text("Вступить по коду")}
-                                if(staff)OutlinedButton(enabled=!busy && field.isNotBlank(),onClick={request("create:"+encoded())}){Text("Создать канал")}
+                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
+                                if(canCreate){
+                                    HorizontalDivider(Modifier.padding(vertical=10.dp))
+                                    OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
+                                    OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
+                                }else if(!busy)Text("Создание каналов доступно с серверным допуском L3.")
                             }else{
                                 Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
                                 HorizontalDivider(Modifier.padding(vertical=10.dp))
@@ -103,13 +143,7 @@ internal fun banLabel(until:Long)=when(until){
                                 Text("Введите код SCP- из профиля получателя. В SCP-Helper он сможет принять или отклонить приглашение в течение 24 часов.")
                                 OutlinedTextField(agent,{agent=it.trim().uppercase().take(20)},enabled=!busy,singleLine=true,label={Text("Личный код получателя")})
                                 OutlinedButton(enabled=!busy && agent.matches(Regex("SCP-[A-F0-9]{16}")),onClick={request("offer:$id:$agent")}){Text("Пригласить через SCP-Helper")}
-                                OutlinedButton(enabled=!busy,onClick={request("code:"+id)}){Text("Создать одноразовый код канала")}
-                                if(code.isNotBlank()){
-                                    Text("Одноразовый • 24 часа\n"+code)
-                                    TextButton(onClick={
-                                        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("SCP",code))
-                                    }){Text("Копировать")}
-                                }
+
                             }
                         }
                     }

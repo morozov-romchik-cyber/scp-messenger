@@ -14,6 +14,8 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS wipe_marker (slot INTEGER PRIMARY KEY, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS agent_codes (owner TEXT PRIMARY KEY, code TEXT UNIQUE, next INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS helper_mail (id TEXT PRIMARY KEY, dest TEXT, feed TEXT, note TEXT, stamp INTEGER, UNIQUE(dest,feed))");
+ sql.exec("CREATE TABLE IF NOT EXISTS feed_profile (feed TEXT PRIMARY KEY, created INTEGER, code TEXT UNIQUE, expires INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS helper_hidden (owner TEXT PRIMARY KEY, bulletin_id TEXT)");
  sql.exec("CREATE TABLE IF NOT EXISTS feeds (id TEXT PRIMARY KEY, owner TEXT, title TEXT)");
  sql.exec("CREATE TABLE IF NOT EXISTS subscribers (feed TEXT, owner TEXT, PRIMARY KEY(feed,owner))");
  sql.exec("CREATE TABLE IF NOT EXISTS access_codes (code TEXT PRIMARY KEY, feed TEXT, expires INTEGER)");
@@ -50,7 +52,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -103,6 +105,12 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
     const deny=()=>result({error:"forbidden"},403);
+    if(op==="clearbot"){
+      if(sender!==recipient)return deny();
+      sql.exec("DELETE FROM helper_mail WHERE dest=?",sender);
+      sql.exec("INSERT OR REPLACE INTO helper_hidden SELECT ?,id FROM bulletin WHERE slot=1",sender);
+      return result({ok:true});
+    }
     if(["mycode","rotate","inbox","offer","take","skip"].includes(op)){
       if(sender!==recipient)return deny();
       if(op==="mycode"||op==="rotate"){
@@ -115,7 +123,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("INSERT OR REPLACE INTO agent_codes VALUES(?,?,?)",sender,code,next);
         return result({code,unlimited,next:unlimited?0:next});
       }
-      if(op==="inbox")return result({items:rows("SELECT m.id,m.note,m.stamp,f.title,n.username FROM helper_mail m LEFT JOIN feeds f ON f.id=m.feed LEFT JOIN names n ON f.owner=n.fingerprint WHERE dest=? ORDER BY m.rowid DESC LIMIT 60",sender),alert:rows("SELECT detail FROM bulletin WHERE stamp>?",now-86400000)[0]?.detail||""});
+      if(op==="inbox")return result({items:rows("SELECT m.id,m.note,m.stamp,f.title,n.username FROM helper_mail m LEFT JOIN feeds f ON f.id=m.feed LEFT JOIN names n ON f.owner=n.fingerprint WHERE dest=? ORDER BY m.rowid DESC LIMIT 60",sender),alert:rows("SELECT detail FROM bulletin WHERE stamp>? AND NOT EXISTS(SELECT 1 FROM helper_hidden WHERE owner=? AND bulletin_id=bulletin.id)",now-86400000,sender)[0]?.detail||""});
       if(op==="offer"){
         if(!rows("SELECT id FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
         const dest=rows("SELECT owner FROM agent_codes WHERE code=?",data.split(":")[2])[0]?.owner;
@@ -146,9 +154,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("INSERT OR REPLACE INTO wipe_marker VALUES(1,?)",now);
         logAction("wipe");return result({ok:true});
       }
-      if(op==="feeds")return result({items:rows("SELECT id,title,feeds.owner=? AS mine FROM feeds JOIN subscribers ON feed=id WHERE subscribers.owner=? ORDER BY feeds.rowid DESC LIMIT 100",sender,sender)});
+      if(op==="feeds")return result({canCreate:actor.clearance>=3,items:rows("SELECT id,title,feeds.owner=? AS mine FROM feeds JOIN subscribers ON feed=id WHERE subscribers.owner=? ORDER BY feeds.rowid DESC LIMIT 100",sender,sender)});
       if(op==="join"){
-        const code=rows("SELECT feed FROM access_codes WHERE code=?",arg)[0];
+        const code=rows("SELECT feed FROM feed_profile WHERE code=? AND expires>?",arg,now)[0]??rows("SELECT feed FROM access_codes WHERE code=? AND expires>?",arg,now)[0];
         if(!code)return result({error:"invalid_code"},404);
         sql.exec("INSERT OR IGNORE INTO subscribers VALUES(?,?)",code.feed,sender);
         sql.exec("DELETE FROM access_codes WHERE code=?",arg);
@@ -159,23 +167,30 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":").at(-1).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"invalid"},400)}
         if(!text || text.length>(op==="create"?48:400))return result({error:"invalid"},400);
         if(op==="create"){
-          if(rank[actor.role]<3 || count("SELECT COUNT(*) n FROM feeds WHERE owner=?",sender)>=30)return deny();
+          if(actor.clearance<3 || count("SELECT COUNT(*) n FROM feeds WHERE owner=?",sender)>=30)return deny();
           sql.exec("INSERT INTO feeds VALUES(?,?,?)",nonce,sender,text);
           sql.exec("INSERT INTO subscribers VALUES(?,?)",nonce,sender);
+          sql.exec("INSERT INTO feed_profile VALUES(?,?,?,?)",nonce,now,crypto.randomUUID(),now+43200000);
           return result({id:nonce});
         }
         if(!rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
         sql.exec("INSERT INTO posts VALUES(?,?,?)",arg,text,now);
         return result({ok:true});
       }
-      if(op==="code"){
-        if(!rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
-        const code=crypto.randomUUID();
-        sql.exec("INSERT INTO access_codes VALUES(?,?,?)",code,arg,now+86400000);
-        return result({code});
-      }
       if(!rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,sender).length)return deny();
-      return result({items:rows("SELECT body,stamp FROM posts WHERE feed=? ORDER BY rowid DESC LIMIT 30",arg)});
+      const channel=rows("SELECT title,username FROM feeds JOIN names ON fingerprint=owner WHERE id=?",arg)[0];
+      if(!channel)return deny();
+      const period=43200000;
+      let profile=rows("SELECT created,code,expires FROM feed_profile WHERE feed=?",arg)[0];
+      if(!profile || profile.expires<=now){
+        const expires=profile?now+period-((now-profile.expires)%period):now+period;
+        profile={created:profile?.created??null,code:crypto.randomUUID(),expires};
+        sql.exec("INSERT OR REPLACE INTO feed_profile VALUES(?,?,?,?)",arg,profile.created,profile.code,expires);
+      }
+      if(op==="code")return result(profile);
+      return result({profile:{...profile,...channel,serverTime:now,
+        members:count("SELECT COUNT(*) n FROM subscribers WHERE feed=?",arg),
+        posts:count("SELECT COUNT(*) n FROM posts WHERE feed=?",arg)},items:rows("SELECT body,stamp FROM posts WHERE feed=? ORDER BY rowid DESC LIMIT 30",arg)});
     }
     if(["report","o5","alert"].includes(op)){
       if(sender!==recipient || (op==="alert" && rank[actor.role]<4))return deny();
@@ -245,8 +260,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         if(rows("SELECT 1 FROM sqlite_master WHERE name='signals'").length)sql.exec("DELETE FROM signals WHERE sender=? OR recipient=?",recipient,recipient);
         sql.exec("DELETE FROM agent_codes WHERE owner=?",recipient);
         sql.exec("DELETE FROM helper_mail WHERE dest=? OR feed IN (SELECT id FROM feeds WHERE owner=?)",recipient,recipient);
-        for(const table of ["posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
-        for(const table of ["feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
+        for(const table of ["feed_profile","posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
+        for(const table of ["helper_hidden","feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("DELETE FROM personnel WHERE fingerprint=?",recipient);
         sql.exec("DELETE FROM tickets WHERE actor=?",recipient);
         sql.exec("DELETE FROM names WHERE fingerprint=?",recipient);

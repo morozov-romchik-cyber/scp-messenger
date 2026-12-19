@@ -72,11 +72,11 @@ import org.json.JSONObject
     }
     if(!open)return
     val name=user.optString("username")
-    val commands=listOf("/start","/help","/profile","/clearance","/info")
+    val commands=listOf("/start","/help","/profile","/clearance","/info","/clear")
     val rank=rankTitles[level-1]
     fun answer(cmd:String)=when(cmd.substringBefore(" ").lowercase()){
         "/start"->"Добро пожаловать в Фонд, @$name. Я SCP-Helper, служебный бот. Здесь появляются приглашения и ответы по обращениям. Введите /help или выберите команду."
-        "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — справка терминала\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
+        "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — справка терминала\n/clear — очистить чат бота\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
         "/profile"->"@$name\n"+user.optString("role","user").uppercase()+" · L$level · $xp XP\n$rank"
         "/clearance"->"L$level · $rank\nОпыт · $xp XP\nДопуск профиля · L"+user.optInt("clearance_level",1)+(milestones.getOrNull(level)?.let{"\nДо порога L"+(level+1)+" по опыту · "+(it-xp)+" XP"}?:"\nМаксимальный уровень")
         "/info"->"SCP FOUNDATION  //  ANDROID\nL$level · $rank · $xp XP\n\nЗа доставку сообщения или файла +5 XP. Первая доставка дня даёт ещё 10 XP. Групповая отправка считается один раз. До 300 XP за день по UTC.\n\n"+milestones.mapIndexed{i,n->"L"+(i+1)+" · "+rankTitles[i]+" · $n XP"}.joinToString("\n")+"\n\nПрава персонала выдаются отдельно. Никому не передавайте пароль или коды восстановления."
@@ -90,7 +90,10 @@ import org.json.JSONObject
     var busy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val scroll=rememberLazyListState()
+    var confirmClear by remember{mutableStateOf(false)}
+    var typing by remember{mutableStateOf<Job?>(null)}
     fun send(cmd:String){
+        if(cmd.equals("/clear",true)){confirmClear=true;draft="";return}
         lines.add(cmd to answer(cmd));draft=""
         if(lines.size>50)lines.removeAt(0)
         scope.launch{scroll.scrollToItem(0)}
@@ -100,9 +103,11 @@ import org.json.JSONObject
         busy=true;status=""
         scope.launch{
             runCatching{withContext(Dispatchers.IO){
+                if(op=="clearbot"){personnel(uid,null,op);return@withContext JSONObject()}
                 if(op!="inbox")personnel(uid,null,op)
                 personnel(uid,null,"inbox")
             }}.onSuccess{
+                if(op=="clearbot"){lines.clear();draft="";status="Чат очищен"}
                 val a=it.optJSONArray("items")
                 mail=List(a?.length()?:0){i->a!!.getJSONObject(i)}
                 alert=it.optString("alert")
@@ -117,6 +122,9 @@ import org.json.JSONObject
         sync("inbox")
     }
     ChatWindow({open=false}){
+        if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить SCP-Helper?")},text={Text("История команд, ответы и ожидающие приглашения будут удалены. Текущее объявление скроется для вас. Подписки сохранятся.")},
+            confirmButton={Button(enabled=!busy,onClick={confirmClear=false;sync("clearbot")}){Text("Очистить")}},
+            dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
         Surface(Modifier.fillMaxSize()){
             Column(Modifier.fillMaxSize().padding(12.dp)){
                 Row{TextButton(onClick={open=false}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
@@ -128,7 +136,7 @@ import org.json.JSONObject
                 if(busy)LinearProgressIndicator()
                 if(status!="")Text(status)
                 LazyColumn(Modifier.weight(1f),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    item{Text(lines.last().second,Modifier.padding(vertical=10.dp))}
+                    if(lines.isNotEmpty())item{Text(lines.last().second,Modifier.padding(vertical=10.dp))}
                     if(alert!="")item{Text("Оповещение Фонда\n"+alert)}
                     items(mail.size){i->
                         val m=mail[i]
@@ -143,10 +151,19 @@ import org.json.JSONObject
                             }
                         }
                     }
-                    items(lines.size-1){i->val entry=lines[lines.lastIndex-i-1];Text(entry.first+"\n"+entry.second)}
+                    items((lines.size-1).coerceAtLeast(0)){i->val entry=lines[lines.lastIndex-i-1];Text(entry.first+"\n"+entry.second)}
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={send(cmd)}){Text(cmd)}}}
-                Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
+                Row(Modifier.horizontalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={
+                    typing?.cancel()
+                    typing=scope.launch{
+                        draft=""
+                        for(letter in cmd){draft+=letter;delay(55)}
+                        delay(100)
+                        send(cmd)
+                        typing=null
+                    }
+                }){Text(cmd)}}}
+                Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{typing?.cancel();typing=null;draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=typing==null && draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
             }
         }
     }
