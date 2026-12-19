@@ -13,6 +13,8 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }};
   const tx = fn => { db.exec("BEGIN"); try { const r=fn(); db.exec("COMMIT"); return r; } catch(e) { db.exec("ROLLBACK"); throw e; }};
   db.exec("CREATE TABLE names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+  db.exec("CREATE TABLE posts(feed TEXT,body TEXT,stamp INTEGER)");
+  initRelay(sql);
   initRelay(sql);
   function device(name) {
     const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
@@ -151,6 +153,15 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(b,b,"post:"+feed+":"+encode("test"))).status,403);
   await staff(a,a,"post:"+feed+":"+encode("test"));
   assert.equal((await staff(b,b,"read:"+feed)).body.items[0].body,"test");
+  const editor="editor:"+feed+":bbb:";
+  assert.equal((await staff(c,c,editor+encode("Агент"))).status,403);
+  assert.equal((await staff(a,a,editor+encode("Агент"))).status,200);
+  assert.equal((await staff(b,b,"post:"+feed+":"+encode("Фото"))).status,200);
+  const view=(await staff(c,c,"read:"+feed)).body;
+  assert.equal(view.items[0].byline,"Помощник · Агент");
+  assert.deepEqual(view.profile.editors,[]);
+  assert.equal((await staff(a,a,editor+"-")).status,200);
+  assert.equal((await staff(b,b,"post:"+feed+":"+encode("Фото"))).status,403);
   await staff(a,b,"ban:17");
   assert.equal((await call(b,"poll")).body.until,now+17*60000);
   now+=17*60000;

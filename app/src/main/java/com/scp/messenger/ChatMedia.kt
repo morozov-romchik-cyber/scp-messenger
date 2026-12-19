@@ -30,40 +30,74 @@ internal fun LocalMessage.visual():Boolean = kind=="file" && !isRoundClip() &&
     body.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp","bmp","heif","heic","gif","avif","mp4","webm","mkv","mov","3gp","m4v") &&
     state !in setOf("file_deleted","file_delete_pending","hidden","revoked","source_unavailable")
 
-// Unlink before writing any plaintext. Only the open descriptor remains.
-private fun <T> readMedia(dir:File,store:LocalStore,item:LocalMessage,block:(FileDescriptor)->T):T {
-    val tmp=File.createTempFile("view-", ".tmp",dir)
+private class MemoryClip(private val data:ByteArray):android.media.MediaDataSource(){
+    override fun getSize()=data.size.toLong()
+    override fun close(){}
+    override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int{
+        if(position<0 || position>=data.size)return -1
+        val n=minOf(size,data.size-position.toInt())
+        data.copyInto(buffer,offset,position.toInt(),position.toInt()+n)
+        return n
+    }
+}
+private fun bytes(store:LocalStore,item:LocalMessage):ByteArray{
+    require(item.size in 1..16777216L)
+    val out=ByteArrayOutputStream(item.size.toInt())
+    store.writeAttachment(item,out)
+    return out.toByteArray().also{require(it.size.toLong()==item.size)}
+}
+private fun <T> largeFile(ctx:android.content.Context,store:LocalStore,item:LocalMessage,block:(FileDescriptor)->T):T{
+    if(item.linked){
+        val uri=store.originalUri(item)
+        ctx.contentResolver.openFileDescriptor(uri,"r")?.use{return block(it.fileDescriptor)}
+    }
+    val tmp=File.createTempFile("scp-media-", ".tmp",ctx.cacheDir)
     try{
-        return RandomAccessFile(tmp,"rw").use { file->
-            check(tmp.delete())
-            store.writeAttachment(item,object:OutputStream(){
-                override fun write(b:Int)=file.write(b)
-                override fun write(b:ByteArray,off:Int,len:Int)=file.write(b,off,len)
-            })
-            file.seek(0)
-            block(file.fd)
+        FileInputStream(tmp).use{input->
+            FileOutputStream(tmp).use{out->
+                check(tmp.delete())
+                store.writeAttachment(item,out)
+            }
+            return block(input.fd)
         }
     }finally{tmp.delete()}
 }
-private fun picture(fd:FileDescriptor,edge:Int,video:Boolean):Bitmap?{
+private fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMessage,edge:Int,video:Boolean):Bitmap?{
     if(video){
         val r=MediaMetadataRetriever()
         try{
-            r.setDataSource(fd)
-            val w=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:1
-            val h=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:1
-            val scale=edge.toFloat()/maxOf(w,h,1)
-            if(android.os.Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,(w*scale).toInt().coerceAtLeast(1),(h*scale).toInt().coerceAtLeast(1))
+            if(item.size in 1..16777216L)r.setDataSource(MemoryClip(bytes(store,item)))
+            else largeFile(ctx,store,item){r.setDataSource(it)}
+            if(android.os.Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(-1,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,edge,edge)
             return r.frameAtTime
         }finally{r.release()}
     }
+    if(item.size !in 1..16777216L)return largeFile(ctx,store,item){fd->
+        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFileDescriptor(fd,null,options)
+        while(maxOf(options.outWidth,options.outHeight)/options.inSampleSize>edge)options.inSampleSize*=2
+        options.inJustDecodeBounds=false
+        android.system.Os.lseek(fd,0L,android.system.OsConstants.SEEK_SET)
+        BitmapFactory.decodeFileDescriptor(fd,null,options)
+    }
+    val data=bytes(store,item)
+    if(android.os.Build.VERSION.SDK_INT>=28){
+        runCatching{
+            val src=android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))
+            android.graphics.ImageDecoder.decodeBitmap(src){decoder,info,_->
+                decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val max=maxOf(info.size.width,info.size.height)
+                if(max>edge)decoder.setTargetSize((info.size.width.toLong()*edge/max).toInt().coerceAtLeast(1),(info.size.height.toLong()*edge/max).toInt().coerceAtLeast(1))
+            }
+        }.getOrNull()?.let{return it}
+    }
     val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-    BitmapFactory.decodeFileDescriptor(fd,null,opts)
+    BitmapFactory.decodeByteArray(data,0,data.size,opts)
     while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>edge)opts.inSampleSize*=2
     opts.inJustDecodeBounds=false
-    val bmp=BitmapFactory.decodeFileDescriptor(fd,null,opts)?:return null
-    val degrees=runCatching{when(android.media.ExifInterface(fd).getAttributeInt("Orientation",1)){6->90;3->180;8->270;else->0}}.getOrDefault(0)
-    return if(degrees==0)bmp else Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,android.graphics.Matrix().apply{postRotate(degrees.toFloat())},true)
+    val bmp=BitmapFactory.decodeByteArray(data,0,data.size,opts)?:return null
+    val rotation=runCatching{when(android.media.ExifInterface(ByteArrayInputStream(data)).getAttributeInt("Orientation",1)){6->90;3->180;8->270;else->0}}.getOrDefault(0)
+    return if(rotation==0)bmp else Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,android.graphics.Matrix().apply{postRotate(rotation.toFloat())},true)
 }
 
 @Composable internal fun ChatMedia(store:LocalStore,item:LocalMessage,download:()->Unit){
@@ -89,7 +123,7 @@ private fun picture(fd:FileDescriptor,edge:Int,video:Boolean):Bitmap?{
     }
     var thumb by remember(item.id){mutableStateOf<Bitmap?>(null)}
     LaunchedEffect(item.id){
-        thumb=withContext(Dispatchers.IO){runCatching{readMedia(ctx.cacheDir,store,item){picture(it,512,video)}}.getOrNull()}
+        thumb=withContext(Dispatchers.IO){runCatching{preview(ctx,store,item,512,video)}.getOrNull()}
     }
     Box(Modifier.width(242.dp).heightIn(min=100.dp,max=260.dp).background(androidx.compose.ui.graphics.Color.Black).clickable{full=true},contentAlignment=Alignment.Center){
         thumb?.let{Image(it.asImageBitmap(),title,Modifier.fillMaxWidth())}
@@ -116,13 +150,14 @@ private fun picture(fd:FileDescriptor,edge:Int,video:Boolean):Bitmap?{
                 else {
                     var image by remember{mutableStateOf(thumb)}
                     var loading by remember{mutableStateOf(true)}
+                    var reason by remember{mutableStateOf("Формат не поддерживается")}
                     LaunchedEffect(item.id){
-                        image=withContext(Dispatchers.IO){runCatching{readMedia(ctx.cacheDir,store,item){picture(it,3072,false)}}.getOrNull()}?:thumb
+                        image=withContext(Dispatchers.IO){runCatching{preview(ctx,store,item,2560,false)}.onFailure{reason=if(it is LocalStore.SourceUnavailable)"Исходный файл недоступен" else it.javaClass.simpleName}.getOrNull()}?:thumb
                         loading=false
                     }
                     val bitmap=image
                     if(bitmap!=null)Image(bitmap.asImageBitmap(),title,layer.fillMaxSize())
-                    else if(loading)CircularProgressIndicator() else Text("Не удалось открыть фото")
+                    else if(loading)CircularProgressIndicator() else Text("Не удалось открыть фото • "+reason,color=androidx.compose.ui.graphics.Color.White)
                 }
             }
             Text("Разведите пальцы для увеличения",Modifier.padding(12.dp))
@@ -152,8 +187,13 @@ private fun picture(fd:FileDescriptor,edge:Int,video:Boolean):Bitmap?{
     LaunchedEffect(player){
         var fd:android.os.ParcelFileDescriptor?=null
         try{
-            withContext(Dispatchers.IO){readMedia(ctx.cacheDir,store,item){fd=android.os.ParcelFileDescriptor.dup(it)}}
-            player.setDataSource(requireNotNull(fd).fileDescriptor)
+            if(item.size in 1..16777216L){
+                val clip=withContext(Dispatchers.IO){MemoryClip(bytes(store,item))}
+                player.setDataSource(clip)
+            }else{
+                withContext(Dispatchers.IO){largeFile(ctx,store,item){fd=android.os.ParcelFileDescriptor.dup(it)}}
+                player.setDataSource(requireNotNull(fd).fileDescriptor,0L,item.size)
+            }
             player.prepareAsync()
         }catch(e:Exception){error=true}finally{fd?.close()}
     }

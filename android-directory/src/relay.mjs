@@ -19,7 +19,9 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS feeds (id TEXT PRIMARY KEY, owner TEXT, title TEXT)");
  sql.exec("CREATE TABLE IF NOT EXISTS subscribers (feed TEXT, owner TEXT, PRIMARY KEY(feed,owner))");
  sql.exec("CREATE TABLE IF NOT EXISTS access_codes (code TEXT PRIMARY KEY, feed TEXT, expires INTEGER)");
- sql.exec("CREATE TABLE IF NOT EXISTS posts (feed TEXT, body TEXT, stamp INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS editors (feed TEXT, person TEXT, nickname TEXT, PRIMARY KEY(feed,person))");
+ sql.exec("CREATE TABLE IF NOT EXISTS posts (feed TEXT, body TEXT, stamp INTEGER, byline TEXT)");
+ if(!sql.exec("PRAGMA table_info(posts)").toArray().some(c=>c.name==="byline"))sql.exec("ALTER TABLE posts ADD COLUMN byline TEXT");
  sql.exec("CREATE TABLE IF NOT EXISTS suspensions (owner TEXT PRIMARY KEY, until_ms INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, actor TEXT, kind TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS bulletin (slot INTEGER PRIMARY KEY, id TEXT, detail TEXT, stamp INTEGER)");
@@ -52,7 +54,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -143,7 +145,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       sql.exec("DELETE FROM helper_mail WHERE id=?",arg);
       return result({ok:true});
     }
-    if(["feeds","join","create","post","code","read","wipe"].includes(op)){
+    if(["editor","feeds","join","create","post","code","read","wipe"].includes(op)){
       if(recipient!==sender)return deny();
       if(op==="wipe"){
         if(sender!==root)return deny();
@@ -162,6 +164,20 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("DELETE FROM access_codes WHERE code=?",arg);
         return result({ok:true});
       }
+      if(op==="editor"){
+        if(!rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
+        const [,,name,value]=data.split(":");
+        const person=rows("SELECT fingerprint FROM names JOIN subscribers ON owner=fingerprint WHERE feed=? AND username=?",arg,name)[0]?.fingerprint;
+        if(!person || sender===person)return result({error:"subscriber"},404);
+        if(value==="-")sql.exec("DELETE FROM editors WHERE person=? AND feed=?",person,arg);
+        else{
+          let nick;
+          try{nick=new TextDecoder("utf-8",{fatal:true}).decode(bytes(value.replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"nickname"},400)}
+          if(!nick || nick.length>32 || /[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(nick))return result({error:"nickname"},400);
+          sql.exec("INSERT OR REPLACE INTO editors VALUES(?,?,?)",arg,person,nick);
+        }
+        return result({ok:true});
+      }
       if(op==="create" || op==="post"){
         let text;
         try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":").at(-1).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"invalid"},400)}
@@ -173,12 +189,14 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
           sql.exec("INSERT INTO feed_profile VALUES(?,?,?,?)",nonce,now,crypto.randomUUID(),now+43200000);
           return result({id:nonce});
         }
-        if(!rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
-        sql.exec("INSERT INTO posts VALUES(?,?,?)",arg,text,now);
+        const owner=rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length;
+        const nick=rows("SELECT nickname FROM editors JOIN subscribers USING(feed) WHERE feed=? AND person=? AND owner=person",arg,sender)[0]?.nickname;
+        if(!owner&&!nick)return deny();
+        sql.exec("INSERT INTO posts(feed,body,stamp,byline) VALUES(?,?,?,?)",arg,text,now,owner?"Создатель":"Помощник · "+nick);
         return result({ok:true});
       }
       if(!rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,sender).length)return deny();
-      const channel=rows("SELECT title,username FROM feeds JOIN names ON fingerprint=owner WHERE id=?",arg)[0];
+      const channel=rows("SELECT title,username,owner=? AS mine FROM feeds JOIN names ON fingerprint=owner WHERE id=?",sender,arg)[0];
       if(!channel)return deny();
       const period=43200000;
       let profile=rows("SELECT created,code,expires FROM feed_profile WHERE feed=?",arg)[0];
@@ -189,8 +207,10 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       }
       if(op==="code")return result(profile);
       return result({profile:{...profile,...channel,serverTime:now,
+        editor:rows("SELECT nickname FROM editors WHERE feed=? AND person=?",arg,sender)[0]?.nickname||"",
+        editors:channel.mine?rows("SELECT username,nickname FROM editors JOIN names ON fingerprint=person WHERE feed=? ORDER BY username LIMIT 100",arg):[],
         members:count("SELECT COUNT(*) n FROM subscribers WHERE feed=?",arg),
-        posts:count("SELECT COUNT(*) n FROM posts WHERE feed=?",arg)},items:rows("SELECT body,stamp FROM posts WHERE feed=? ORDER BY rowid DESC LIMIT 30",arg)});
+        posts:count("SELECT COUNT(*) n FROM posts WHERE feed=?",arg)},items:rows("SELECT body,stamp,byline FROM posts WHERE feed=? ORDER BY rowid DESC LIMIT 30",arg)});
     }
     if(["report","o5","alert"].includes(op)){
       if(sender!==recipient || (op==="alert" && rank[actor.role]<4))return deny();
@@ -260,7 +280,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         if(rows("SELECT 1 FROM sqlite_master WHERE name='signals'").length)sql.exec("DELETE FROM signals WHERE sender=? OR recipient=?",recipient,recipient);
         sql.exec("DELETE FROM agent_codes WHERE owner=?",recipient);
         sql.exec("DELETE FROM helper_mail WHERE dest=? OR feed IN (SELECT id FROM feeds WHERE owner=?)",recipient,recipient);
-        for(const table of ["feed_profile","posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
+        sql.exec("DELETE FROM editors WHERE person=?",recipient);
+        for(const table of ["editors","feed_profile","posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
         for(const table of ["helper_hidden","feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("DELETE FROM personnel WHERE fingerprint=?",recipient);
         sql.exec("DELETE FROM tickets WHERE actor=?",recipient);

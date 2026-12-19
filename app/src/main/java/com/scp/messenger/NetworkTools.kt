@@ -50,7 +50,7 @@ internal fun banLabel(until:Long)=when(until){
 
 @Composable private fun ChannelBrowser(uid:String,staff:Boolean,exit:()->Unit){
     var feed by remember{mutableStateOf<JSONObject?>(null)}
-    var entries by remember{mutableStateOf(emptyList<JSONObject>())}
+    var entries by remember(feed){mutableStateOf(emptyList<JSONObject>())}
     var field by remember{mutableStateOf("")}
     var profile by remember(feed){mutableStateOf<JSONObject?>(null)}
     var show by remember(feed){mutableStateOf(false)}
@@ -62,6 +62,8 @@ internal fun banLabel(until:Long)=when(until){
     var refresh by remember{mutableIntStateOf(0)}
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
+    var handle by remember(feed){mutableStateOf("")}
+    var nickname by remember(feed){mutableStateOf("")}
     var agent by remember(feed){mutableStateOf("")}
     val id=feed?.optString("id")
     fun request(action:String){
@@ -69,7 +71,8 @@ internal fun banLabel(until:Long)=when(until){
         busy=true;problem=""
         scope.launch {
             runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
-                if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
+                if(action.startsWith("editor:")){handle="";nickname="";refresh++}
+                else if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
                 else if(result.has("items")){
                     if(result.has("canCreate"))canCreate=result.optBoolean("canCreate")
                     profile=result.optJSONObject("profile")
@@ -78,7 +81,7 @@ internal fun banLabel(until:Long)=when(until){
                     entries=List(list.length()){list.getJSONObject(it)}
                 }
                 else {field="";title="";refresh++}
-            }.onFailure {problem=it.message.orEmpty()}
+            }.onFailure {problem=if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
             busy=false
         }
     }
@@ -123,9 +126,12 @@ internal fun banLabel(until:Long)=when(until){
                 },confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(problem.isNotEmpty())Text(problem)
+                val visibleRows=entries
+                val owner=feed?.optInt("mine")==1
+                val alias=profile?.optString("editor").orEmpty()
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
-                    if(id==null || feed?.optInt("mine")==1)item {
+                    if(id==null || owner || alias.isNotBlank())item {
                         Column {
                             OutlinedTextField(field,{if(it.length<=(if(id==null)48 else 400))field=it},enabled=!busy,
                                 label={Text(if(id!=null)"Публикация" else "Код канала")})
@@ -139,20 +145,41 @@ internal fun banLabel(until:Long)=when(until){
                             }else{
                                 Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
                                 HorizontalDivider(Modifier.padding(vertical=10.dp))
+                                if(!owner)Text("Ваша подпись · Помощник · "+alias)
+                                if(owner){
                                 Text("Пригласить в канал «"+feed?.optString("title")+"»")
                                 Text("Введите код SCP- из профиля получателя. В SCP-Helper он сможет принять или отклонить приглашение в течение 24 часов.")
                                 OutlinedTextField(agent,{agent=it.trim().uppercase().take(20)},enabled=!busy,singleLine=true,label={Text("Личный код получателя")})
                                 OutlinedButton(enabled=!busy && agent.matches(Regex("SCP-[A-F0-9]{16}")),onClick={request("offer:$id:$agent")}){Text("Пригласить через SCP-Helper")}
+                                HorizontalDivider(Modifier.padding(vertical=10.dp))
+                                Text("Помощники канала",style=MaterialTheme.typography.titleMedium)
+                                Text("Помощник может публиковать записи. Укажите ник подписчика и подпись для его новых публикаций.")
+                                OutlinedTextField(handle,{handle=it.trim().removePrefix("@").lowercase().take(32)},label={Text("@ник подписчика")},singleLine=true)
+                                OutlinedTextField(nickname,{nickname=it.take(32)},label={Text("Прозвище")},singleLine=true)
+                                val valid=handle.matches(Regex("[a-z0-9_]{3,32}"))
+                                Button(enabled=!busy && valid && nickname.isNotBlank(),onClick={request("editor:$id:$handle:"+encoded(nickname))}){Text("Назначить или переименовать")}
+                                profile?.optJSONArray("editors")?.let{arr->
+                                    for(i in 0 until arr.length()){
+                                        val person=arr.optJSONObject(i)?:continue
+                                        val name=person.optString("username")
+                                        Row{
+                                            TextButton(enabled=!busy,onClick={handle=name;nickname=person.optString("nickname")},modifier=Modifier.weight(1f)){Text("@"+name+" · "+person.optString("nickname"))}
+                                            TextButton(enabled=!busy,onClick={request("editor:$id:$name:-")}){Text("Снять")}
+                                        }
+                                    }
+                                }
+                                }
 
                             }
                         }
                     }
-                    items(entries.size){ i->
-                        val row=entries[i]
+                    items(visibleRows.size){ i->
+                        val row=visibleRows[i]
                         if(id==null)OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={field="";feed=row}){Text(row.optString("title"))}
                         else OutlinedCard(Modifier.fillMaxWidth()){
                             Column(Modifier.padding(12.dp)){
-                                TerminalCode(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.getLong("stamp"))))
+                                if(row.optLong("stamp")>0)TerminalCode(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.optLong("stamp"))))
+                                if(!row.isNull("byline"))Text(row.optString("byline"),style=MaterialTheme.typography.labelLarge)
                                 Text(row.optString("body"))
                             }
                         }
