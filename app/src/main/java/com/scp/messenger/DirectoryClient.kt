@@ -8,6 +8,7 @@ import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
 internal data class DirectoryEntry(val username: String, val fingerprint: String, val role:String? = null, val clearance:Int = 1)
+internal class RemovedAccount:IllegalStateException("Сетевой аккаунт удалён")
 internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTORY_ORIGIN) {
     val configured: Boolean get() = origin.isNotBlank()
 
@@ -111,10 +112,11 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         val (status, body) = request("/v1/claim", identity.directoryClaim(name))
         when (status) {
             409 -> throw NameUnavailable()
-            403 -> if (body.optString("error") == "reserved_username") throw NameUnavailable()
+            403 -> if(body.optString("error")=="removed") throw RemovedAccount() else if (body.optString("error") == "reserved_username") throw NameUnavailable()
                    else error("Сервер отклонил регистрацию (HTTP 403)")
         }
         require(status == 200 || status == 201) { "Не удалось подтвердить никнейм (HTTP $status)" }
         return entry(body, name).also { require(it.fingerprint == identity.fingerprint) }
     }
 }
+

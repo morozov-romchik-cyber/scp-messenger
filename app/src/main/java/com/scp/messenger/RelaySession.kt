@@ -23,6 +23,8 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     private var worker: Job? = null
     private var ui = false
     private var service = false
+    val bans=MutableStateFlow<Map<String,Long>>(emptyMap())
+    val expelled=MutableStateFlow(0L)
     val announcement=MutableStateFlow("")
     val view = MutableStateFlow(RelayView())
     val wake = Channel<Unit>(Channel.CONFLATED)
@@ -68,7 +70,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         }
         runCatching { networks?.registerDefaultNetworkCallback(callback) }
         try {
-            while (currentCoroutineContext().isActive) {
+            while (currentCoroutineContext().isActive && expelled.value==0L) {
                 val pause = try {
                     val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
                     if (reconnect.getAndSet(false)) relay.reconnect()

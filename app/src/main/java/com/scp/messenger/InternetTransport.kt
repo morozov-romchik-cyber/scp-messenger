@@ -24,7 +24,7 @@ import javax.crypto.spec.SecretKeySpec
  * Short voice notes fit one encrypted envelope. Larger attachments use LAN.
  */
 internal class InternetTransport(
-    accountId: String,
+    private val accountId: String,
     private val username: String,
     private val directory: DirectoryClient,
     private val trust: TrustedPeers,
@@ -151,6 +151,14 @@ internal class InternetTransport(
         b.put("signature",sign(b))
         check(clock() >= blockedUntil) { "Сервер занят, повторим автоматически" }
         val result = directory.request("/v1/relay",b,262144)
+        if(result.first==403) {
+            val reply=result.second
+            val subject=reply.optString("subject")
+            if(reply.optString("error") in setOf("blocked","removed") && (subject==identity.fingerprint || (subject.isEmpty() && action in setOf("poll","quiet","key")))) {
+                store.expel(if(reply.optString("error")=="removed") -2L else reply.optLong("until",-1))
+                error("Доступ закрыт")
+            }
+        }
         recent.addLast(clock())
         while (recent.isNotEmpty() && clock() - recent.first > 60000L) recent.removeFirst()
         if (result.first == 429 && result.second.optString("error") == "mailbox_full") {
@@ -214,7 +222,8 @@ internal class InternetTransport(
     }
     private fun ensureReady(){
         if(ready)return
-        networkName = directory.register(username,identity).username
+        try {networkName = directory.register(username,identity).username}
+        catch(e:RemovedAccount){store.expel(-2L);throw e}
         val (status,response)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
         require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true
@@ -282,6 +291,10 @@ internal class InternetTransport(
         } else first
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
         quietSupported = response.optBoolean("quietSupported")
+        val limits=response.optJSONObject("bans")
+        if(limits!=null) RelaySession.current()?.takeIf {it.uid==accountId}?.bans?.value=limits.keys().asSequence().associateWith{limits.optLong(it)}
+        val cleaned=store.clearBefore(response.optLong("wipe"))
+        if(cleaned)historyChanged=true
         response.optJSONObject("bulletin")?.let { store.bulletin(it) }
         updateContacts(response)
         canChain = response.optBoolean("ackNext")
@@ -334,7 +347,7 @@ internal class InternetTransport(
                 val data=JSONObject(payload.getString("body"))
                 val room=Room.parse(data)
                 if (identity.fingerprint in room.members && sender in room.members && data.getString("sender")==sender) {
-                    store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"))
+                    store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"))
                     historyChanged=true
                     queueReceipt(sender,id)
                 }

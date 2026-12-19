@@ -47,7 +47,7 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String,openFile:(LocalMessage)->Unit) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -75,6 +75,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
     }
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        ChannelButton(session.uid,Modifier.weight(1f),false)
         TerminalKey("01  //  COMMS","Группы · "+rooms.size,Modifier.weight(1f)){open=true}
     }
     if(!open)return
@@ -140,6 +141,18 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
         return
     }
+    val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){ uri->
+        if(uri!=null && !busy){
+            busy=true
+            scope.launch {
+                runCatching{withContext(Dispatchers.IO){store.groupFile(current,me,uri)}}
+                    .onSuccess{failure="";refresh++;session.wake.trySend(Unit)}
+                    .onFailure{failure="Не удалось прикрепить файл"}
+                busy=false
+            }
+        }
+    }
+    val bans by session.bans.collectAsState()
     val names=contacts.associate { it.id to it.username }
     fun member(id:String)=if(id==me)"Вы" else names[id]?.let { "@"+it } ?: "ID "+id.take(10)
     val missing=current.members.any { it!=me && it !in names }
@@ -184,8 +197,20 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
                             Column(Modifier.widthIn(max=280.dp).background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
-                                if(!mine)Text(member(line.optString("sender")),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
+                                if(!mine)Text(member(line.optString("sender"))+(bans[line.optString("sender")]?.let{" • "+banLabel(it)} ?: ""),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
                                 Text(line.optString("text"),color=if(mine)Color.Black else Color.White)
+                                val fileId=line.optString("attachment")
+                                if(fileId.isNotBlank()){
+                                    val sender=if(mine)line.optString("destination") else line.optString("sender")
+                                    var file by remember(row.id){mutableStateOf<LocalMessage?>(null)}
+                                    LaunchedEffect(row.id,revision,refresh){
+                                        file=withContext(Dispatchers.IO){store.message(sender,fileId)?.takeIf {it.kind=="file" && it.outgoing==mine}}
+                                    }
+                                    val f=file
+                                    TextButton(enabled=f!=null && f.state!="download_requested",onClick={if(f!=null)openFile(f)}){
+                                        Text(when(f?.state){null->"Ожидание файла";"download_requested"->"Загрузка…";"offered","download_unavailable"->"Скачать";else->if(mine)"Открыть" else "Сохранить"},color=if(mine)Color.Black else Color.White)
+                                    }
+                                }
                                 Text(time.format(java.util.Date(row.createdAt)),Modifier.align(Alignment.End),fontSize=11.sp,color=if(mine)Color.DarkGray else muted)
                             }
                         }
@@ -194,6 +219,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             }
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
             Row(Modifier.fillMaxWidth().background(panel).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(enabled=!busy && !missing,onClick={picker.launch(arrayOf("*/*"))}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
                 OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=4,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={
                     val text=draft
@@ -216,7 +242,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             Text("Сообщений на устройстве · "+rows.size,color=Color.White)
             HorizontalDivider()
             TerminalCode("УЧАСТНИКИ   //   "+current.members.size)
-            current.members.forEach { Text(member(it),color=Color.White) }
+            current.members.forEach { Text(member(it)+(bans[it]?.let{t->" • "+banLabel(t)} ?: ""),color=Color.White) }
         }
     },confirmButton={TextButton(onClick={profile=false}){Text("Закрыть",color=Color.White)}})
 }

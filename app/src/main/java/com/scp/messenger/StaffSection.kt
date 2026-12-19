@@ -56,6 +56,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         var ghost by remember{mutableStateOf(prefs.getBoolean("ghost",false))}
         Text("Режим «Призрак»")
         Switch(ghost,{ghost=it;prefs.edit().putBoolean("ghost",it).apply();RelaySession.current()?.wake?.trySend(Unit)})
+        ArchiveControls(uid,actor=="sysadmin")
         Text("Скрывает присутствие, набор текста и новые отметки прочтения на этом телефоне. Статус сети исчезнет в течение 45 секунд.")
         return
     }
@@ -67,6 +68,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                 store.rooms().map { it.title+"  •  "+it.members.size+" чел." }
             }}.getOrDefault(emptyList())}
         }
+        ChannelButton(uid,Modifier.fillMaxWidth(),true)
         Text("Группы на этом устройстве · "+list.size)
         list.forEach {Text(it);HorizontalDivider()}
         return

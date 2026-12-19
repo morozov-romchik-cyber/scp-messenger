@@ -34,6 +34,7 @@ export class Registry extends DurableObject {
       try {name=normalize(url.searchParams.get("username"));} catch {return json({error:"invalid_username"},400);}
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
       if (!row) return json({error:"not_found"},404);
+      purgeRelay(this.sql,Date.now());
       const staff=this.sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",row.fingerprint).toArray()[0];
       const isOwner=ownerFingerprint(this.env.ADMIN_FINGERPRINT)===row.fingerprint;
       return json({...row,role:isOwner?"sysadmin":staff?.role??"user",clearance:isOwner?5:staff?.clearance??1});
@@ -48,6 +49,7 @@ export class Registry extends DurableObject {
     if(request.method==="POST" && url.pathname==="/v1/signal") {
       let body;
       try {body=await smallJson(request,24576);} catch {return json({error:"invalid_signal"},400);}
+      purgeRelay(this.sql,Date.now());
       for (const who of [body?.sender,body?.recipient]) {
         if(typeof who==="string" && who!==ownerFingerprint(this.env.ADMIN_FINGERPRINT) && this.sql.exec("SELECT 1 FROM personnel WHERE fingerprint=? AND blocked=1",who).toArray().length) return json({error:"blocked"},403);
       }
@@ -59,6 +61,7 @@ export class Registry extends DurableObject {
     if(request.method==="POST" && url.pathname==="/v1/claim") {
       let claim;
       try {claim=await verifyClaim(await smallJson(request));} catch {return json({error:"invalid_claim"},400);}
+      if(this.sql.exec("SELECT 1 FROM removed_accounts WHERE owner=?",claim.fingerprint).toArray().length)return json({error:"removed"},403);
       // The operator must explicitly reserve administrative names for a known public key.
       if(["admin","sysadmin","moderator","helper"].includes(claim.username) && ownerFingerprint(this.env.ADMIN_FINGERPRINT)!==claim.fingerprint)
         return json({error:"reserved_username"},403);

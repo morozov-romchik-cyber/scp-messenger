@@ -1,0 +1,160 @@
+package com.scp.messenger
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.util.Base64
+
+internal fun banLabel(until:Long)=when(until){
+    -2L->"Сетевой аккаунт удалён"
+    -1L->"🚫 Заблокирован навсегда"
+    else->"🚫 Заблокирован до "+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(until))
+}
+
+@Composable internal fun LockNotice(limit:Long,uid:String,unlock:()->Unit){
+    var retry by remember{mutableIntStateOf(0)}
+    var status by remember{mutableStateOf("")}
+    LaunchedEffect(retry){
+        if(limit != -2L) {
+            while(isActive){
+                val ok=withContext(Dispatchers.IO){runCatching {personnel(uid,null,"status")}.isSuccess}
+                if(ok){unlock();break}
+                status="Для проверки снятия блокировки требуется связь с сервером."
+                delay(30000)
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(22.dp),verticalArrangement=Arrangement.Center){
+        TerminalCode("SCP FOUNDATION  //  ACCESS")
+        Text(banLabel(limit),style=MaterialTheme.typography.titleLarge)
+        Text(status)
+        if(limit != -2L)Button(onClick={retry++}){Text("Проверить доступ")}
+    }
+}
+
+@Composable internal fun ChannelButton(uid:String,modifier:Modifier,staff:Boolean){
+    var opened by remember {mutableStateOf(false)}
+    TerminalKey("02  //  FEEDS","Каналы",modifier){opened=true}
+    if(opened)ChannelBrowser(uid,staff){opened=false}
+}
+
+@Composable private fun ChannelBrowser(uid:String,staff:Boolean,exit:()->Unit){
+    var feed by remember{mutableStateOf<JSONObject?>(null)}
+    var entries by remember{mutableStateOf(emptyList<JSONObject>())}
+    var field by remember{mutableStateOf("")}
+    var code by remember{mutableStateOf("")}
+    var problem by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    var refresh by remember{mutableIntStateOf(0)}
+    val scope=rememberCoroutineScope()
+    val context=LocalContext.current
+    val id=feed?.optString("id")
+    fun request(action:String){
+        if(busy)return
+        busy=true;problem=""
+        scope.launch {
+            runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
+                if(result.has("items")){
+                    val list=result.getJSONArray("items")
+                    entries=List(list.length()){list.getJSONObject(it)}
+                } else if(result.has("code"))code=result.getString("code")
+                else {field="";refresh++}
+            }.onFailure {problem=it.message.orEmpty()}
+            busy=false
+        }
+    }
+    fun encoded()=Base64.getUrlEncoder().withoutPadding().encodeToString(field.trim().toByteArray())
+    fun back(){if(feed==null)exit() else if(!busy){feed=null;field="";code=""}}
+    LaunchedEffect(id,refresh){entries=emptyList();request(if(id==null)"feeds" else "read:"+id)}
+    Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize()){
+            Column(Modifier.systemBarsPadding().imePadding().padding(12.dp)){
+                Row {
+                    TextButton(onClick={back()}){Text("Назад")}
+                    TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
+                }
+                Text(feed?.optString("title") ?: "Каналы",style=MaterialTheme.typography.titleLarge)
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(problem.isNotEmpty())Text(problem)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
+                    if(id==null || feed?.optInt("mine")==1)item {
+                        Column {
+                            OutlinedTextField(field,{if(it.length<=(if(id==null)48 else 400))field=it},enabled=!busy,
+                                label={Text(if(id!=null)"Публикация" else if(staff)"Код или название" else "Инвайт-код")})
+                            if(id==null){
+                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim())}){Text("Вступить по коду")}
+                                if(staff)OutlinedButton(enabled=!busy && field.isNotBlank(),onClick={request("create:"+encoded())}){Text("Создать канал")}
+                            }else{
+                                Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
+                                OutlinedButton(enabled=!busy,onClick={request("code:"+id)}){Text("Создать инвайт-код")}
+                                if(code.isNotBlank()){
+                                    Text("Одноразовый • 24 часа\n"+code)
+                                    TextButton(onClick={
+                                        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("SCP",code))
+                                    }){Text("Копировать")}
+                                }
+                            }
+                        }
+                    }
+                    items(entries.size){ i->
+                        val row=entries[i]
+                        if(id==null)OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={field="";feed=row}){Text(row.optString("title"))}
+                        else OutlinedCard(Modifier.fillMaxWidth()){
+                            Column(Modifier.padding(12.dp)){
+                                TerminalCode(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.getLong("stamp"))))
+                                Text(row.optString("body"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun ArchiveControls(uid:String,owner:Boolean) {
+    val context=LocalContext.current.applicationContext
+    val prefs=MessageAlerts.prefs(context,uid)
+    var trash by remember{mutableStateOf(prefs.getBoolean("trash",false))}
+    var rows by remember{mutableStateOf(emptyList<String>())}
+    var confirmation by remember{mutableStateOf(false)}
+    var phrase by remember{mutableStateOf("")}
+    var result by remember{mutableStateOf("")}
+    val scope=rememberCoroutineScope()
+    Text("Локальная корзина • 24 часа")
+    Text("После включения удалённые тексты с этого устройства доступны здесь. Без передачи на сервер. Видны последние 100 записей.")
+    Switch(trash,{trash=it;prefs.edit().putBoolean("trash",it).apply()})
+    fun load(clear:Boolean){
+        val session=RelaySession.current()?.takeIf {it.uid==uid} ?: return
+        scope.launch{
+            runCatching{withContext(Dispatchers.IO){LocalStore(context,session.dbKey).use {it.trash(clear)}}}.onSuccess{
+                rows=it;result="Записей — "+it.size
+            }.onFailure{result="Ошибка чтения"}
+        }
+    }
+    TextButton(onClick={load(false)}){Text("Посмотреть удалённые сообщения")}
+    Text(result)
+    if(owner)OutlinedButton(onClick={phrase="";confirmation=true}){Text("Глобальная очистка переписки")}
+    if(confirmation)AlertDialog(onDismissRequest={confirmation=false},title={Text("Очистить переписку у всех?")},text={
+        Column {
+            Text("Удалятся очереди сервера, публикации и история чатов на обновлённых устройствах после подключения. Избранное, внешние оригиналы и копии останутся. Действие необратимо. Введите УДАЛИТЬ ВСЁ.")
+            OutlinedTextField(phrase,{phrase=it})
+        }
+    },confirmButton={TextButton(enabled=phrase=="УДАЛИТЬ ВСЁ",onClick={
+        confirmation=false
+        scope.launch {
+            result=runCatching {withContext(Dispatchers.IO){personnel(uid,null,"wipe")};"Очистка запущена"}.getOrElse{it.message.orEmpty()}
+        }
+    }){Text("Удалить")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
+    rows.forEach{Text(it);HorizontalDivider()}
+}

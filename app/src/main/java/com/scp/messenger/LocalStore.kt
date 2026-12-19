@@ -20,6 +20,47 @@ data class LocalMessage(val id: String, val peer: String, val body: String, val 
 class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 9) {
     private val app = context.applicationContext
     @Volatile var alertAccount: String? = null
+    private val maintenance=app.getSharedPreferences("maintenance_"+accountKey,Context.MODE_PRIVATE)
+    internal fun expel(until:Long) {
+        val uid=alertAccount ?: return
+        val session=RelaySession.current()?.takeIf{it.uid==uid} ?: return
+        app.getSharedPreferences("network_lock",Context.MODE_PRIVATE).edit().putLong("until",until).putString("uid",uid).commit()
+        session.expelled.value=until
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if(RelaySession.current()===session){
+                runCatching{LocalAuth(app).logout()}
+                LiveCall.logout()
+                MessageAlerts.stop(app)
+            }
+        }
+    }
+    internal fun clearBefore(stamp:Long):Boolean {
+        if(stamp<=maintenance.getLong("wipe",0L) || stamp>System.currentTimeMillis()+120000)return false
+        val db=writableDatabase
+        val where="created_at<=? AND peer!='local-favorites' AND kind!='room'"
+        val args=arrayOf(stamp.toString())
+        db.beginTransaction()
+        try {
+            read("$where AND kind='file' AND state NOT IN ('file_deleted','hidden','revoked')",args).forEach {deleteAttachment(it)}
+            db.delete("messages",where,args)
+            db.execSQL("DROP TABLE IF EXISTS local_trash")
+            db.setTransactionSuccessful()
+        } finally {db.endTransaction()}
+        maintenance.edit().putLong("wipe",stamp).apply()
+        return true
+    }
+    private fun trashTable(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS local_trash (id TEXT PRIMARY KEY, peer TEXT, body TEXT, stamp INTEGER)")
+        db.delete("local_trash","stamp<?",arrayOf((System.currentTimeMillis()-86400000L).toString()))
+    }
+    internal fun trash(clear:Boolean=false):List<String>{
+        val db=writableDatabase
+        trashTable(db)
+        if(clear)db.delete("local_trash",null,null)
+        return db.rawQuery("SELECT id,peer,body,stamp FROM local_trash ORDER BY stamp DESC LIMIT 100",null).use { c ->
+            buildList {while(c.moveToNext())add(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.getLong(3)))+" • "+c.getString(1).take(10)+"\n"+cipher.decrypt("trash-"+c.getString(0),c.getString(1),c.getString(2)))}
+        }
+    }
     internal val ghost get()=alertAccount?.let { app.getSharedPreferences("scp_presence_"+it,Context.MODE_PRIVATE).getBoolean("ghost",false) }==true
     internal fun bulletin(json:JSONObject) {
         val uid=alertAccount ?: return
@@ -615,6 +656,29 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     internal fun saveRoom(room:Room,time:Long) {
         if (message("rooms",room.id)==null) check(insert(LocalMessage(room.id,"rooms",room.encode().toString(),false,time,"saved","room")))
     }
+    internal fun groupFile(room:Room,me:String,uri:Uri) {
+        require(me in room.members && uri.scheme=="content")
+        resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val name=resolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+            if(it.moveToFirst())it.getString(0) else null
+        }?.let{safeFileName(it)}?.take(120) ?: "file.bin"
+        val (hash,size)=scanOriginal(uri)
+        val metadata=JSONObject().put("uri",uri.toString()).put("sha256",Base64.encodeToString(hash,Base64.NO_WRAP)).toString()
+        val time=System.currentTimeMillis()
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val payload=room.encode().put("text","📎 "+name).put("sender",me)
+            room.members.filter{it!=me}.forEachIndexed { i,member ->
+                val file=LocalMessage(UUID.randomUUID().toString(),member,name,true,time,"pending","file",true,size,caption="Группа • "+room.title)
+                check(insert(file,cipher.encrypt(file.id+"-source",member,metadata)))
+                payload.put("attachment",file.id)
+                check(insert(LocalMessage(UUID.randomUUID().toString(),member,payload.toString(),true,time+1,"pending","fanout")))
+                if(i==0)check(insert(LocalMessage(UUID.randomUUID().toString(),room.id,JSONObject(payload.toString()).put("destination",member).toString(),true,time,"saved","group")))
+            }
+            db.setTransactionSuccessful()
+        } finally {db.endTransaction()}
+    }
     @Synchronized internal fun sendGroup(room:Room,me:String,text:String) {
         require(me in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
         val time=System.currentTimeMillis()
@@ -630,9 +694,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String) {
+    @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String,attachment:String="") {
         require(sender in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
-        val payload=room.encode().put("text",text).put("sender",sender).toString()
+        val payload=room.encode().put("text",text).put("sender",sender).put("attachment",attachment.take(36)).toString()
         val db=writableDatabase
         db.beginTransaction()
         val added=try {
@@ -683,6 +747,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     private fun hide(item: LocalMessage, state: String) {
+        if(item.kind=="text" && item.body.isNotBlank() && alertAccount?.let { MessageAlerts.prefs(app,it).getBoolean("trash",false) }==true){
+            trashTable(writableDatabase)
+            writableDatabase.execSQL("INSERT OR IGNORE INTO local_trash VALUES(?,?,?,?)",arrayOf<Any>(item.id,item.peer,cipher.encrypt("trash-"+item.id,item.peer,item.body),System.currentTimeMillis()))
+        }
         if(item.kind=="file" && item.state !in setOf("file_deleted","hidden","revoked")) deleteAttachment(item)
         check(writableDatabase.update("messages",ContentValues().apply {
             put("state",state); put("body",cipher.encrypt(item.id,item.peer,""))

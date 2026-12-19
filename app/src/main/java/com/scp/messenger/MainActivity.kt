@@ -93,9 +93,13 @@ class MainActivity : ComponentActivity() {
                 }
                 val auth = remember { LocalAuth(applicationContext) }
                 var account by remember { mutableStateOf<Pair<String, AuthResult>?>(auth.restoreLogin()?.let { "local" to it }) }
+                val locks=remember {applicationContext.getSharedPreferences("network_lock",android.content.Context.MODE_PRIVATE)}
+                var limit by remember {mutableStateOf(locks.getLong("until",0L))}
                 val current = account
                 if (current == null) {
-                    AuthScreen(weather = weather, onWeather = changeWeather) { origin, result ->
+                    if(limit!=0L)LockNotice(limit,locks.getString("uid","").orEmpty()){
+                        locks.edit().clear().apply();limit=0L
+                    } else AuthScreen(weather = weather, onWeather = changeWeather) { origin, result ->
                         account = origin to result.copy(recoveryCodes = emptyList())
                         runCatching { auth.rememberLogin(result) }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось сохранить вход. Аккаунт сохранён.", android.widget.Toast.LENGTH_LONG).show()
@@ -109,7 +113,19 @@ class MainActivity : ComponentActivity() {
                     val store = remember(accountKey) { LocalStore(applicationContext, accountKey).apply { alertAccount = user.getString("id") } }
                     DisposableEffect(store) { onDispose { store.close() } }
                     val session = remember(accountKey) { RelaySession.connect(applicationContext,user.getString("id"),user.getString("username"),accountKey) }
-                    ScpApp(store, session, user, weather, changeWeather) {
+                    val kicked by session.expelled.collectAsState()
+                    LaunchedEffect(kicked){
+                        if(kicked!=0L){
+                            limit=kicked
+                            runCatching {auth.logout()}
+                            LiveCall.logout()
+                            MessageAlerts.stop(applicationContext)
+                            getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
+                            RelaySession.clear()
+                            account=null
+                        }
+                    }
+                    if(kicked==0L)ScpApp(store, session, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess {
                             store.alertAccount = null
                             LiveCall.logout()
@@ -388,12 +404,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var trustError by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(emptyList<NearbyPeer>()) }
     var networkStatus by remember { mutableStateOf("Локальная сеть не подключена") }
+    val bans by session.bans.collectAsState()
     var globalOnline by remember { mutableStateOf(emptySet<String>()) }
     var globalRequests by remember { mutableStateOf(emptyList<DirectoryEntry>()) }
     var globalTransportStatus by remember { mutableStateOf("") }
     var globalPeerStatuses by remember { mutableStateOf(emptyMap<String,String>()) }
     val presencePrefs = remember(context, user.optString("id")) { context.getSharedPreferences("scp_presence_" + user.optString("id"), android.content.Context.MODE_PRIVATE) }
-    var showOnline by remember(presencePrefs) { mutableStateOf(presencePrefs.getBoolean("visible", true)) }
+    LaunchedEffect(presencePrefs){presencePrefs.edit().remove("visible").apply()}
     DisposableEffect(user.optString("id"), context) {
         val owner = context as? androidx.lifecycle.LifecycleOwner
         var discovery: NearbyDiscovery? = null
@@ -627,7 +644,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather)
+                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -698,7 +715,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text(if (peer.id in typingPeers) "Печатает…" else if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
+                                        Text(bans[peer.id]?.let {banLabel(it)} ?: if (peer.id in typingPeers) "Печатает…" else if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
                                         Text("SECURE CHANNEL", color = Muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                     }
                                     if (tab == 1) IconButton(onClick = { removing = peer }) {
@@ -747,7 +764,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                 }
                             }
-                            else -> SettingsPanel(points,user, weather, onWeather, onLogout, showOnline, { visible -> showOnline = visible; presencePrefs.edit().putBoolean("visible", visible).apply() }, customWallpaper != null, wallpaperBusy, wallpaperError,
+                            else -> SettingsPanel(points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {
                                         wallpaperBusy = true
@@ -786,7 +803,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
                         if (chat.id != FAVORITES_ID) DirectoryPlate(chat.name,chat.id,true)
                         val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
-                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else if (chat.id in typingPeers) "Печатает…" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
+                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else bans[chat.id]?.let {banLabel(it)} ?: if (chat.id in typingPeers) "Печатает…" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
@@ -882,7 +899,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
                         message = it
-                        if (it.isNotBlank() && chat.id != FAVORITES_ID && showOnline && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
+                        if (it.isNotBlank() && chat.id != FAVORITES_ID && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
                     } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
                         Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
@@ -1158,7 +1175,7 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 
 @Composable
 private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
-                          showOnline: Boolean, onShowOnline: (Boolean) -> Unit,
+
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     val profileContext = LocalContext.current
@@ -1287,17 +1304,6 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                 })
             }
             Text("Служба работает при закрытом окне и показывает постоянное уведомление. Может увеличить расход батареи.",color=Muted,fontSize=12.sp)
-        }
-        Text("КОНФИДЕНЦИАЛЬНОСТЬ", color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Показывать статус «В сети»", color = White, fontWeight = FontWeight.SemiBold)
-                    Text("В локальной сети. При отключении другие устройства не смогут обнаружить вас автоматически.", color = Muted, fontSize = 11.sp)
-                }
-                Switch(checked = showOnline, onCheckedChange = onShowOnline)
-            }
-            Text("Интернет-статус требует поддержки сервера.", color = Muted, fontSize = 11.sp)
         }
         Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {

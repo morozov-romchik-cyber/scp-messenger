@@ -41,7 +41,7 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
         }
         400 -> "Обновите Worker android-directory для этой функции"
         429 -> "Достигнут лимит запросов или открытых обращений"
-        404 -> "Пользователь не найден"
+        404 -> if(action.startsWith("join:"))"Код недействителен или истёк" else "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
     } }
     return result
@@ -151,6 +151,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 entry to personnel(id,entry.fingerprint,action)
             } }
             result.onSuccess { (entry,row) ->
+                if(action=="erase"){target=null;card=null;search="";error="Сетевой аккаунт удалён";return@onSuccess}
                 target=entry
                 card=row
                 role=row.optString("role","user")
@@ -196,7 +197,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 val blocked=row.optInt("blocked")==1
                 Text("@"+row.getString("username")+"  •  L"+row.getInt("clearance"))
                 RolePlate(row.getString("role"))
-                Text(if(blocked) "Доступ заблокирован" else "Доступ открыт")
+                Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
                     if(actor!="moderator") {
@@ -211,6 +212,11 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                         }
                         Button(enabled=!busy,onClick={confirm=role+":"+level}) {Text("Сохранить права")}
                     }
+                    var minutes by remember(target){mutableStateOf("")}
+                    OutlinedTextField(minutes,{minutes=it.take(8)},label={Text("Минуты или −1 навсегда")},singleLine=true)
+                    val duration=minutes.trim().replace('−','-').toIntOrNull() ?: 0
+                    Button(enabled=!busy && (duration == -1 || duration>0),onClick={confirm="ban:"+duration}){Text("Заблокировать на указанный срок")}
+                    if(actor=="sysadmin")OutlinedButton(enabled=!busy,onClick={confirm="erase"}){Text("Удалить сетевой аккаунт")}
                     if(!blocked) {
                         Text("Временная блокировка")
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -239,9 +245,11 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
     }
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
+            "erase" -> "Удалить сетевую запись, каналы и очередь? Ключ будет закрыт для новой регистрации. Локальные данные на телефоне останутся."
+            "ban:-1" -> "Заблокировать навсегда?"
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
-            else -> if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else role.uppercase()+" • L"+level
+            else -> if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else role.uppercase()+" • L"+level
         })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
 }
