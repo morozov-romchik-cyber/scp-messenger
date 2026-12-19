@@ -29,6 +29,10 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
+  assert.equal((await staff(c,b,"rtcconfig")).status,403);
+  sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",b.id,c.id,"accepted",0);
+  assert.equal((await staff(c,b,"rtcconfig")).body.rtcAllowed,true);
+  sql.exec("DELETE FROM relay_links");
   assert.equal((await staff(c,b,"block")).status,403);
   assert.equal((await staff(a,b,"moderator:4")).body.role,"moderator");
   assert.equal((await staff(b,a,"block")).status,403);

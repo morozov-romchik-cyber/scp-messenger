@@ -50,7 +50,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|mycode|rotate|inbox|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -95,6 +95,11 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
     const rows=(q,...args)=>sql.exec(q,...args).toArray();
     const count=(q,...args)=>rows(q,...args)[0].n;
     const [op,arg]=data.split(":");
+    if(op==="rtcconfig"){
+      if(sender===recipient||personnel(recipient).blocked)return result({error:"forbidden"},403);
+      if(!rows("SELECT 1 FROM relay_links WHERE state='accepted' AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))",sender,recipient,recipient,sender).length)return result({error:"forbidden"},403);
+      return result({rtcAllowed:true});
+    }
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
     const deny=()=>result({error:"forbidden"},403);

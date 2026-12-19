@@ -1,6 +1,8 @@
 package com.scp.messenger
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -209,7 +211,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         val mine=row.outgoing
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
-                            Column(Modifier.widthIn(max=280.dp).background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                            Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine)Text(member(line.optString("sender"))+(bans[line.optString("sender")]?.let{" • "+banLabel(it)} ?: ""),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
                                 Text(line.optString("text"),color=if(mine)Color.Black else Color.White)
                                 val fileId=line.optString("attachment")

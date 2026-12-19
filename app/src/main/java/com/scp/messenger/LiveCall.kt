@@ -110,6 +110,32 @@ internal object LiveCall {
     private var localSent=false
     private var remote:String?=null
     private var id=""
+    private var ready=false
+    private var relayAvailable=false
+    private val pendingIce=mutableListOf<IceCandidate>()
+    private fun remoteReady(){
+        ready=true
+        pendingIce.forEach{connection?.addIceCandidate(it)}
+        pendingIce.clear()
+    }
+    private fun iceServers(uid:String,target:String):List<PeerConnection.IceServer>{
+        val servers=mutableListOf<PeerConnection.IceServer>()
+        for(url in listOf("stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"))
+            servers.add(PeerConnection.IceServer.builder(url).createIceServer())
+        runCatching{
+            val list=personnel(uid,target,"rtcconfig").getJSONArray("iceServers")
+            for(i in 0 until list.length()){
+                val row=list.getJSONObject(i)
+                val urls=row.optJSONArray("urls") ?: org.json.JSONArray().put(row.optString("urls"))
+                for(j in 0 until urls.length()){
+                    val url=urls.getString(j)
+                    if((url.startsWith("turn:turn.cloudflare.com:")||url.startsWith("turns:turn.cloudflare.com:")) && !url.contains(":53?"))
+                        servers.add(PeerConnection.IceServer.builder(url).setUsername(row.getString("username")).setPassword(row.getString("credential")).createIceServer())
+                }
+            }
+        }
+        return servers
+    }
     private var peer=""
     var label by mutableStateOf("")
     var stage by mutableStateOf("")
@@ -154,16 +180,27 @@ internal object LiveCall {
                 timeout(token)
             } else if (token==id && peer==sender) {
                 if(event=="end") end(false)
+                if(event=="ice" && sdp.length<3000)runCatching {
+                    val obj=JSONObject(sdp)
+                    val value=obj.getString("value")
+                    if(value.startsWith("candidate:") && !value.contains("\n") && !value.contains("\r")){
+                        val c=IceCandidate(obj.getString("mid"),obj.getInt("index"),value)
+                        if(ready)connection?.addIceCandidate(c) else if(pendingIce.size<48)pendingIce.add(c)
+                    }
+                }
                 if(event=="answer" && remote==null && connection!=null && sdp.startsWith("v=0")) {
                     silence()
                     remote=sdp
-                    connection?.setRemoteDescription(observer(token),SessionDescription(SessionDescription.Type.ANSWER,sdp))
+                    connection?.setRemoteDescription(observer(token){remoteReady()},SessionDescription(SessionDescription.Type.ANSWER,sdp))
                 }
             }
         }
     }
     private fun timeout(token:String) {
-        main.postDelayed({ if(id==token && stage!="Соединено") end() },55000L)
+        main.postDelayed({ if(id==token && stage!="Соединено"){
+            appContext?.let{android.widget.Toast.makeText(it,if(remote==null)"Нет ответа. Собеседник должен принять запрос." else "Истекло время установки соединения",android.widget.Toast.LENGTH_LONG).show()}
+            end()
+        } },75000L)
     }
     fun dial(contact:String,name:String,withVideo:Boolean=false,dataOnly:Boolean=false) {
         if(stage.isNotEmpty())return
@@ -183,7 +220,26 @@ internal object LiveCall {
         val token=id
         silence()
         appContext=context.applicationContext
-        stage="Соединяем…"
+        stage="Проверяем маршруты…"
+        val target=peer
+        val uid=RelaySession.current()?.uid ?: return end()
+        val app=context.applicationContext
+        var opened=false
+        fun begin(servers:List<PeerConnection.IceServer>){
+            if(token!=id || opened)return
+            opened=true
+            if(!MessageAlerts.resumed){end();return}
+            relayAvailable=servers.size>2
+            startRtc(app,token,servers)
+        }
+        writer.launch {
+            val servers=iceServers(uid,target)
+            main.post{begin(servers)}
+        }
+        main.postDelayed({if(!opened && token==id)begin(listOf("stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302").map{PeerConnection.IceServer.builder(it).createIceServer()})},5000L)
+    }
+    private fun startRtc(context:Context,token:String,servers:List<PeerConnection.IceServer>){
+        stage=if(relayAvailable)"Соединяем • TURN доступен" else "Соединяем • прямой маршрут"
         timeout(token)
         runCatching {
             val app=context.applicationContext
@@ -196,13 +252,17 @@ internal object LiveCall {
                     .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
                     .createPeerConnectionFactory().also { factory=it }
             }
-            val config=PeerConnection.RTCConfiguration(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()))
+            val config=PeerConnection.RTCConfiguration(servers)
             config.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN
             val listener=object:PeerConnection.Observer {
                 override fun onSignalingChange(state:PeerConnection.SignalingState) {}
                 override fun onIceConnectionChange(state:PeerConnection.IceConnectionState) {}
                 override fun onIceConnectionReceivingChange(value:Boolean) {}
-                override fun onIceCandidate(candidate:IceCandidate) {}
+                override fun onIceCandidate(candidate:IceCandidate) {
+                    main.post{
+                        if(token==id && localSent)signal("ice",JSONObject().put("mid",candidate.sdpMid?:"0").put("index",candidate.sdpMLineIndex).put("value",candidate.sdp).toString())
+                    }
+                }
                 override fun onIceCandidatesRemoved(candidates:Array<out IceCandidate>) {}
                 override fun onAddStream(stream:MediaStream) {}
                 override fun onRemoveStream(stream:MediaStream) {}
@@ -229,7 +289,7 @@ internal object LiveCall {
                             stage="Соединено"
                         }
                         PeerConnection.PeerConnectionState.FAILED -> {
-                            android.widget.Toast.makeText(app,"Не удалось соединиться напрямую",android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(app,if(relayAvailable)"Недоступны прямой маршрут и TURN" else "Прямой маршрут недоступен. Проверьте TURN на сервере.",android.widget.Toast.LENGTH_LONG).show()
                             end()
                         }
                         else -> Unit
@@ -268,9 +328,9 @@ internal object LiveCall {
             }
             val offer=remote
             if(offer==null) pc.createOffer(observer(token),MediaConstraints())
-            else pc.setRemoteDescription(observer(token) { pc.createAnswer(observer(token),MediaConstraints()) },
+            else pc.setRemoteDescription(observer(token) { remoteReady();pc.createAnswer(observer(token),MediaConstraints()) },
                 SessionDescription(SessionDescription.Type.OFFER,offer))
-            main.postDelayed({ publish(token) },6000L)
+            main.postDelayed({ publish(token) },2200L)
         }.onFailure {
             android.widget.Toast.makeText(context,"Не удалось начать звонок",android.widget.Toast.LENGTH_LONG).show()
             end()
@@ -297,6 +357,7 @@ internal object LiveCall {
         }
         started=0L;incoming=false;appContext=null
         if(notify && id.isNotEmpty() && (remote!=null || localSent))signal("end")
+        pendingIce.clear();ready=false;relayAvailable=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
         detachVideo()
         incomingVideo=null
@@ -327,7 +388,7 @@ internal fun CallWindow(context:Context) {
     AlertDialog(onDismissRequest={},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
-            if (LiveCall.video && !asking) {
+            if (LiveCall.video && !asking && LiveCall.stage!="Проверяем маршруты…") {
                 Box(Modifier.fillMaxWidth().height(210.dp)) {
                     androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxSize())
                     androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.local(it)},modifier=Modifier.align(androidx.compose.ui.Alignment.TopEnd).size(if(LiveCall.stage=="Соединено")84.dp else 200.dp))
@@ -338,7 +399,7 @@ internal fun CallWindow(context:Context) {
                     TextButton(enabled=LiveCall.cameraOn,onClick={LiveCall.flip()}) { Text("Сменить") }
                 }
             }
-            if(asking) Text("Прямое соединение через WebRTC. Собеседник и STUN-сервер Google могут видеть ваш IP. Связь завершится при сворачивании. При сбое сообщения пойдут через сервер.")
+            if(asking) Text("WebRTC • при необходимости через TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Связь завершится при сворачивании. При сбое сообщения пойдут через сервер.")
             else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply: ()->Unit,
     onEdit: ()->Unit, onForward: ()->Unit, onSelect: ()->Unit, onDelete: (Boolean)->Unit, onReact: (String)->Unit) {
+    val clipboardContext=androidx.compose.ui.platform.LocalContext.current
     AlertDialog(onDismissRequest = onClose, containerColor = Color(0xFF111111),
         title = { Text(tr("Действия с сообщением"), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
         text = {
@@ -29,6 +30,9 @@ internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply
                     LocalStore.REACTIONS.drop(4).forEach { emoji -> ReactionButton(emoji,item.reaction==emoji) { onReact(emoji) } }
                 }
                 HorizontalDivider(color = Color.DarkGray)
+                val copyText=if(item.kind=="file")item.caption.ifBlank{item.body} else item.body
+                if(item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file") && copyText.isNotBlank())
+                    ActionRow(Icons.Default.ContentCopy,"Копировать"){copyMessage(clipboardContext,copyText);onClose()}
                 ActionRow(Icons.Default.Reply,tr("Ответить"),onReply)
                 if(item.outgoing && item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file")) ActionRow(Icons.Default.Edit,tr("Редактировать"),onEdit)
                 ActionRow(Icons.Default.Forward,tr("Переслать в другой чат"),onForward)
@@ -54,4 +58,12 @@ private fun ActionRow(icon: ImageVector, label: String, onClick: ()->Unit) {
             Text(label,color=Color.White)
         }
     }
+}
+
+
+internal fun copyMessage(context:android.content.Context,text:String){
+    val clip=android.content.ClipData.newPlainText("SCP",text)
+    if(android.os.Build.VERSION.SDK_INT>=33)clip.description.extras=android.os.PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}
+    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+    if(android.os.Build.VERSION.SDK_INT<33)android.widget.Toast.makeText(context,"Скопировано",android.widget.Toast.LENGTH_SHORT).show()
 }

@@ -44,6 +44,28 @@ export class Registry extends DurableObject {
       try {body=await smallJson(request,190000);} catch {return json({error:"invalid_request"},400);}
       const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),ownerFingerprint(this.env.ADMIN_FINGERPRINT));
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
+      if(response.body?.rtcAllowed===true && body.action==="staff" && body.data==="rtcconfig"){
+        const {TURN_KEY_ID,TURN_API_TOKEN}=this.env;
+        if(!TURN_KEY_ID||!TURN_API_TOKEN)return json({iceServers:[]});
+        this.iceCache??=new Map();
+        const cached=this.iceCache.get(body.sender);
+        if(cached && cached.until>Date.now())return json(cached.value);
+        if(this.iceCache.size>=500)this.iceCache.delete(this.iceCache.keys().next().value);
+        this.iceCache.set(body.sender,{until:Date.now()+15000,value:{iceServers:[]}});
+        try{
+          const r=await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/"+encodeURIComponent(TURN_KEY_ID)+"/credentials/generate-ice-servers",{
+            method:"POST",headers:{Authorization:"Bearer "+TURN_API_TOKEN,"Content-Type":"application/json"},
+            body:JSON.stringify({ttl:14400}),signal:AbortSignal.timeout(3500)});
+          if(r.ok){
+            const {iceServers}=await r.json();
+            if(Array.isArray(iceServers)){
+              this.iceCache.set(body.sender,{until:Date.now()+1800000,value:{iceServers}});
+              return json({iceServers});
+            }
+          }
+        }catch{}
+        return json({iceServers:[]});
+      }
       return json(response.body,response.status);
     }
     if(request.method==="POST" && url.pathname==="/v1/signal") {
