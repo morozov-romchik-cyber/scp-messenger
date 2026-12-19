@@ -96,6 +96,17 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const encode=text=>Buffer.from(text).toString("base64url");
   const feed=(await staff(a,a,"create:"+encode("SCP"))).body.id;
   assert.ok(feed);
+  for(const role of ["moderator","admin"]){
+    await staff(a,b,role+":4");
+    assert.equal((await staff(b,b,"rotate")).body.unlimited,true);
+    assert.equal((await staff(b,b,"rotate")).body.next,0);
+  }
+  assert.equal((await staff(a,a,"rotate")).body.next,0);
+  assert.equal((await staff(a,a,"rotate")).body.next,0);
+  await staff(a,b,"helper:3");
+  assert.equal((await staff(b,b,"rotate")).status,429);
+  await staff(a,b,"user:1");
+  assert.equal((await staff(b,b,"rotate")).status,429);
   const old=(await staff(c,c,"mycode")).body.code;
   const fresh=(await staff(c,c,"rotate")).body.code;
   assert.notEqual(old,fresh);
@@ -103,11 +114,14 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(a,a,"offer:"+feed+":"+old)).status,404);
   assert.equal((await staff(b,b,"offer:"+feed+":"+fresh)).status,403);
   assert.equal((await staff(a,a,"offer:"+feed+":"+fresh)).status,200);
+  assert.equal((await staff(a,a,"offer:"+feed+":"+fresh)).body.existing,true);
+  assert.equal((await call(c,"poll")).body.inviteCount,1);
   const mail=(await staff(c,c,"inbox")).body.items[0];
   assert.equal(mail.title,"SCP");
   assert.equal((await staff(b,b,"take:"+mail.id)).status,404);
   assert.equal((await staff(c,c,"take:"+mail.id)).status,200);
   assert.equal((await staff(c,c,"take:"+mail.id)).status,404);
+  assert.equal((await call(c,"poll")).body.inviteCount,0);
   assert.equal((await staff(c,c,"read:"+feed)).status,200);
   now+=86400000;
   assert.equal((await staff(c,c,"rotate")).status,200);

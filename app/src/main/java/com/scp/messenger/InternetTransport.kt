@@ -291,6 +291,7 @@ internal class InternetTransport(
         } else first
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
         quietSupported = response.optBoolean("quietSupported")
+        RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")
         val limits=response.optJSONObject("bans")
         if(limits!=null) RelaySession.current()?.takeIf {it.uid==accountId}?.bans?.value=limits.keys().asSequence().associateWith{limits.optLong(it)}
         val cleaned=store.clearBefore(response.optLong("wipe"))

@@ -23,6 +23,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     private var worker: Job? = null
     private var ui = false
     private var service = false
+    val invites=MutableStateFlow(0 to "")
     val bans=MutableStateFlow<Map<String,Long>>(emptyMap())
     val expelled=MutableStateFlow(0L)
     val announcement=MutableStateFlow("")

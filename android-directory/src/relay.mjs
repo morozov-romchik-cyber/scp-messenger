@@ -107,12 +107,13 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       if(sender!==recipient)return deny();
       if(op==="mycode"||op==="rotate"){
         const current=rows("SELECT code,next FROM agent_codes WHERE owner=?",sender)[0];
-        if(current && op==="mycode")return result(current);
-        if(current && current.next>now)return result({error:"cooldown",next:current.next},429);
+        const unlimited=rank[actor.role]>=3;
+        if(current && op==="mycode")return result({...current,unlimited,next:unlimited?0:current.next});
+        if(!unlimited && current && current.next>now)return result({error:"cooldown",next:current.next},429);
         const code="SCP-"+crypto.randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
         const next=op==="rotate"?now+86400000:0;
         sql.exec("INSERT OR REPLACE INTO agent_codes VALUES(?,?,?)",sender,code,next);
-        return result({code,next});
+        return result({code,unlimited,next:unlimited?0:next});
       }
       if(op==="inbox")return result({items:rows("SELECT m.id,m.note,m.stamp,f.title,n.username FROM helper_mail m LEFT JOIN feeds f ON f.id=m.feed LEFT JOIN names n ON f.owner=n.fingerprint WHERE dest=? ORDER BY m.rowid DESC LIMIT 60",sender),alert:rows("SELECT detail FROM bulletin WHERE stamp>?",now-86400000)[0]?.detail||""});
       if(op==="offer"){
@@ -120,6 +121,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         const dest=rows("SELECT owner FROM agent_codes WHERE code=?",data.split(":")[2])[0]?.owner;
         if(!dest||personnel(dest).blocked)return result({error:"invalid_code"},404);
         if(rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,dest).length)return result({error:"member"},409);
+        if(rows("SELECT 1 FROM helper_mail WHERE dest=? AND feed=?",dest,arg).length)return result({offered:true,existing:true});
         if(count("SELECT count(*) n FROM helper_mail WHERE dest=? AND feed IS NOT NULL",dest)>=40)return result({error:"limit"},429);
         sql.exec("INSERT OR IGNORE INTO helper_mail VALUES(?,?,?,?,?)",nonce,dest,arg,"",now);
         return result({offered:true});
@@ -327,7 +329,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
    const bans={};
    for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
-   return result({bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
+   return result({inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

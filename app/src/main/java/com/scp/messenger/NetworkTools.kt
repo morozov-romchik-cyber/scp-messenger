@@ -64,7 +64,7 @@ internal fun banLabel(until:Long)=when(until){
         busy=true;problem=""
         scope.launch {
             runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
-                if(result.optBoolean("offered")){agent="";problem="Приглашение отправлено в SCP-Helper"}
+                if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
                 else if(result.has("items")){
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
@@ -77,9 +77,9 @@ internal fun banLabel(until:Long)=when(until){
     fun encoded()=Base64.getUrlEncoder().withoutPadding().encodeToString(field.trim().toByteArray())
     fun back(){if(feed==null)exit() else if(!busy){feed=null;field="";code=""}}
     LaunchedEffect(id,refresh){entries=emptyList();request(if(id==null)"feeds" else "read:"+id)}
-    Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false)){
+    ChatWindow({back()}){
         Surface(Modifier.fillMaxSize()){
-            Column(Modifier.systemBarsPadding().imePadding().padding(12.dp)){
+            Column(Modifier.fillMaxSize().padding(12.dp)){
                 Row {
                     TextButton(onClick={back()}){Text("Назад")}
                     TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
@@ -98,9 +98,12 @@ internal fun banLabel(until:Long)=when(until){
                                 if(staff)OutlinedButton(enabled=!busy && field.isNotBlank(),onClick={request("create:"+encoded())}){Text("Создать канал")}
                             }else{
                                 Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
+                                HorizontalDivider(Modifier.padding(vertical=10.dp))
+                                Text("Пригласить в канал «"+feed?.optString("title")+"»")
+                                Text("Введите код SCP- из профиля получателя. В SCP-Helper он сможет принять или отклонить приглашение в течение 24 часов.")
                                 OutlinedTextField(agent,{agent=it.trim().uppercase().take(20)},enabled=!busy,singleLine=true,label={Text("Личный код получателя")})
                                 OutlinedButton(enabled=!busy && agent.matches(Regex("SCP-[A-F0-9]{16}")),onClick={request("offer:$id:$agent")}){Text("Пригласить через SCP-Helper")}
-                                OutlinedButton(enabled=!busy,onClick={request("code:"+id)}){Text("Создать инвайт-код")}
+                                OutlinedButton(enabled=!busy,onClick={request("code:"+id)}){Text("Создать одноразовый код канала")}
                                 if(code.isNotBlank()){
                                     Text("Одноразовый • 24 часа\n"+code)
                                     TextButton(onClick={

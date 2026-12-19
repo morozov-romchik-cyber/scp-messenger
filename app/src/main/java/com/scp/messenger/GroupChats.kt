@@ -177,13 +177,8 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         context.getSystemService(android.app.NotificationManager::class.java)?.cancel(current.id,1)
         onDispose { MessageAlerts.openGroup=null }
     }
-    Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-        val dialogWindow=(androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow){
-            dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            onDispose {}
-        }
-        Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
+    ChatWindow({back()}) {
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
             Row(Modifier.fillMaxWidth().background(panel).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
                 Row(Modifier.weight(1f).clickable {profile=true},verticalAlignment=Alignment.CenterVertically) {

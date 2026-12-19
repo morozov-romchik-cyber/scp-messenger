@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 @Composable internal fun AgentCode(uid:String){
@@ -23,6 +24,7 @@ import org.json.JSONObject
     var confirm by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var code by remember(uid){mutableStateOf("")}
+    var unlimited by remember(uid){mutableStateOf(false)}
     var next by remember(uid){mutableLongStateOf(0L)}
     var error by remember{mutableStateOf("")}
     val ctx=LocalContext.current
@@ -31,14 +33,15 @@ import org.json.JSONObject
         busy=true;error=""
         scope.launch{
             runCatching{withContext(Dispatchers.IO){personnel(uid,null,op)}}.onSuccess{
-                code=it.optString("code");next=it.optLong("next")
+                code=it.optString("code");next=it.optLong("next");unlimited=it.optBoolean("unlimited")
             }.onFailure{error=it.message.orEmpty()}
             busy=false
         }
     }
     OutlinedButton(onClick={open=!open;if(open && !busy)load("mycode")},modifier=Modifier.fillMaxWidth()){Text("Мой инвайт-код  "+if(open)"▲" else "▼")}
     if(open){
-        Text("Передайте код владельцу канала. Приглашение появится в SCP-Helper. Код можно менять раз в 24 часа.")
+        Text("Передайте код владельцу канала. Приглашение появится в SCP-Helper.")
+        if(code!="")Text(if(unlimited)"По вашей должности код можно менять без ограничений." else "Смена кода доступна раз в 24 часа.")
         if(busy)LinearProgressIndicator()
         if(error!="")Text(error)
         if(code!="" && !busy && error==""){
@@ -54,6 +57,7 @@ import org.json.JSONObject
 
 @Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int){
     var open by remember(uid){mutableStateOf(false)}
+    val invitations=RelaySession.current()?.invites?.collectAsState()?.value ?: (0 to "")
     Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp),
         shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp),color=Color(0xff151515),
         border=BorderStroke(1.dp,Color(0xff484848))){
@@ -61,6 +65,7 @@ import org.json.JSONObject
             Column(Modifier.weight(1f)){
                 TerminalCode("03  //  FOUNDATION")
                 Text("SCP-Helper",color=Color.White,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                if(invitations.first>0)Text("Приглашения в каналы · "+invitations.first,color=Color.White)
             }
             HelperBadge()
         }
@@ -101,15 +106,19 @@ import org.json.JSONObject
                 val a=it.optJSONArray("items")
                 mail=List(a?.length()?:0){i->a!!.getJSONObject(i)}
                 alert=it.optString("alert")
+                if(op!="inbox")RelaySession.current()?.wake?.trySend(Unit)
                 if(op.startsWith("take:"))status="Вы вступили в канал. Откройте «Чаты → Каналы»."
             }.onFailure{status=it.message.orEmpty()}
             busy=false
         }
     }
-    LaunchedEffect(uid){sync("inbox")}
-    Dialog(onDismissRequest={open=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
+    LaunchedEffect(uid,invitations){
+        snapshotFlow{busy}.first{!it}
+        sync("inbox")
+    }
+    ChatWindow({open=false}){
         Surface(Modifier.fillMaxSize()){
-            Column(Modifier.systemBarsPadding().imePadding().padding(12.dp)){
+            Column(Modifier.fillMaxSize().padding(12.dp)){
                 Row{TextButton(onClick={open=false}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("SCP-Helper",style=MaterialTheme.typography.titleLarge)
@@ -126,7 +135,8 @@ import org.json.JSONObject
                         OutlinedCard(Modifier.fillMaxWidth()){
                             Column(Modifier.padding(12.dp)){
                                 if(m.optString("note").isEmpty()){
-                                    Text("@"+m.optString("username")+" приглашает в «"+m.optString("title")+"»")
+                                    Text("Канал «"+m.optString("title")+"» приглашает вас вступить",style=MaterialTheme.typography.titleMedium)
+                                    Text("Владелец · @"+m.optString("username"))
                                     Button(enabled=!busy,onClick={sync("take:"+m.getString("id"))}){Text("Вступить")}
                                 }else Text(m.optString("note"))
                                 TextButton(enabled=!busy,onClick={sync("skip:"+m.getString("id"))}){Text(if(m.optString("note").isEmpty())"Отклонить" else "Прочитано")}
@@ -136,7 +146,7 @@ import org.json.JSONObject
                     items(lines.size-1){i->val entry=lines[lines.lastIndex-i-1];Text(entry.first+"\n"+entry.second)}
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={send(cmd)}){Text(cmd)}}}
-                Row{OutlinedTextField(draft,{draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
+                Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
             }
         }
     }
@@ -158,4 +168,29 @@ import org.json.JSONObject
             Text("SCP-Helper никогда не запрашивает пароль или коды восстановления.",color=Color.White)
         }},
         confirmButton={TextButton(onClick={show=false}){Text("Понятно",color=Color.White)}})
+}
+
+@Composable internal fun ChatWindow(close:()->Unit,content:@Composable ()->Unit){
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        val view=androidx.compose.ui.platform.LocalView.current
+        var overlap by remember(view){mutableIntStateOf(0)}
+        DisposableEffect(view){
+            val win=(view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            win?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            win?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            val bounds=android.graphics.Rect()
+            val pos=IntArray(2)
+            val watcher=android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                view.getWindowVisibleDisplayFrame(bounds)
+                view.getLocationOnScreen(pos)
+                if(bounds.height()>0)overlap=(pos[1]+view.height-bounds.bottom).coerceIn(0,view.height)
+            }
+            view.viewTreeObserver.addOnGlobalLayoutListener(watcher)
+            onDispose{if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnGlobalLayoutListener(watcher)}
+        }
+        val safe=WindowInsets.safeDrawing.union(WindowInsets.ime).union(WindowInsets(bottom=overlap))
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(safe).padding(bottom=12.dp)){
+            content()
+        }
+    }
 }
