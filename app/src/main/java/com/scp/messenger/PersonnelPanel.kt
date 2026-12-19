@@ -31,10 +31,11 @@ private fun personnel(id:String,target:String?,action:String):JSONObject {
 }
 
 @Composable
-internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth()) {
+internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth(),localStaff:Boolean=false) {
     val owner=androidx.compose.ui.platform.LocalContext.current as? androidx.lifecycle.LifecycleOwner
     var visible by remember(id,owner){mutableStateOf(owner==null)}
     var self by remember(id){mutableStateOf<JSONObject?>(null)}
+    var reason by remember(id){mutableStateOf("Проверяем права…")}
     var opened by remember(id){mutableStateOf(false)}
     DisposableEffect(owner,id) {
         val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
@@ -50,18 +51,26 @@ internal fun PersonnelPanel(id:String,modifier:Modifier=Modifier.fillMaxWidth())
     if(!visible)return
     LaunchedEffect(id,opened) {
         while(isActive) {
-            val record=withContext(Dispatchers.IO){runCatching { personnel(id,null,"inspect") }.getOrNull()}
+            val result=withContext(Dispatchers.IO){runCatching { personnel(id,null,"inspect") }}
+            val record=result.getOrNull()
+            reason=result.exceptionOrNull()?.message ?: "Сервер не подтвердил должность"
             self=record?.takeIf {
                 it.optString("actor") in setOf("sysadmin","admin","moderator") &&
                     it.optString("actor")==it.optString("role") && it.optInt("blocked",1)==0
             }
-            if(self==null)opened=false
+            if(self==null && !localStaff)opened=false
             delay(if(opened) 30000L else 90000L)
         }
     }
-    val verified=self ?: return
-    TerminalKey("02  //  STAFF","Админпанель",modifier){self=null;opened=true}
-    if(opened)key(id,verified.getString("actor")) {
+    val verified=self
+    if(verified==null && !localStaff)return
+    TerminalKey("02  //  STAFF","Админпанель",modifier){reason="Проверяем права…";opened=true}
+    if(opened && verified==null) {
+        AlertDialog(onDismissRequest={opened=false},title={Text("Админпанель")},text={
+            Text(reason+"\n\nДля SYSADMIN обновите Worker android-directory и сверяйте ADMIN_FINGERPRINT с отпечатком этого профиля без пробелов. Локальная роль не выдаёт серверные права.")
+        },confirmButton={TextButton(onClick={opened=false}){Text("Закрыть")}})
+    }
+    if(opened && verified!=null)key(id,verified.getString("actor")) {
         StaffDialog(id,verified){opened=false}
     }
 }

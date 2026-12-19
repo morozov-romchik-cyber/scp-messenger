@@ -485,7 +485,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 .onFailure { android.widget.Toast.makeText(context, it.message?.take(160) ?: "Не удалось выполнить действие", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
-    LaunchedEffect(activeChatId, historyRevision) {
+    LaunchedEffect(activeChatId, historyRevision,LiveCall.logRevision) {
         if (activeChatId != null) {
             val result = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) } }
             result.onSuccess { sent = it; selectionIds = selectionIds.intersect(it.map { m -> m.id }.toSet()); storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
@@ -616,12 +616,15 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
-                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        if(tab==3)LevelInfo()
+                    }
                     Text(points?.let { "АКТИВНОСТЬ  •  L"+activityLevel(it)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision)
+                            GroupChats(store,session,trusted,historyRevision,hasLocalPost(user))
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -784,12 +787,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
-                        IconButton(onClick={ LiveCall.dial(chat.id,chat.name,true) }) {
-                            Icon(Icons.Default.Videocam,"Видеозвонок",tint=White)
-                        }
-                        IconButton(onClick={ LiveCall.dial(chat.id,chat.name) }) {
-                            Icon(Icons.Default.Call,"Голосовой звонок",tint=White)
-                        }
+                        CallPicker(chat.id,chat.name)
                         var muted by remember(chat.id) { mutableStateOf(alerts.getBoolean(chat.id,false)) }
                         IconButton(onClick = {
                             muted = !muted
@@ -834,7 +832,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     }
                     items(sent, key = { it.id }) { item ->
-                        MessageBubble(item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
+                        else MessageBubble(item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
@@ -896,14 +895,14 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                     true
                                 }
-                                if (early == true) recordMode = if (recordMode == 1) 2 else 1
+                                if (early == true) { recordMode = if (recordMode == 1) 2 else 1 }
                                 else if (recordMode == 1) {
                                     if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
                                     else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
                                 } else if (recordMode == 2) beginVideo()
                             }
                         }, contentAlignment = Alignment.Center
-                    ) { Icon(if (recordMode == 2) Icons.Default.Videocam else Icons.Default.Mic, "Нажмите для смены режима, удерживайте 1 секунду для записи", tint = White) }
+                    ) { RecordSymbol(recordMode) }
                     else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = {
                         val body = message
                         val reply = replyItem
@@ -1233,7 +1232,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
             }
         }
         val uid = user.getString("id")
-        PersonnelPanel(uid)
+        PersonnelPanel(uid,localStaff=hasLocalPost(user))
         BackupPanel(uid)
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
@@ -1385,7 +1384,7 @@ private fun ExperienceCard(points:Long) {
     Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(12.dp))
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        TerminalCode("SCP   //   ЖУРНАЛ АКТИВНОСТИ")
+        TerminalCode("SCP   //   "+rankTitles[level-1]+"  •  300 XP / ДЕНЬ")
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text("Уровень L"+level,color=White,fontWeight=FontWeight.Bold)
             Text("$points XP",color=White,fontFamily=FontFamily.Monospace)
@@ -1394,7 +1393,7 @@ private fun ExperienceCard(points:Long) {
         Text(if(next==null)"Максимальный уровень" else "До L"+(level+1)+" осталось "+(next-points)+" XP",color=Muted,fontSize=13.sp)
         Text(if(details)"Скрыть правила ↑" else "Как получить опыт ↓",color=White,fontSize=13.sp)
         if(details) {
-            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Учитываем до 50 отправок за день по UTC.",color=Color.LightGray,fontSize=13.sp)
+            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Лимит 300 XP — до 58 отправок за день по UTC.",color=Color.LightGray,fontSize=13.sp)
             Text(milestones.mapIndexed { i,v -> "L"+(i+1)+" · "+v+" XP" }.joinToString("   /   "),color=White,fontSize=12.sp)
             Text("Опыт хранится на устройстве. Уровень активности не меняет должность и права доступа.",color=Muted,fontSize=12.sp)
         }

@@ -113,7 +113,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     internal fun experience():Long {
-        return readableDatabase.rawQuery("""SELECT COALESCE(SUM(10+5*MIN(n,50)),0)
+        return readableDatabase.rawQuery("""SELECT COALESCE(SUM(10+5*MIN(n,58)),0)
             FROM (SELECT COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
             cursor.moveToFirst()
             cursor.getLong(0)

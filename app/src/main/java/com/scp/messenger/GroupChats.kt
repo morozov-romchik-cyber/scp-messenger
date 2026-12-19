@@ -41,7 +41,7 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,localStaff:Boolean) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -70,7 +70,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     }
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         TerminalKey("01  //  COMMS","Группы · "+rooms.size,Modifier.weight(1f)){open=true}
-        PersonnelPanel(session.uid,Modifier.weight(1f))
+        PersonnelPanel(session.uid,Modifier.weight(1f),localStaff)
     }
     if(!open)return
     val current=room
@@ -82,50 +82,41 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     if(current==null) {
         val peers=contacts.filter { it.id!=me }.distinctBy { it.id }
         val selected=chosen.intersect(peers.map { it.id }.toSet())
-        Dialog(onDismissRequest={back()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
-            Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(14.dp),contentAlignment=Alignment.Center) {
-                Surface(Modifier.widthIn(max=400.dp).fillMaxWidth().heightIn(max=490.dp),
-                    shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,Color(0xff565656)),color=Color(0xff111111),contentColor=Color.White) {
-                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        val formScroll=key(creating){rememberScrollState()}
-                        Column(Modifier.weight(1f,fill=false).verticalScroll(formScroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                            TerminalCode("SCP FOUNDATION   //   COMMS")
-                            Text(if(creating)"Новая группа" else "Группы",fontWeight=FontWeight.Bold,fontSize=21.sp)
-                            HorizontalDivider(color=Color.DarkGray)
-                            if(failure.isNotEmpty())Text(failure)
-                            if(!creating) {
-                                if(rooms.isEmpty()) Text("Групп пока нет. Создайте первую для обмена сообщениями.",color=Color.LightGray)
-                                rooms.forEach { g ->
-                                    TerminalKey("СОСТАВ  /  "+g.members.size,g.title,Modifier.fillMaxWidth()){rows=emptyList();room=g}
-                                }
-                            } else {
-                                OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},Modifier.fillMaxWidth(),label={Text("Название группы")},singleLine=true)
-                                TerminalCode("КОНТАКТЫ   //   "+selected.size+" / 15")
-                                Text("Добавьте друг друга в контакты. После создания состав фиксирован.",fontSize=13.sp,color=Color.LightGray)
-                                peers.forEach { p ->
-                                    val active=p.id in selected
-                                    Row(Modifier.fillMaxWidth().background(if(active)Color.White else Color(0xff222222),RoundedCornerShape(8.dp))
-                                        .clickable(enabled=active || selected.size<15){chosen=if(active)selected-p.id else selected+p.id}
-                                        .heightIn(min=48.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                        Text("@"+p.username,Modifier.weight(1f),color=if(active)Color.Black else Color.White)
-                                        Text(if(active)"✓" else "+",color=if(active)Color.Black else Color.White,fontSize=20.sp)
-                                    }
+        if(!creating) {
+            AlertDialog(onDismissRequest={back()},title={Text("Группы")},text={
+                LazyColumn(Modifier.width(280.dp).heightIn(max=260.dp)) {
+                    if(rooms.isEmpty())item {Text("Групп пока нет")}
+                    items(rooms,key={it.id}) { g ->
+                        TerminalKey("СОСТАВ / "+g.members.size,g.title,Modifier.fillMaxWidth()){rows=emptyList();room=g}
+                    }
+                }
+            },confirmButton={Button(onClick={chosen=emptySet();title="";creating=true}){Text("Создать группу")}},
+            dismissButton={TextButton(onClick={back()}){Text("Закрыть")}})
+        } else {
+            Dialog(onDismissRequest={back()}) {
+                Surface(Modifier.fillMaxWidth().heightIn(max=440.dp),shape=RoundedCornerShape(16.dp),color=Color(0xff141414),contentColor=Color.White) {
+                    Column(Modifier.padding(14.dp)) {
+                        LazyColumn(Modifier.weight(1f,false).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            item { TerminalCode("SCP   //   НОВАЯ ГРУППА") }
+                            item { OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},singleLine=true,label={Text("Название группы")}) }
+                            item { Text("Выберите 2–15 контактов. Состав фиксированный.",fontSize=13.sp) }
+                            items(peers) { p ->
+                                val active=p.id in selected
+                                Row(Modifier.fillMaxWidth().clickable { chosen=if(active)selected-p.id else if(selected.size<15)selected+p.id else selected },verticalAlignment=Alignment.CenterVertically) {
+                                    Checkbox(active,null,Modifier.padding(10.dp))
+                                    Text("@"+p.username)
                                 }
                             }
+                            if(failure.isNotEmpty())item { Text(failure) }
                         }
-                        if(creating) Text(when {
-                            peers.size<2 -> "Нужно ещё контактов в списке — "+(2-peers.size)
-                            selected.size<2 -> "Выберите ещё "+(if(selected.isEmpty())"2 контакта" else "1 контакт")
-                            title.isBlank() -> "Введите название группы"
-                            else -> "Группа сохранится после первого сообщения"
-                        },color=Color.LightGray,fontSize=12.sp)
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            TextButton(onClick={back()}){Text(if(creating)"Назад" else "Закрыть",color=Color.White)}
-                            Button(modifier=Modifier.weight(1f),shape=RoundedCornerShape(8.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color.Black),
-                                enabled=!creating || (me.isNotEmpty() && title.isNotBlank() && selected.size in 2..15),onClick={
-                                if(!creating){chosen=emptySet();title="";creating=true}
-                                else { room=Room(title.trim(),UUID.randomUUID().toString(),(selected+me).sorted());creating=false }
-                            }) { Text(if(creating)"Продолжить" else "Создать группу") }
+                        Text(if(peers.size<2)"Добавьте ещё контактов — "+(2-peers.size) else "Выбрано — "+selected.size,fontSize=12.sp)
+                        Row {
+                            TextButton(onClick={back()}){Text("Назад")}
+                            Button(enabled=me.isNotBlank() && title.isNotBlank() && selected.size in 2..15,onClick={
+                                runCatching {Room(title.trim(),UUID.randomUUID().toString(),(selected+me).sorted())}
+                                    .onSuccess {room=it;creating=false;rows=emptyList()}
+                                    .onFailure {failure="Проверьте название и контакты"}
+                            }){Text("Далее")}
                         }
                     }
                 }

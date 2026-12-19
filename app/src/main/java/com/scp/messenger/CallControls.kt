@@ -1,0 +1,63 @@
+package com.scp.messenger
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.Alignment
+
+internal fun hasLocalPost(user:org.json.JSONObject)=user.optString("role").lowercase() in setOf("sysadmin","system_admin","admin","moderator","mod")
+internal val rankTitles=listOf("СТАЖЁР","АССИСТЕНТ","ИССЛЕДОВАТЕЛЬ","ЭКСПЕРТ","КУРАТОР")
+@Composable internal fun LevelInfo(){
+    var open by remember {mutableStateOf(false)}
+    IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Награды уровней")}
+    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Награды за активность")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Каждый уровень открывает новый позывной в личном журнале.")
+            rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+listOf(0,100,350,900,2000)[i]+" XP  /  "+title) }
+            Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Позывные не дают прав управления.")
+        }
+    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+}
+@Composable internal fun CallPicker(peer:String,name:String){
+    var open by remember(peer){mutableStateOf(false)}
+    val angle by animateFloatAsState(if(open)135f else 0f,label="dial")
+    val view=LocalView.current
+    Box {
+        IconButton(onClick={open=!open;view.performHapticFeedback(1)}){Icon(Icons.Default.Call,"Звонки",Modifier.graphicsLayer{rotationZ=angle})}
+        DropdownMenu(expanded=open,onDismissRequest={open=false}){
+            listOf(false,true).forEach { video ->
+                DropdownMenuItem(text={Text(if(video)"Видеозвонок" else "Голосовой звонок")},
+                    leadingIcon={Icon(if(video)Icons.Default.Videocam else Icons.Default.Call,null)},
+                    onClick={open=false;LiveCall.dial(peer,name,video)})
+            }
+        }
+    }
+}
+@Composable internal fun RecordSymbol(mode:Int){
+    val view=LocalView.current
+    val spin=remember{Animatable(0f)}
+    var previous by remember{mutableIntStateOf(mode)}
+    LaunchedEffect(mode){
+        if(previous!=mode){
+            previous=mode
+            view.performHapticFeedback(1)
+            spin.snapTo(-160f)
+            spin.animateTo(0f,spring(dampingRatio=0.56f))
+        }
+    }
+    Crossfade(mode,label="record"){m->
+        Icon(if(m==2)Icons.Default.Videocam else Icons.Default.Mic,"Нажать для смены режима, удерживать для записи",Modifier.graphicsLayer{
+            rotationZ=spin.value
+            scaleX=1f-kotlin.math.abs(spin.value)/420f
+            scaleY=scaleX
+        })
+    }
+}
