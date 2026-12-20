@@ -16,6 +16,11 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   db.exec("CREATE TABLE posts(feed TEXT,body TEXT,stamp INTEGER)");
   initRelay(sql);
   initRelay(sql);
+  for(const table of ["relay_receipts","relay_items","relay_links","relay_presence","access_codes"]){
+    const plan=db.prepare("EXPLAIN QUERY PLAN DELETE FROM "+table+" WHERE expires<=?").all(1);
+    assert.ok(plan.some(r=>r.detail.includes("SEARCH") && r.detail.includes(table+"_expiry")),table);
+  }
+  assert.match(db.prepare("EXPLAIN QUERY PLAN DELETE FROM relay_nonces WHERE owner=? AND expires<=?").get("user",1).detail,/SEARCH .*relay_owner_time/);
   function device(name) {
     const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
     const key=publicKey.export({type:"spki",format:"der"});

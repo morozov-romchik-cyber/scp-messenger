@@ -10,6 +10,10 @@ import javax.net.ssl.HttpsURLConnection
 internal data class DirectoryEntry(val username: String, val fingerprint: String, val role:String? = null, val clearance:Int = 1)
 internal class RemovedAccount:IllegalStateException("Сетевой аккаунт удалён")
 internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTORY_ORIGIN) {
+    private companion object {
+        @Volatile var retryAt=0L
+        const val quotaMessage="Исчерпан дневной лимит Cloudflare. Сброс в 03:00 по Москве."
+    }
     val configured: Boolean get() = origin.isNotBlank()
 
     private fun normalize(name: String): String {
@@ -18,6 +22,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
     }
 
     internal fun request(path: String, body: JSONObject? = null, maxResponse: Int = 4096): Pair<Int, JSONObject> {
+        check(android.os.SystemClock.elapsedRealtime()>=retryAt){quotaMessage}
         require(configured) { "Глобальный реестр ещё не подключён" }
         val url = URL(origin.trimEnd('/') + path)
         require(url.protocol == "https" && url.userInfo == null)
@@ -61,6 +66,11 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
                 require(n <= maxResponse) { "Ответ реестра слишком большой" }
                 runCatching { JSONObject(String(buffer, 0, n, Charsets.UTF_8)) }.getOrElse { error("Некорректный ответ реестра (HTTP $status)") }
             } ?: JSONObject()
+            if(status==503 && result.optString("error")=="daily_storage_limit"){
+                val pause=(result.optLong("reset")-System.currentTimeMillis()).coerceIn(10000L,300000L)
+                retryAt=android.os.SystemClock.elapsedRealtime()+pause
+                error(quotaMessage)
+            }
             return status to result
         } catch (e: java.net.SocketTimeoutException) {
             throw IllegalStateException("Глобальный реестр не ответил. Проверьте интернет и повторите попытку с тем же никнеймом.", e)

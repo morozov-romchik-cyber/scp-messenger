@@ -49,6 +49,7 @@ internal class InternetTransport(
     private var canChain = false
     private var chainCount = 0
     private var wasBackground = false
+    private var idlePolls = 0
     private var nextPoll = 0L
     private var activeUntil = 0L
     private var blockedUntil = 0L
@@ -507,7 +508,7 @@ internal class InternetTransport(
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
-        if (background != wasBackground) { wasBackground=background; nextPoll=0L }
+        if (background != wasBackground) { wasBackground=background; nextPoll=0L; idlePolls=0 }
         if (typing != null) typed=typing
         if (profile != null) profilePending=profile
         typingUntil.entries.removeAll { it.value <= clock() }
@@ -564,13 +565,17 @@ internal class InternetTransport(
                 warning = (e.message ?: "Ошибка приёма").take(120)
                 changed = true // local insert may have succeeded before a failed ack
             }
+            idlePolls=if(received || sent>0 || clock()<activeUntil)0 else (idlePolls+1).coerceAtMost(12)
             nextPoll = clock() + when {
                 warning != null -> 4000L
                 received -> 25L
                 recent.size >= 105 -> 4000L
-                background -> 2200L
+                background && idlePolls>=5 -> 15000L
+                background -> 3000L
                 recent.size >= 90 -> 2100L
-                clock() < activeUntil -> 400L
+                clock() < activeUntil -> 850L
+                idlePolls>=10 -> 5000L
+                idlePolls>=4 -> 2500L
                 recent.size < 65 -> 1000L
                 else -> 1500L
             }

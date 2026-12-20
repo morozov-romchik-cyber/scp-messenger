@@ -112,7 +112,15 @@ export default {
   async fetch(request,env) {
     const url=new URL(request.url);
     if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&["/v1/claim","/v1/signal","/v1/relay"].includes(url.pathname)))) return json({error:"not_found"},404);
-    return env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);
+    try{
+      return await env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);
+    }catch(error){
+      if(!/Exceeded allowed rows (read|written) in Durable Objects free tier/i.test(String(error)))throw error;
+      const reset=(Math.floor(Date.now()/86400000)+1)*86400000;
+      return Response.json({error:"daily_storage_limit",reset},{status:503,headers:{
+        "Cache-Control":"no-store","Retry-After":String(Math.max(1,Math.ceil((reset-Date.now())/1000)))
+      }});
+    }
   }
 };
 

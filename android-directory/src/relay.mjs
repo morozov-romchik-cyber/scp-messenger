@@ -37,8 +37,14 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS relay_presence (owner TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_nonces (owner TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,nonce))");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_owner_time ON relay_nonces(owner,expires)");
+ // Keep each expiry sweep proportional to the expired subset.
+ for(const [table,column] of [["relay_receipts","expires"],["relay_items","expires"],["relay_links","expires"],["relay_presence","expires"],["helper_mail","stamp"],["tickets","stamp"],["access_codes","expires"],["suspensions","until_ms"]]){
+   sql.exec("CREATE INDEX IF NOT EXISTS "+table+"_expiry ON "+table+"("+column+")");
+ }
+ sql.exec("CREATE INDEX IF NOT EXISTS subscriber_owner ON subscribers(owner,feed)");
+ sql.exec("CREATE INDEX IF NOT EXISTS posts_feed ON posts(feed)");
 }
-export function purgeRelay(sql,now){
+export function purgeRelay(sql,now,nonceOwner=null){
  sql.exec("DELETE FROM helper_mail WHERE stamp<=?",now-86400000);
  sql.exec("DELETE FROM access_codes WHERE expires<=?",now);
  sql.exec("UPDATE personnel SET blocked=0 WHERE fingerprint IN (SELECT owner FROM suspensions WHERE until_ms<=?)",now);
@@ -46,7 +52,9 @@ export function purgeRelay(sql,now){
  sql.exec("DELETE FROM tickets WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
- sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
+ // The alarm also collects nonces of owners who no longer poll.
+ if(nonceOwner)sql.exec("DELETE FROM relay_nonces WHERE owner=? AND expires<=?",nonceOwner,now);
+ else sql.exec("DELETE FROM relay_nonces WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_presence WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_links WHERE expires>0 AND expires<=?",now);
 }
@@ -79,7 +87,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   }
  }catch{return result({error:"invalid_request"},400);}
  return transaction(()=>{
-  purgeRelay(sql,now);
+  purgeRelay(sql,now,b.sender);
   const {action,sender,recipient,id,data,nonce,issuedAt,signature}=b;
   if(sql.exec("SELECT 1 FROM relay_nonces WHERE owner=? AND nonce=?",sender,nonce).toArray().length)return result({error:"replay"},409);
   // Preserve the 241s replay window, but count traffic over the last minute.
@@ -367,7 +375,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   }
   if(action==="poll" || action==="quiet"){
    reconcileInvites(sender);
-   if(action==="poll") sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires",sender,now+45000);
+   if(action==="poll") sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
