@@ -42,28 +42,57 @@ internal var badgeRefresh by mutableIntStateOf(0)
 
 @Composable internal fun BadgeManager(uid:String,actor:String,badges:List<JSONObject>,busy:Boolean,request:(String)->Unit){
     var title by remember{mutableStateOf("")}
-    var base by remember{mutableStateOf("moderator")}
+    var base by remember{mutableStateOf("user")}
     var removing by remember{mutableStateOf<JSONObject?>(null)}
     val choices=listOf("user","helper","moderator")+if(actor=="sysadmin")listOf("admin") else emptyList()
-    BadgeRecipient(uid,badges)
-    HorizontalDivider()
-    Text("Новая должность",style=MaterialTheme.typography.titleLarge)
-    OutlinedTextField(title,{title=it.take(24)},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Название плашки")},placeholder={Text("Друг")})
-    val valid=title.trim().matches(Regex("""[\p{L}\p{N}][\p{L}\p{N} ._-]{0,23}"""))
-    if(valid)RolePlate(base,title.trim())
-    Text("Права при назначении должности")
+    var username by remember{mutableStateOf("")}
+    var assigning by remember{mutableStateOf(false)}
+    var outcome by remember{mutableStateOf("")}
+    var extra by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    val name=username.trim().removePrefix("@").lowercase()
+    val valid=name.matches(Regex("[a-z0-9_]{3,32}")) &&
+        title.trim().matches(Regex("""[\p{L}\p{N}][\p{L}\p{N} ._-]{0,23}"""))
+    val enabled=!busy && !assigning
+    Text("Назначить должность",style=MaterialTheme.typography.titleLarge)
+    OutlinedTextField(username,{username=it.take(33);outcome=""},enabled=enabled,singleLine=true,
+        modifier=Modifier.fillMaxWidth(),label={Text("@имя пользователя")})
+    OutlinedTextField(title,{title=it.take(24);outcome=""},enabled=enabled,singleLine=true,
+        modifier=Modifier.fillMaxWidth(),label={Text("Название должности")},placeholder={Text("Лучший друг")})
+    if(title.isNotBlank())RolePlate(base,title.trim())
+    Text("Права пользователя")
     choices.chunked(2).forEach{pair->
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             pair.forEach{item->
-                FilterChip(selected=base==item,onClick={base=item},label={Text(badgeRights(item))},enabled=!busy,modifier=Modifier.weight(1f))
+                FilterChip(selected=base==item,onClick={base=item;outcome=""},label={Text(badgeRights(item))},enabled=enabled,modifier=Modifier.weight(1f))
             }
         }
     }
-    Button(enabled=!busy && valid,onClick={
+    Text("Имя и уровень допуска сохранятся. Права изменятся только у выбранного пользователя.",style=MaterialTheme.typography.bodySmall)
+    Button(enabled=enabled && valid,modifier=Modifier.fillMaxWidth(),onClick={
+        assigning=true
+        outcome=""
+        val recipient=name
+        val permission=base
         val encoded=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(title.trim().toByteArray())
-        request("newbadge:$base:$encoded")
-    }){Text("Создать должность")}
-    Text("Для смены прав и допуска откройте «Пользователи». Отдельная выдача плашки меняет только подпись.")
+        scope.launch{
+            runCatching{withContext(Dispatchers.IO){
+                val target=DirectoryClient().lookup(recipient)?.fingerprint ?: error("Пользователь не найден")
+                val result=personnel(uid,target,"appoint:$permission:$encoded")
+                check(result.optString("role")==permission && result.optString("badge").isNotBlank()){"Сервер не подтвердил назначение"}
+                result
+            }}.onSuccess{
+                outcome="@"+it.getString("username")+"  ·  "+it.getString("badge")+"  ·  "+badgeRights(it.getString("role"))+"  ·  L"+it.getInt("clearance")
+                badgeRefresh++
+                request("badges")
+            }.onFailure{outcome=it.message?:"Назначение не подтверждено"}
+            assigning=false
+        }
+    }){Text(if(assigning)"Назначение…" else "Назначить пользователя")}
+    if(outcome.isNotBlank())Text(outcome)
+    HorizontalDivider()
+    TextButton(onClick={extra=!extra},enabled=enabled){Text(if(extra)"Скрыть настройки плашки" else "Изменить только плашку ›")}
+    if(extra)BadgeRecipient(uid,badges)
     HorizontalDivider()
     Text("Доступные должности · "+badges.size,style=MaterialTheme.typography.titleMedium)
     badges.forEach{item->
@@ -72,7 +101,8 @@ internal var badgeRefresh by mutableIntStateOf(0)
                 RolePlate(item.getString("base"),item.getString("title"))
                 Text(badgeRights(item.getString("base")),style=MaterialTheme.typography.bodySmall)
             }
-            TextButton(enabled=!busy,onClick={removing=item}){Text("Удалить")}
+            TextButton(enabled=enabled,onClick={title=item.getString("title");base=item.getString("base");outcome=""}){Text("Выбрать")}
+            TextButton(enabled=enabled,onClick={removing=item}){Text("Удалить")}
         }
     }
     removing?.let{item->
@@ -93,7 +123,7 @@ internal var badgeRefresh by mutableIntStateOf(0)
     val scope=rememberCoroutineScope()
     val name=username.trim().removePrefix("@").lowercase()
     val who=if(mine)"себе" else "@"+name
-    Text("Выдать плашку",style=MaterialTheme.typography.titleLarge)
+    Text("Плашка без смены прав",style=MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
         FilterChip(selected=!mine,onClick={mine=false;status=""},enabled=!busy,label={Text("Пользователю")})
         FilterChip(selected=mine,onClick={mine=true;status=""},enabled=!busy,label={Text("Себе")})

@@ -2,6 +2,10 @@ package com.scp.messenger
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -124,6 +128,24 @@ internal data class ChannelPost(val text:String,val buttons:List<PostButton>){
     }
 }
 
+@Composable internal fun PostKeyboard(buttons:List<PostButton>,open:((String)->Unit)?=null){
+    if(buttons.isEmpty())return
+    val rows=if(buttons.size%2==1)listOf(buttons.take(1))+buttons.drop(1).chunked(2) else buttons.chunked(2)
+    rows.forEachIndexed{i,row->
+        Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            row.forEachIndexed{j,button->
+                val end=i==rows.lastIndex
+                val shape=RoundedCornerShape(4.dp,4.dp,if(end && j==row.lastIndex)14.dp else 4.dp,if(end && j==0)14.dp else 4.dp)
+                Box(Modifier.weight(1f).clip(shape).background(Color(0xff303135))
+                    .then(if(open!=null)Modifier.clickable{open(button.url)} else Modifier)
+                    .heightIn(min=52.dp).padding(horizontal=6.dp,vertical=9.dp),contentAlignment=Alignment.Center){
+                    Text(button.label,color=Color.White,fontSize=16.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
 @Composable internal fun PostEditor(initial:List<PostButton>,body:String,close:()->Unit,save:(List<PostButton>)->Unit){
     var rows by remember{mutableStateOf(initial)}
     var label by remember{mutableStateOf("")}
@@ -134,6 +156,7 @@ internal data class ChannelPost(val text:String,val buttons:List<PostButton>){
     val length=ChannelPost(body,result).wire().length
     AlertDialog(onDismissRequest=close,title={Text("Кнопки под постом")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            PostKeyboard(result)
             rows.forEachIndexed{i,b->
                 Row{
                     TextButton(onClick={label=b.label;url=b.url;rows=rows.filterIndexed{n,_->n!=i}},enabled=!pending,modifier=Modifier.weight(1f)){Text(b.label)}

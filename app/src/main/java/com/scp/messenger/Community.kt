@@ -73,3 +73,50 @@ private fun thumbnail(ctx:android.content.Context,uri:android.net.Uri):String{
     if(title!=null)OutlinedTextField(name,{name=it.filterNot{c->c.isISOControl()}.take(48)},singleLine=true,label={Text("Название группы")},enabled=enabled)
     if(image!=avatar || name.trim()!=title.orEmpty())Button(enabled=enabled && !processing && (title==null || name.isNotBlank()),onClick={save(name.trim(),image)}){Text("Сохранить изменения")}
 }
+
+internal fun postImage(ctx:android.content.Context,uri:android.net.Uri):String{
+    val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+    fun decode()=ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
+    decode()
+    require(opts.outWidth>0 && opts.outHeight>0)
+    opts.inJustDecodeBounds=false
+    opts.inSampleSize=1
+    while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>1536)opts.inSampleSize*=2
+    val original=checkNotNull(decode())
+    for(edge in listOf(960,720,512,320)){
+        val ratio=minOf(1f,edge.toFloat()/maxOf(original.width,original.height))
+        val image=Bitmap.createScaledBitmap(original,maxOf(1,(original.width*ratio).toInt()),maxOf(1,(original.height*ratio).toInt()),true)
+        for(quality in listOf(86,68,48)){
+            val buffer=ByteArrayOutputStream()
+            check(image.compress(Bitmap.CompressFormat.JPEG,quality,buffer))
+            if(buffer.size()<=45000)return Base64.encodeToString(buffer.toByteArray(),Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }
+    }
+    error("Не удалось сжать фото")
+}
+
+@Composable internal fun PostCover(uid:String,id:String,draft:String="",modifier:Modifier=Modifier){
+    var retry by remember(id){mutableIntStateOf(0)}
+    var error by remember(id,retry,draft){mutableStateOf(false)}
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,id,draft,retry){
+        value=null
+        val decoded=withContext(Dispatchers.IO){
+            runCatching{
+                val data=draft.ifEmpty{personnel(uid,null,"cover:$id").getString("image")}
+                val bytes=Base64.decode(data,Base64.URL_SAFE or Base64.NO_WRAP)
+                val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                require(options.outWidth in 1..960 && options.outHeight in 1..960)
+                checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size)).asImageBitmap()
+            }.getOrNull()
+        }
+        error=decoded==null
+        value=decoded
+    }
+    val photo=image
+    if(photo!=null)androidx.compose.foundation.Image(photo,"Фото публикации",
+        modifier.fillMaxWidth().aspectRatio((photo.width.toFloat()/photo.height).coerceIn(0.65f,3.5f)),
+        contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+    else if(error)TextButton(onClick={retry++}){Text("Загрузить фото повторно")}
+    else LinearProgressIndicator(Modifier.fillMaxWidth())
+}

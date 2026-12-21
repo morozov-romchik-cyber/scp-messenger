@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -89,6 +90,21 @@ internal fun banLabel(until:Long)=when(until){
     var form by remember{mutableStateOf("")}
     val pictures=remember{mutableStateMapOf<String,String>()}
     val id=feed?.optString("id")
+    var photo by remember(id){mutableStateOf("")}
+    var processing by remember(id){mutableStateOf(false)}
+    val pickPhoto=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
+        if(uri!=null){
+            processing=true
+            val selected=id
+            scope.launch{
+                val result=runCatching{withContext(Dispatchers.IO){postImage(context,uri)}}
+                if(feed?.optString("id")==selected){
+                    result.onSuccess{photo=it;problem=""}.onFailure{problem="Не удалось подготовить фото"}
+                    processing=false
+                }
+            }
+        }
+    }
     fun request(action:String){
         if(busy)return
         val submitted=field
@@ -126,7 +142,7 @@ internal fun banLabel(until:Long)=when(until){
                         entries=List(list.length()){list.getJSONObject(it)}
                     }
                 }
-                else {if(action.startsWith("post:"))buttons=emptyList();if(field==submitted)field="";title="";refresh++}
+                else {if(action.startsWith("post:")){buttons=emptyList();photo=""};if(field==submitted)field="";title="";refresh++}
             } catch(e:CancellationException){throw e}
             catch(e:Exception){
                 if(ticket==generation){
@@ -225,39 +241,44 @@ internal fun banLabel(until:Long)=when(until){
                                 val name=if(row.isNull("byline"))"Создатель" else row.optString("byline")
                                 val post=remember(row){ChannelPost.read(row.optString("body"))}
                                 val body=post.text
-                                val mine=owner && name=="Создатель"
-                                val shape=RoundedCornerShape(16.dp,16.dp,if(mine)3.dp else 16.dp,if(mine)16.dp else 3.dp)
+                                val shape=RoundedCornerShape(14.dp,14.dp,if(post.buttons.isEmpty())14.dp else 4.dp,if(post.buttons.isEmpty())14.dp else 4.dp)
                                 Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
                                     if(i==visibleRows.lastIndex || date.format(java.util.Date(visibleRows[i+1].optLong("stamp")))!=day)
                                         Text(day,Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp).background(panel,RoundedCornerShape(14.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
-                                    Column(Modifier.align(if(mine)Alignment.End else Alignment.Start).widthIn(max=290.dp)
-                                        .pointerInput(body){detectTapGestures(onLongPress={copyMessage(context,body)})}
-                                        .background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)){
-                                        val ink=if(mine)Color.Black else Color.White
-                                        Text(name,color=ink,style=MaterialTheme.typography.labelLarge)
-                                        MessageText(body,Modifier.padding(vertical=4.dp),color=ink)
-                                        post.buttons.forEach { button->
-                                            OutlinedButton(onClick={openAddress(button.url)},colors=ButtonDefaults.outlinedButtonColors(contentColor=ink)){
-                                                Text(button.label+"  ↗")
+                                    Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff171719))
+                                        .pointerInput(body){detectTapGestures(onLongPress={copyMessage(context,body)})}){
+                                        if(!row.isNull("cover"))PostCover(uid,row.getString("cover"))
+                                        Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp)){
+                                            Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=15.sp,color=Color.White,fontWeight=FontWeight.Bold)
+                                            MessageText(body,Modifier.padding(vertical=6.dp),color=Color.White,fontSize=17.sp)
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                                Text(name,Modifier.weight(1f),color=Color.LightGray,fontSize=12.sp)
+                                                Text(time.format(stamp),color=Color.LightGray,fontSize=12.sp)
                                             }
                                         }
-                                        Text(time.format(stamp),Modifier.align(Alignment.End),color=ink.copy(alpha=0.68f),style=MaterialTheme.typography.labelSmall)
                                     }
+                                    PostKeyboard(post.buttons,openAddress)
                                 }
                             }
                         }
                     }
                     if(owner || alias.isNotBlank()){
                         val payload=ChannelPost(field,buttons).wire()
-                        val ready=!busy && field.isNotBlank() && payload.length<=400
+                        val ready=!busy && !processing && field.isNotBlank() && payload.length<=400
+                        if(processing)LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(photo.isNotEmpty())Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically){
+                            PostCover(uid,"",photo,Modifier.width(90.dp).heightIn(max=96.dp))
+                            TextButton(enabled=!busy,onClick={photo=""}){Text("Убрать фото")}
+                        }
                         if(editButtons)PostEditor(buttons,field,{editButtons=false}){buttons=it;editButtons=false}
                         if(buttons.isNotEmpty() || payload.length>=350)
                             Text("Кнопки · "+buttons.size+"     "+payload.length+" / 400",Modifier.padding(horizontal=12.dp),color=Color.LightGray,style=MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                            IconButton(enabled=!busy && !processing,onClick={pickPhoto.launch("image/*")}){Icon(Icons.Default.AttachFile,"Фото к посту",tint=Color.White)}
                             IconButton(enabled=!busy,onClick={editButtons=true}){Icon(Icons.Default.Link,"Кнопки под постом",tint=Color.White)}
                             OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
                                 shape=RoundedCornerShape(25.dp),placeholder={Text("Публикация…")})
-                            IconButton(enabled=ready,onClick={request("post:"+id+":"+encoded(payload))}){
+                            IconButton(enabled=ready,onClick={request("post:"+id+":"+(if(photo.isEmpty())"" else photo+":")+encoded(payload))}){
                                 Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }

@@ -41,7 +41,7 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     check(status==200) { when(status) {
-        403 -> when(result.optString("error")) {
+        403 -> if(action.startsWith("appoint:"))"Назначение запрещено. Проверьте права и иерархию должностей." else when(result.optString("error")) {
             "clearance" -> "Для создания нужен допуск L4. Сервер подтвердил L"+result.optInt("clearance")
             "unregistered_key" -> "Ключ устройства пока не зарегистрирован. Проверьте интернет-канал."
             "blocked" -> "Сервер заблокировал этот аккаунт."
@@ -87,7 +87,7 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
                     it.optString("actor")==it.optString("role") && it.optInt("blocked",1)==0
             }
             if(self==null && !localStaff)opened=false
-            delay(if(opened) 30000L else 90000L)
+            delay(30000L)
         }
     }
     val verified=self

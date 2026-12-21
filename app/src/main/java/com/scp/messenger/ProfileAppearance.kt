@@ -124,7 +124,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
 
 @Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
     note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null,header:Boolean=false,profileView:Boolean=false) {
-    val key="$uid/$peerId"
+    val key="$uid/$peerId/$badgeRefresh"
     var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<45000})}
     LaunchedEffect(key,badgeRefresh){
         while(true){
