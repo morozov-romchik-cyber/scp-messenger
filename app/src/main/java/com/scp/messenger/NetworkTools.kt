@@ -7,7 +7,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.*
@@ -141,10 +140,13 @@ internal fun banLabel(until:Long)=when(until){
                     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)){
-                        Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.4f)))
+                        Icon(
+                            painterResource(R.drawable.scp_logo), contentDescription=null,
+                            tint=Color.White.copy(alpha=0.20f),
+                            modifier=Modifier.align(Alignment.Center).sizeIn(maxWidth=300.dp,maxHeight=300.dp).fillMaxWidth(0.78f).aspectRatio(1f)
+                        )
                         if(visibleRows.isEmpty() && profile!=null && !busy)
-                            Text("Публикаций пока нет",Modifier.align(Alignment.Center).background(panel,RoundedCornerShape(18.dp)).padding(12.dp),color=Color.White)
+                            Text("Публикаций пока нет",Modifier.align(Alignment.BottomCenter).padding(bottom=18.dp).background(panel,RoundedCornerShape(18.dp)).padding(12.dp),color=Color.White)
                         val date=remember{java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())}
                         val time=remember{java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault())}
                         LazyColumn(Modifier.fillMaxSize(),reverseLayout=true,contentPadding=PaddingValues(12.dp)){
