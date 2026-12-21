@@ -36,6 +36,11 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
+  assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:"",online:false});
+  assert.equal((await call(b,"poll")).status,200);
+  assert.deepEqual((await staff(c,b,"member")).body,{role:"user",clearance:1,badge:"",online:true});
+  now+=45001;
+  assert.equal((await staff(c,b,"member")).body.online,false);
   assert.equal((await staff(c,b,"rtcconfig")).status,403);
   sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",b.id,c.id,"accepted",0);
   assert.equal((await staff(c,b,"rtcconfig")).body.rtcAllowed,true);
@@ -226,6 +231,9 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(z,y,"hidebadge:1")).status,403);
   assert.equal((await staff(y,y,"hidebadge:1")).body.hidden,true);
   assert.deepEqual(publicBadge(sql,y.id,a.id),{});
+  assert.equal((await staff(z,y,"member")).body.badge,"Друг");
+  assert.equal((await staff(z,y,"member")).body.role,"admin");
+  assert.equal((await staff(z,y,"stats")).status,403);
   assert.equal((await staff(y,y,"mybadge")).body.badge,"Друг");
   assert.equal((await staff(y,y,"inspect")).body.actor,"admin");
   assert.equal((await staff(a,a,"dropbadge:"+adminDef.id)).status,409);

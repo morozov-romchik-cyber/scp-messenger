@@ -54,10 +54,10 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     if(index==5){
         val prefs=remember(uid){context.getSharedPreferences("scp_presence_"+uid,Context.MODE_PRIVATE)}
         var ghost by remember{mutableStateOf(prefs.getBoolean("ghost",false))}
-        Text("Режим «Призрак»")
+        Text("Скрывать набор текста и прочтение")
         Switch(ghost,{ghost=it;prefs.edit().putBoolean("ghost",it).apply();RelaySession.current()?.wake?.trySend(Unit)})
         ArchiveControls(uid,actor=="sysadmin")
-        Text("Скрывает присутствие, набор текста и новые отметки прочтения на этом телефоне. Статус сети исчезнет в течение 45 секунд.")
+        Text("Статус сети остаётся видимым.")
         return
     }
     if(index==6){

@@ -188,7 +188,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var points by remember(session.uid){ mutableStateOf<Long?>(null) }
     val ownBadge=remember(session.uid){mutableStateOf<org.json.JSONObject?>(null)}
-    val badgeVisible=ownBadge.value?.optBoolean("hidden")==false
+    val badgeVisible=ownBadge.value!=null
     val earnedLevel=profileLevel(points?:0L,user)
     SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
@@ -429,7 +429,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             historyRevision++
             if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
-                { nearby = it }, { networkStatus = it }, { presencePrefs.getBoolean("visible", true) && !presencePrefs.getBoolean("ghost",false) }).also { it.start() }
+                { nearby = it }, { networkStatus = it }, { true }).also { it.start() }
         }
         fun stop() {
             MessageAlerts.visible = false
@@ -689,6 +689,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             globalResult?.let { entry ->
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp)) {
                                     Text("@" + entry.username, color = White, fontWeight = FontWeight.Bold)
+                                    MemberStatus(session.uid,entry.username,entry.fingerprint,initial=entry)
                                     TextButton(onClick = { startConversation(TrustedPeer(entry.fingerprint, entry.username)) }) { Text("Написать") }
                                 }
                             }
@@ -723,8 +724,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text(bans[peer.id]?.let {banLabel(it)} ?: if (peer.id in typingPeers) "Печатает…" else if (online) "В сети" else "Статус неизвестен", color = Muted, fontSize = 11.sp)
-                                        Text("SECURE CHANNEL", color = Muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                        MemberStatus(session.uid,peer.username,peer.id,online,
+                                            bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
                                     }
                                     if (tab == 1) IconButton(onClick = { removing = peer }) {
                                         Icon(Icons.Default.DeleteOutline, contentDescription = tr("Удалить доверие"), tint = Muted)
@@ -809,9 +810,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
                         if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
-                        if (chat.id != FAVORITES_ID) DirectoryPlate(chat.name,chat.id,true)
-                        val online = nearby.any { it.id == chat.id } || chat.id in globalOnline
-                        Text(if (chat.id == FAVORITES_ID) "Личный архив • без передачи в сеть" else bans[chat.id]?.let {banLabel(it)} ?: if (chat.id in typingPeers) "Печатает…" else if (online) "В сети" else "Не в сети или статус неизвестен", color = if (online || chat.id == FAVORITES_ID) White else Muted, fontSize = 11.sp)
+                        if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
+                        else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
+                            bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null)
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
@@ -994,9 +995,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
                 Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Text("@"+target.name,color=Muted)
-                DirectoryPlate(target.name,target.id)
-                val available = target.id in globalOnline || nearby.any { it.id==target.id }
-                Text(if (available) "В сети" else "Статус неизвестен",color=if(available) Green else Muted,fontSize=12.sp)
+                MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)})
                 TextButton(onClick={
                     val clipboard=context.getSystemService(android.content.ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SCP","@"+target.name))
@@ -1243,14 +1242,14 @@ private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Lon
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
-                    badgeInfo?.takeUnless{it.optBoolean("hidden")}?.let{info->
+                    badgeInfo?.let{info->
                         RolePlate(info.optString("role","user"),info.optString("badge"))
                         Text("ДОПУСК L"+info.optInt("clearance",1),color=Muted,fontSize=10.sp)
                     }
                 }
             }
-            BadgePrivacy(user.getString("id"),badgeInfo){badgeInfo=it}
-            if(badgeInfo?.optBoolean("hidden")==false)points?.let { ExperienceCard(it,user) }
+            BadgeVisibility(user.getString("id")){badgeInfo=it}
+            if(badgeInfo!=null)points?.let { ExperienceCard(it,user) }
             else points?.let{Text("Активность • $it XP",color=Muted)}
             AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }

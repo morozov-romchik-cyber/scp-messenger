@@ -286,7 +286,7 @@ internal class InternetTransport(
         prefetched = null
         if (queued != null) return consume(queued)
         chainCount = 0
-        val quiet = (background || store.ghost) && quietSupported
+        val quiet = background && quietSupported
         val first = request(if (quiet) "quiet" else "poll")
         val (status,response) = if (quiet && first.first == 400) {
             quietSupported = false

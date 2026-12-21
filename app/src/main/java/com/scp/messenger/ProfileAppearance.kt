@@ -118,20 +118,55 @@ internal fun RolePlate(role: String,custom:String="") {
 }
 
 
-// A card's self-reported name or role never grants a directory privilege.
-@Composable
-internal fun DirectoryPlate(username:String, peerId:String, compact:Boolean=false) {
-    var record by remember(username,peerId) { mutableStateOf<DirectoryEntry?>(null) }
-    LaunchedEffect(username,peerId) {
-        record=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { DirectoryClient().lookup(username) }.getOrNull()?.takeIf { it.fingerprint==peerId }
+// Display only. Never use these cached fields to authorize actions.
+private data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long)
+private val cards=android.util.LruCache<String,MemberCard>(128)
+
+@Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
+    note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null) {
+    val key="$uid/$peerId"
+    var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<45000})}
+    LaunchedEffect(key,badgeRefresh){
+        while(true){
+            val cached=cards.get(key)
+            val age=android.os.SystemClock.elapsedRealtime()-(cached?.at?:0L)
+            if(cached==null || age>=45000){
+                if(!MessageAlerts.resumed){kotlinx.coroutines.delay(1000);continue}
+                if(MessageAlerts.resumed){
+                    val value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                        runCatching{
+                            val r=personnel(uid,peerId,"member")
+                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),r.getBoolean("online"),android.os.SystemClock.elapsedRealtime())
+                        }.getOrNull() ?: runCatching {
+                            val entry=initial?:DirectoryClient().lookup(username)
+                            entry?.takeIf{it.fingerprint==peerId && (it.role!=null || it.badge.isNotBlank())}?.let{
+                                MemberCard(it.role.orEmpty(),it.badge,it.clearance,null,android.os.SystemClock.elapsedRealtime())
+                            }
+                        }.getOrNull()
+                    }
+                    if(value!=null){cards.put(key,value);card=value}
+                    else card=card?.copy(online=null)
+                }
+                kotlinx.coroutines.delay(45000)
+            }else{
+                card=cached
+                kotlinx.coroutines.delay(45000-age)
+            }
         }
     }
-    val member=record ?: return
-    val role=member.role.orEmpty()
-    if(member.badge.isBlank() && (role.isBlank() || (compact && role=="user")))return
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        RolePlate(role,member.badge)
-        if (!compact) Text("ДОПУСК L"+member.clearance,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+    val member=card
+    val role=member?.role?:initial?.role.orEmpty()
+    val title=member?.badge?:initial?.badge.orEmpty()
+    val level=member?.clearance?:initial?.clearance
+    if(role.isNotBlank() || title.isNotBlank()){
+        if(compact){
+            Text((title.ifBlank{badgeRights(role)})+"  ·  L"+level,color=Color.LightGray,fontSize=11.sp,maxLines=2)
+        }else{
+            RolePlate(role,title)
+            Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+        }
     }
+    val online=near || member?.online==true
+    Text(note?:when{online->"В сети";member?.online==false->"Не в сети";else->"Статус неизвестен"},
+        color=if(online)Color.White else Color.LightGray,fontSize=12.sp)
 }

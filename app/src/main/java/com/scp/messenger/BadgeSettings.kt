@@ -18,7 +18,7 @@ internal fun badgeRights(role:String)=when(role){
     else->"Пользователь"
 }
 
-@Composable internal fun BadgePrivacy(uid:String,record:JSONObject?,changed:(JSONObject)->Unit){
+@Composable internal fun BadgeVisibility(uid:String,changed:(JSONObject)->Unit){
     var busy by remember(uid){mutableStateOf(false)}
     var error by remember(uid){mutableStateOf("")}
     val scope=rememberCoroutineScope()
@@ -30,15 +30,7 @@ internal fun badgeRights(role:String)=when(role){
         busy=false
     }
     LaunchedEffect(uid,badgeRefresh){sync("mybadge")}
-    Row(verticalAlignment=Alignment.CenterVertically){
-        Column(Modifier.weight(1f)){
-            Text("Скрыть должность и допуск",color=Color.White)
-            Text("Плашка и допуск скроются и в вашем профиле. Права сохранятся.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
-        }
-        Switch(checked=record?.optBoolean("hidden")==true,enabled=record!=null && !busy,onCheckedChange={hide->
-            scope.launch{sync(if(hide)"hidebadge:1" else "hidebadge:0")}
-        })
-    }
+    Text("Статус сети, должность и допуск видны всем пользователям мессенджера.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(error.isNotBlank()){
         Text(error,color=Color.White)
