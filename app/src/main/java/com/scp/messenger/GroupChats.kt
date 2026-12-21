@@ -186,6 +186,8 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     fun member(id:String)=if(id==me)"Вы" else names[id]?.let { "@"+it } ?: "ID "+id.take(10)
     val missing=current.members.any { it!=me && it !in names }
     val prefs=remember { MessageAlerts.prefs(context,session.uid) }
+    val deck=remember(current.id,session.uid){ChatDeck(context,session.uid,current.id,true)}
+    var held by remember(current.id){mutableStateOf<LocalMessage?>(null)}
     var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
     var quote by remember(current.id){mutableStateOf("")}
     val panel=Color(0xff111111)
@@ -207,13 +209,17 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         Text("Участники · "+current.members.size,color=muted,fontSize=12.sp)
                     }
                 }
-                IconButton(onClick={silent=!silent;prefs.edit().putBoolean(current.id,silent).apply()}) {
-                    Icon(if(silent)Icons.Default.NotificationsOff else Icons.Default.Notifications,"Уведомления",tint=Color.White)
-                }
+                DeckMenu(deck,silent,{silent=!silent;prefs.edit().putBoolean(current.id,silent).apply()})
+            }
+            held?.let{m->
+                AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
+                    TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}
+                    if(!isArt(JSONObject(m.body).optString("text")))TextButton(onClick={copyMessage(context,JSONObject(m.body).optString("text"));held=null}){Text("Копировать")}
+                }},confirmButton={TextButton(onClick={held=null}){Text("Закрыть")}})
             }
             val scroll=rememberLazyListState()
             val chatScope=rememberCoroutineScope()
-            val personal=ConversationTools(session.uid,current.id,rows,true){n->chatScope.launch{scroll.scrollToItem(n)}} ?: wallpaper
+            val personal=ConversationTools(session.uid,current.id,rows,true,deck){n->chatScope.launch{scroll.scrollToItem(n)}} ?: wallpaper
             LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.size)}
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(personal!=null)Image(personal,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
@@ -229,11 +235,11 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         val mine=row.outgoing
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
-                            if(art)Column{
+                            if(art)Column(Modifier.pointerInput(row.id){detectTapGestures(onLongPress={held=row})}){
                                 if(!mine)Text(member(line.optString("sender")),color=Color.White)
                                 StickerArt(line.optString("text"),156)
                                 Text(time.format(java.util.Date(row.createdAt)),color=Color.White,fontSize=11.sp)
-                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={held=row})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine){
                                     val author=line.optString("sender")
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -280,7 +286,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 IconButton(enabled=!busy && !missing,onClick={maker=true}){Icon(Icons.Default.Face,"Стикеры и текст")}
                 if(maker)AlertDialog(onDismissRequest={maker=false},title={Text("Сообщение")},text={
                     Column(Modifier.verticalScroll(rememberScrollState())){
-                        FormatButton(draft){if(it.toByteArray().size<=8192){draft=it;maker=false}else failure="Текст слишком длинный"}
+
                         StickerMaker(session.uid){raw->
                             val quoted=quote
                             busy=true;maker=false

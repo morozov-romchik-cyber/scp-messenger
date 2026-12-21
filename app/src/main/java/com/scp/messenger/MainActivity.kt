@@ -383,7 +383,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     output.toByteArray()
                 } }
                 result.onSuccess { bytes ->
-                    runCatching { player.play(bytes) { playingVoice = null } }.onSuccess { voicePaused = false; playingVoice = item.id }.onFailure { storageError = "Не удалось воспроизвести запись" }
+                    runCatching { player.play(bytes,context.getSharedPreferences("appearance-"+session.uid,0).getFloat("pitch-d-"+item.peer,1f)) { playingVoice = null } }.onSuccess { voicePaused = false; playingVoice = item.id }.onFailure { storageError = "Не удалось воспроизвести запись" }
                 }.onFailure { storageError = "Запись недоступна" }
             }
             return
@@ -494,6 +494,18 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     val activeChatId = selectedChat?.id
+    val deck=remember(session.uid,activeChatId){ChatDeck(context,session.uid,activeChatId.orEmpty())}
+    val hiddenChats=remember(session.uid){mutableStateMapOf<String,Boolean>()}
+    LaunchedEffect(trusted,historyRevision,activeChatId){
+        for(peer in trusted){
+            val k="removed-"+peer.id
+            if(deck.prefs.getBoolean(k,false)){
+                val empty=withContext(Dispatchers.IO){store.history(peer.id).isEmpty()}
+                if(!empty||activeChatId==peer.id)deck.prefs.edit().remove(k).apply()
+                hiddenChats[peer.id]=empty && activeChatId!=peer.id
+            }
+        }
+    }
     val shelves=remember(session.uid){context.getSharedPreferences("folders-"+session.uid,0)}
     var folder by remember(session.uid){mutableStateOf("")}
     var layoutRevision by remember{mutableIntStateOf(0)}
@@ -704,7 +716,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val search = if (tab == 1) query.trim().removePrefix("@") else ""
                 val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
                 val folders=remember(trusted,layoutRevision){trusted.associate{it.id to shelves.getString("folder-"+it.id,"").orEmpty()}}
-                val shownTrusted = trusted.filter { (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
+                val shownTrusted = trusted.filter { (tab!=0 || hiddenChats[it.id]!=true) && (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -787,7 +799,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     ChatAvatar(store,session,peer,publicProfiles[peer.id],48)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         MemberStatus(session.uid,peer.username,peer.id,online,
                                             bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
                                     }
@@ -875,22 +887,42 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val profile = publicProfiles[chat.id]
                         if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: chat.name, fontWeight = FontWeight.SemiBold)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name, fontWeight = FontWeight.SemiBold)
                         if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
                             bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
                         }
                     }
-                    if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
-                        CallPicker(chat.id,chat.name)
-                        var muted by remember(chat.id) { mutableStateOf(alerts.getBoolean(chat.id,false)) }
-                        IconButton(onClick = {
-                            muted = !muted
-                            alerts.edit().putBoolean(chat.id,muted).apply()
-                            android.widget.Toast.makeText(context,if (muted) "Чат без звука и уведомлений" else "Уведомления чата включены",android.widget.Toast.LENGTH_SHORT).show()
-                        }) { Icon(if (muted) Icons.Default.NotificationsOff else Icons.Default.Notifications,
-                            if (muted) "Включить уведомления чата" else "Выключить уведомления чата",tint = White) }
+                    if(selectionIds.isEmpty()){
+                        val real=chat.id!=FAVORITES_ID
+                        if(real)CallPicker(chat.id,chat.name)
+                        var muted by remember(chat.id,profileTarget){mutableStateOf(alerts.getBoolean(chat.id,false))}
+                        DeckMenu(deck,if(real)muted else null,{muted=!muted;alerts.edit().putBoolean(chat.id,muted).apply()},
+                            if(real)({LiveCall.dial(chat.id,chat.name,true)}) else null,true)
                     }
+                }
+                if(deck.page=="writer")FormatButton(message,true,{deck.page=""}){message=it;sticker=false;draft(chat.id,it)}
+                if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
+                if(deck.page in listOf("Очистить историю","Удалить чат")){
+                    val remove=deck.page=="Удалить чат"
+                    AlertDialog(onDismissRequest={deck.page=""},title={Text(deck.page+"?")},text={Text("Сообщения и вложения будут удалены только на этом устройстве. Контакт сохранится.")},
+                        confirmButton={TextButton(enabled=!actionBusy,onClick={
+                            deck.page=""
+                            val batch=sent.filter{it.peer==chat.id}
+                            actionBusy=true
+                            scope.launch{
+                                val result=withContext(Dispatchers.IO){runCatching{batch.forEach{store.deleteMessage(it,false)}}}
+                                actionBusy=false;historyRevision++
+                                if(result.isSuccess){
+                                    deck.pins=emptyList()
+                                    deck.prefs.edit().remove("pin-"+deck.key).putString("pins-"+deck.key,"").putBoolean("removed-"+chat.id,remove).apply()
+                                    if(selectedChat?.id==chat.id){
+                                        replyItem=null;editingItem=null
+                                        if(remove){hiddenChats[chat.id]=true;message="";draft(chat.id,"");selectedChat=null}
+                                    }
+                                }else android.widget.Toast.makeText(context,"Не удалось очистить всю историю",0).show()
+                            }
+                        }){Text("Удалить у себя")}},dismissButton={TextButton(onClick={deck.page=""}){Text("Отмена")}})
                 }
                 if(chat.id!=FAVORITES_ID && LiveCall.stage.isEmpty()) {
                     Text("P2P • только данные",color=White,fontSize=12.sp,modifier=Modifier.clickable { LiveCall.dial(chat.id,chat.name,dataOnly=true) }.padding(horizontal=12.dp,vertical=8.dp))
@@ -900,7 +932,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     color = Muted, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 11.sp)
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
-                val individual=ConversationTools(session.uid,chat.id,sent,false){n->scope.launch{listState.scrollToItem(n)}}
+                val individual=ConversationTools(session.uid,chat.id,sent,false,deck){n->scope.launch{listState.scrollToItem(n)}}
                 LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, transport) {
                     if (selectedChat?.id != chat.id || transport == null || chat.id == FAVORITES_ID) return@LaunchedEffect
                     androidx.compose.runtime.snapshotFlow {
@@ -996,21 +1028,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 FilterChip(stickerPanel,{stickerPanel=!stickerPanel},{Text("Стикеры")})
                                 FilterChip(mask,{mask=!mask;sticker=false},{Text("Спойлер")})
                             }
-                            FormatButton(message){message=it;sticker=false;draft(chat.id,it);tools=false}
                             if(stickerPanel)StickerMaker(session.uid){raw->
                                 tools=false
                                 val reply=replyItem
                                 runMessageAction{store.enqueue(chat.id,raw,reply)}
                                 replyItem=null
-                            }
-                            if(stickerPanel)scpStickers.chunked(4).forEach{line->
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                                    line.forEach{symbol->Text(symbol,Modifier.clickable{
-                                        if(message.isBlank()){message=symbol;sticker=true;mask=false}
-                                        else if((message+symbol).toByteArray().size<=LanTransport.MAX_BYTES){message+=symbol;sticker=false}
-                                        draft(chat.id,message);tools=false
-                                    }.padding(6.dp),fontSize=29.sp)}
-                                }
                             }
                             Text("Таймер после отправки",style=MaterialTheme.typography.labelMedium)
                             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
@@ -1078,7 +1100,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     actionItem?.let { item ->
-        MessageActionsDialog(item,session.uid,onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
+        MessageActionsDialog(item,session.uid,deck,onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
             actionItem=null
             if(item.state in setOf("offered","download_unavailable","download_requested"))openOrExport(item)
             else if(android.os.Build.VERSION.SDK_INT<29){exportTarget=item;exportPicker.launch(item.body)}
@@ -1099,32 +1121,28 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             delay(12000L)
             waiting = false
         }
-        AlertDialog(onDismissRequest={profileTarget=null},title={Text(tr("Профиль"))},text={
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                profile?.let{Cover217(it.showcase)}
-                Portrait(profile?.bitmap,profile?.showcase,100)
-                Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
-                Text("@"+target.name,color=Muted)
+        ChatWindow({profileTarget=null}){
+            PeerPage(store,target.id,target.name,profile?.name?:target.name,sent,alerts,shelves,
+                close={profileTarget=null;layoutRevision++},remove={profileTarget=null;removing=trusted.find{it.id==target.id}},
+                timer={profileTarget=null;tools=true;stickerPanel=false},
+                jump={id->profileTarget=null;deck.page="go:"+id},
+                portrait={Portrait(profile?.bitmap,profile?.showcase,78)},status={
                 MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)},profileView=true)
-                TextButton(onClick={
-                    val clipboard=context.getSystemService(android.content.ClipboardManager::class.java)
-                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SCP","@"+target.name))
-                    android.widget.Toast.makeText(context,"Никнейм скопирован",android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text("Скопировать никнейм") }
-                if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
-                profile?.let{ShowcaseBody(it.showcase)}
-                SendGift{which->
-                    profileTarget=null
+            },gift={send->
+                SendGift(send){which->send();profileTarget=null
                     scope.launch{
-                        val result=withContext(Dispatchers.IO){runCatching{store.enqueue(target.id,giftText(which))}}
-                        result.onSuccess{wakeRelay.trySend(Unit);historyRevision++}
-                            .onFailure{storageError=it.message?:"Подарок не отправлен"}
+                        val r=withContext(Dispatchers.IO){runCatching{store.enqueue(target.id,giftText(which))}}
+                        r.onSuccess{wakeRelay.trySend(Unit);historyRevision++}.onFailure{storageError="Подарок не отправлен"}
                     }
                 }
+            }){
+                profile?.let{Cover217(it.showcase)}
+                if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
+                profile?.let{ShowcaseBody(it.showcase)}
                 ProfileReport(session.uid,target.id,target.name)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
-        },confirmButton={TextButton(onClick={profileTarget=null}){Text(tr("Закрыть"))}})
+        }
     }
     pendingAttachment?.let { uri ->
         val peer=pendingAttachmentPeer
@@ -1199,7 +1217,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
             text = { Text("Контакт @" + peer.username + " будет удалён, новые сообщения от него будут заблокированы до повторного добавления.") },
             confirmButton = { TextButton(onClick = {
-                runCatching { trust.remove(peer.id) }.onSuccess { trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
+                runCatching { trust.remove(peer.id) }.onSuccess { if(selectedChat?.id==peer.id)selectedChat=null; trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
                 removing = null
             }) { Text(tr("Удалить")) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Отмена")) } })

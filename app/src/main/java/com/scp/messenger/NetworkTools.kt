@@ -643,49 +643,20 @@ internal fun banLabel(until:Long)=when(until){
     },confirmButton={TextButton(enabled=!pending && draft.isNotBlank(),onClick={submit("comment"+Base64.getUrlEncoder().withoutPadding().encodeToString(draft.trim().toByteArray()))}){Text("Отправить")}},dismissButton={TextButton(onClick={thread=false}){Text("Закрыть")}})
 }
 
-@Composable internal fun ConversationTools(uid:String,peer:String,rows:List<LocalMessage>,group:Boolean,jump:(Int)->Unit):androidx.compose.ui.graphics.ImageBitmap? {
+@Composable internal fun ConversationTools(uid:String,peer:String,rows:List<LocalMessage>,group:Boolean,deck:ChatDeck,jump:(Int)->Unit):androidx.compose.ui.graphics.ImageBitmap? {
     val context=LocalContext.current
     val prefs=remember(uid){context.getSharedPreferences("appearance-$uid",0)}
     val k=(if(group)"g-" else "d-")+peer
     var image by remember(k){mutableStateOf(prefs.getString(k,null))}
-    var pin by remember(k){mutableStateOf(prefs.getString("pin-$k",null))}
-    var open by remember(k){mutableStateOf(false)}
-    var q by remember(k){mutableStateOf("")}
     val scope=rememberCoroutineScope()
     val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
         if(uri!=null)scope.launch{
             val data=withContext(Dispatchers.IO){runCatching{postImage(context,uri)}.getOrNull()}
-            if(data!=null){prefs.edit().putString(k,data).apply();image=data;open=false}
+            if(data!=null){prefs.edit().putString(k,data).apply();image=data}
             else android.widget.Toast.makeText(context,"Не удалось открыть фон",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    fun body(m:LocalMessage)=if(m.state in setOf("hidden","revoked"))"" else if(group)org.json.JSONObject(m.body).optString("text").let{if(isArt(it))"Стикер" else it} else m.summary6()
-    val index=rows.indexOfFirst{it.id==pin}
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-        if(index>=0)Text("📌 "+body(rows[index]),Modifier.weight(1f).clickable{jump(index+1)},maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
-        Text("Поиск  ·  Закрепить  ·  Фон",Modifier.clickable{open=true}.padding(8.dp),fontSize=12.sp,color=Color.LightGray)
-    }
-    if(open){
-        val results=rows.indices.reversed().filter{body(rows[it]).isNotBlank() && body(rows[it]).contains(q,true)}
-        AlertDialog(onDismissRequest={open=false},title={Text("Настройки чата")},text={Column{
-            Row{
-                TextButton(onClick={picker.launch("image/*")}){Text("Выбрать фон")}
-                if(image!=null)TextButton(onClick={image=null;prefs.edit().remove(k).apply()}){Text("Сброс")}
-            }
-            if(pin!=null)TextButton(onClick={pin=null;prefs.edit().remove("pin-$k").apply()}){Text("Открепить")}
-            OutlinedTextField(q,{q=it},label={Text("Поиск сообщений")},singleLine=true)
-            Text("📌 закрепляет только у вас",fontSize=12.sp)
-            LazyColumn(Modifier.heightIn(max=300.dp)){
-                items(results.size){i->
-                    val n=results[i]
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        Text(body(rows[n]),Modifier.weight(1f).clickable{open=false;jump(n+1)}.padding(vertical=9.dp),maxLines=2,overflow=TextOverflow.Ellipsis)
-                        TextButton(onClick={pin=rows[n].id;prefs.edit().putString("pin-$k",pin).apply();open=false}){Text("📌")}
-                    }
-                }
-            }
-        }},confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
-    }
+    DeckPages(deck,rows,group,{picker.launch("image/*")},if(image==null)null else { { image=null;prefs.edit().remove(k).apply() } },jump)
     return remember(image){image?.let{data->runCatching{
         val bytes=Base64.getUrlDecoder().decode(data)
         android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap()

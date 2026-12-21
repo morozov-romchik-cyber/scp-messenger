@@ -51,7 +51,7 @@ internal class VoicePlayer {
     fun position(): Int = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
     fun seek(ms: Int) { runCatching { player?.seekTo(ms.coerceIn(0, duration())) } }
     fun stop() { player?.release(); player = null }
-    fun play(bytes: ByteArray, done: () -> Unit) {
+    fun play(bytes: ByteArray, pitch:Float=1f, done: () -> Unit) {
         stop()
         val p = MediaPlayer()
         player = p
@@ -69,7 +69,9 @@ internal class VoicePlayer {
             p.setOnCompletionListener { stop(); done() }
             p.setOnErrorListener { _, _, _ -> stop(); done(); true }
             p.prepare()
+            if(pitch!=1f)runCatching{p.playbackParams=p.playbackParams.setPitch(pitch)}
             p.start()
         } catch(e: Exception) { stop(); throw e }
     }
 }
+

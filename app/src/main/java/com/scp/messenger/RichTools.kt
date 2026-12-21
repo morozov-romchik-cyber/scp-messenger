@@ -34,9 +34,9 @@ internal fun styledBody(s:String):StyledBody{
     }
     return StyledBody(rendered.append(s.substring(pos)).toString(),spans)
 }
-@Composable internal fun FormatButton(text:String,change:(String)->Unit){
-    var editing by remember{mutableStateOf(false)}
-    OutlinedButton(onClick={editing=true},modifier=Modifier.fillMaxWidth()){Text("Форматирование · B  I  U")}
+@Composable internal fun FormatButton(text:String,direct:Boolean=false,exit:()->Unit={},change:(String)->Unit){
+    var editing by remember{mutableStateOf(direct)}
+    if(!direct)OutlinedButton(onClick={editing=true},modifier=Modifier.fillMaxWidth()){Text("Редактор текста")}
     if(!editing)return
     val context=LocalContext.current
     var v by remember{mutableStateOf(TextFieldValue(text,TextRange(0,text.length)))}
@@ -49,7 +49,7 @@ internal fun styledBody(s:String):StyledBody{
     val dictation=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){result->
         result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let{replace(it)}
     }
-    AlertDialog(onDismissRequest={editing=false},title={Text("Форматирование")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+    AlertDialog(onDismissRequest={editing=false;exit()},title={Text("Красивый писатель")},text={Column(Modifier.verticalScroll(rememberScrollState())){
         Text("Выделите фрагмент или оформите весь текст",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState())){
             listOf("b" to "𝐁","i" to "𝐼","u" to "U̲","s" to "S̶","m" to "< >","x" to "Сброс").forEach{(code,label)->
@@ -69,5 +69,5 @@ internal fun styledBody(s:String):StyledBody{
         OutlinedTextField(v,{v=it},maxLines=5)
         Text("Предпросмотр",style=MaterialTheme.typography.labelSmall)
         MessageText(v.text)
-    }},confirmButton={TextButton(enabled=v.text.toByteArray().size<=LanTransport.MAX_BYTES-40,onClick={change(v.text);editing=false}){Text("Готово")}},dismissButton={TextButton(onClick={editing=false}){Text("Отмена")}})
+    }},confirmButton={TextButton(enabled=v.text.toByteArray().size<=LanTransport.MAX_BYTES-40,onClick={change(v.text);editing=false;exit()}){Text("Готово")}},dismissButton={TextButton(onClick={editing=false;exit()}){Text("Отмена")}})
 }
