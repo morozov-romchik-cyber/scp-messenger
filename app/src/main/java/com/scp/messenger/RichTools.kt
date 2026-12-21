@@ -55,13 +55,13 @@ internal fun styledBody(s:String):StyledBody{
             listOf("b" to "𝐁","i" to "𝐼","u" to "U̲","s" to "S̶","m" to "< >","x" to "Сброс").forEach{(code,label)->
                 TextButton(contentPadding=PaddingValues(4.dp),modifier=Modifier.widthIn(max=50.dp),onClick={
                     if(v.selection.collapsed)v=v.copy(selection=TextRange(0,v.text.length))
-                    val part=styledBody(v.getSelectedText().text).text
+                    val part=styledBody(v.text.substring(v.selection.min,v.selection.max)).text
                     replace(if(code=="x")part else "⟪$code⟫$part⟪/⟫")
                 }){Text(label)}
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())){
-            TextButton(onClick={copyMessage(context,styledBody(v.getSelectedText().text.ifBlank{v.text}).text)}){Text("Копия")}
+            TextButton(onClick={copyMessage(context,styledBody(v.text.substring(v.selection.min,v.selection.max).ifBlank{v.text}).text)}){Text("Копия")}
             TextButton(onClick={clipboard?.primaryClip?.getItemAt(0)?.text?.let{replace(it.toString())}}){Text("Вставка")}
             TextButton(onClick={replace("https://")}){Text("Ссылка")}
             TextButton(onClick={runCatching{dictation.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))}.onFailure{android.widget.Toast.makeText(context,"Диктовка недоступна",0).show()}}){Text("Микрофон")}
