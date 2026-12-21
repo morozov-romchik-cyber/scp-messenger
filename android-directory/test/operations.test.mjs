@@ -38,6 +38,12 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
   const encode=v=>Buffer.from(v).toString("base64url");
   const reason=encode("spam");
+  assert.equal((await call(c,"poll","","","privacy12")).body.privacySupported,true);
+  await call(c,"poll");
+  assert.equal(db.prepare("SELECT count(*) n FROM relay_presence WHERE owner=?").get(c.id).n,0);
+  assert.equal(db.prepare("SELECT invites FROM privacy_rules WHERE owner=?").get(c.id).invites,2);
+  await call(c,"poll","","","privacy00");
+  assert.equal(db.prepare("SELECT count(*) n FROM relay_presence WHERE owner=?").get(c.id).n,1);
   assert.equal((await staff(c,c,"alias:"+encode("Ник"))).status,200);
   assert.equal((await staff(a,c,"inspect")).body.history[0].note,"Ник");
   assert.equal((await staff(a,b,"helper:2")).status,200);

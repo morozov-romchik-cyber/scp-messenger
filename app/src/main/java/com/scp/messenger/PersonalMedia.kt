@@ -148,7 +148,8 @@ private fun encodeArt(ctx:Context,uris:List<Uri>,round:Boolean):String{
         }.getOrDefault(emptyList())}
     }
     var index by remember(raw){mutableIntStateOf(0)}
-    LaunchedEffect(frames){while(frames.size>1){delay(330);index=(index+1)%frames.size}}
+    val animate=LocalChatLook.current.stickers
+    LaunchedEffect(frames,animate){while(animate && frames.size>1){delay(330);index=(index+1)%frames.size}}
     val shape=if(raw.startsWith("[scp-art:o]"))CircleShape else RoundedCornerShape(12.dp)
     Box(Modifier.size(size.dp).clip(shape),contentAlignment=Alignment.Center){
         frames.getOrNull(index)?.let{Image(it,"Стикер",Modifier.fillMaxSize())}?:Text("◇")

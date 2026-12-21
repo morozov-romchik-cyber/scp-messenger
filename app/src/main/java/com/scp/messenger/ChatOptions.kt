@@ -1,0 +1,120 @@
+package com.scp.messenger
+
+import android.content.SharedPreferences
+import android.media.AudioManager
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlin.math.roundToInt
+
+internal val inkChoices=listOf(Color.White,Color(0xffb8dafe),Color(0xffb2eed7),Color(0xffffc6da),Color(0xffdcc9ff),Color(0xffffdc96))
+internal data class ChatLook(val font:Int=14,val corners:Int=12,val bubble:Int=0,val name:Int=0,val light:Boolean=false,val motion:Boolean=true,val stickers:Boolean=true,val edges:Boolean=true)
+internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
+@Composable internal fun lookupLook(revision:Int,p:SharedPreferences):ChatLook{
+    val day=when(p.getInt("day",0)){1->true;2->!isSystemInDarkTheme();else->false}
+    return ChatLook(p.getInt("font",14),p.getInt("corners",12),p.getInt("bubble",0),p.getInt("name",0),day,p.getBoolean("motion",true),p.getBoolean("stickers",true),p.getBoolean("edges",true))
+}
+@Composable internal fun ChatOptions(revision:Int,page:Int,p:SharedPreferences,look:ChatLook,edit:(SharedPreferences.Editor)->Unit,wall:()->Unit,close:()->Unit){
+    val accent=Color(0xffa8c6df)
+    val context=LocalContext.current
+    ChatWindow(close){
+        Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal=18.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick=close){Text("←",color=Color.White,fontSize=26.sp)}
+                Text(if(page==4)"Конфиденциальность" else "Настройки чатов",fontSize=20.sp,color=Color.White)
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom=40.dp)){
+                @Composable fun section(s:String){Text(s,Modifier.padding(top=22.dp,bottom=8.dp),color=accent,fontSize=15.sp)}
+                @Composable fun hint(s:String){Text(s,color=Color.LightGray,fontSize=13.sp)}
+                @Composable fun line(title:String,value:String,click:()->Unit){
+                    Row(Modifier.fillMaxWidth().clickable(onClick=click).heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(title,Modifier.weight(1f),color=Color.White)
+                        Text(value,color=accent,modifier=Modifier.widthIn(max=145.dp))
+                    }
+                }
+                @Composable fun toggle(key:String,label:String,default:Boolean=true){
+                    val v=p.getBoolean(key,default)
+                    Row(Modifier.fillMaxWidth().clickable{edit(p.edit().putBoolean(key,!v))}.heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(label,Modifier.weight(1f),color=Color.White)
+                        Switch(v,{edit(p.edit().putBoolean(key,it))})
+                    }
+                }
+                @Composable fun select(key:String,label:String,values:List<String>,initial:Int=0){
+                    var open by remember{mutableStateOf(false)}
+                    val v=p.getInt(key,initial)
+                    line(label,values[v]){open=true}
+                    if(open)AlertDialog(onDismissRequest={open=false},title={Text(label)},text={
+                        Column{values.forEachIndexed{i,s->Row(Modifier.fillMaxWidth().clickable{edit(p.edit().putInt(key,i));open=false},verticalAlignment=Alignment.CenterVertically){RadioButton(v==i,null,Modifier.padding(12.dp));Text(s)}}}
+                    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+                }
+                @Composable fun range(key:String,title:String,v:Int,start:Int,end:Int){
+                    section(title+" · "+v)
+                    Slider(v.toFloat(),{edit(p.edit().putInt(key,it.roundToInt()))},valueRange=start.toFloat()..end.toFloat(),steps=end-start-1)
+                }
+                @Composable fun colors(key:String,title:String,v:Int){
+                    section(title)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        inkChoices.forEachIndexed{i,c->Box(Modifier.size(40.dp).background(c,RoundedCornerShape(16.dp)).clickable{edit(p.edit().putInt(key,i))},contentAlignment=Alignment.Center){if(i==v)Text("✓",color=Color.Black)}}
+                    }
+                }
+                if(page==4){
+                    section("Это устройство")
+                    Text(android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE,color=Color.White)
+                    section("Конфиденциальность")
+                    toggle("ghost","Скрыть онлайн и набор текста",false)
+                    hint("После синхронизации с обновлённым сервером. В локальной сети устройство может быть обнаружено. Администраторам доступна история входов обычных аккаунтов.")
+                    val contacts=listOf("Контакты","Никто")
+                    val all=listOf("Все","Контакты","Никто")
+                    select("photos","Фото и обложка",contacts)
+                    select("bio","О себе",contacts)
+                    select("calls","Звонки",contacts)
+                    select("messages","Личные сообщения",all)
+                    select("audio","Голосовые сообщения",all)
+                    select("gifts","Подарки",all)
+                    select("invites","Приглашения в каналы",all)
+                    hint("Настройки приёма действуют на новые сообщения. Уже сохранённые копии у собеседников останутся. Пересылка не содержит ссылки на автора.")
+                }else{
+                    range("font","Размер текста сообщений",look.font,12,26)
+                    Column(Modifier.fillMaxWidth().background(if(look.light)Color.LightGray else Color(0xff151b20)).padding(12.dp)){
+                        val shape=RoundedCornerShape(look.corners.dp)
+                        Column(Modifier.background(Color.Black,shape).padding(10.dp)){
+                            Text("dex",color=inkChoices[look.name])
+                            Text("Когда встречаемся?",fontSize=look.font.sp,color=Color.White)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("В 19:00 у входа",Modifier.align(Alignment.End).background(inkChoices[look.bubble],shape).padding(10.dp),color=Color.Black,fontSize=look.font.sp)
+                    }
+                    line("Изменить обои","Выбрать ›",wall)
+                    colors("name","Цвет имени в списке чатов",look.name)
+                    colors("bubble","Цвет моих сообщений",look.bubble)
+                    select("day","Фон переписки",listOf("Ночной","Дневной","Как в системе"))
+                    range("corners","Скругление сообщений",look.corners,0,28)
+                    select("lines","Список чатов",listOf("Две строки","Три строки"))
+                    select("swipe","Смахивание влево",listOf("Сменить папку","Закрепить","Удалить чат"))
+                    toggle("motion","Анимации переходов")
+                    toggle("stickers","Анимация стикеров")
+                    section("Медиафайлы и звук")
+                    toggle("edges","Листать медиа нажатием у края")
+                    toggle("recordFocus","Пауза музыки при записи")
+                    toggle("playFocus","Пауза музыки при прослушивании",false)
+                    val manager=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+                    val devices=manager.getDevices(AudioManager.GET_DEVICES_INPUTS).filter{it.type in listOf(15,3,7,11,22)}
+                    val names=listOf("Системный")+devices.map{it.productName.toString()+" · "+it.id}
+                    var show by remember{mutableStateOf(false)}
+                    line("Микрофон для голосовых",names[1+devices.indexOfFirst{it.id==p.getInt("mic",-1)}]){show=true}
+                    if(show)AlertDialog(onDismissRequest={show=false},title={Text("Микрофон")},text={Column{names.forEachIndexed{i,n->TextButton(onClick={edit(p.edit().putInt("mic",devices.getOrNull(i-1)?.id?:-1));show=false}){Text(n)}}}},confirmButton={})
+                    section("Клавиатура")
+                    toggle("enter","Отправка по Enter",false)
+                }
+            }
+        }
+    }
+}

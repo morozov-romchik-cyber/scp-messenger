@@ -30,6 +30,7 @@ export function publicBadge(sql,owner,root){
  return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
 }
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS privacy_rules(owner TEXT PRIMARY KEY, hidden INTEGER NOT NULL, invites INTEGER NOT NULL)");
  initBots(sql);
  sql.exec("CREATE TABLE IF NOT EXISTS xp_grants(owner TEXT PRIMARY KEY,total INTEGER NOT NULL)");
 
@@ -145,7 +146,7 @@ export function relayPayload(b){
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
  else if(action==="ack"||action==="ackNext"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
- else if(recipient||id||(data && data!=="lite"))throw Error("invalid");
+ else if(recipient||id||(data && data!=="lite" && !/^privacy[01][012]$/.test(data)))throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
 export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,clientIp=null){
@@ -291,6 +292,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         if(!rows("SELECT id FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
         const dest=rows("SELECT owner FROM agent_codes WHERE code=?",data.split(":")[2])[0]?.owner;
         if(!dest||personnel(dest).blocked)return result({error:"invalid_code"},404);
+        const rule=rows("SELECT invites FROM privacy_rules WHERE owner=?",dest)[0]?.invites;
+        if(rule===2 || (rule===1 && !rows("SELECT 1 FROM relay_links WHERE state='accepted' AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))",dest,sender,sender,dest).length))return deny();
         if(rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,dest).length)return result({error:"member"},409);
         if(rows("SELECT 1 FROM helper_mail WHERE dest=? AND feed=?",dest,arg).length)return result({offered:true,existing:true});
         if(count("SELECT count(*) n FROM helper_mail WHERE dest=? AND feed IS NOT NULL",dest)>=40)return result({error:"limit"},429);
@@ -705,7 +708,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("DELETE FROM helper_mail WHERE dest=? OR feed IN (SELECT id FROM feeds WHERE owner=?)",recipient,recipient);
         sql.exec("DELETE FROM editors WHERE person=?",recipient);
         for(const table of ["feed_icons","editors","feed_profile","posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
-        for(const table of ["helper_hidden","feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
+        for(const table of ["privacy_rules","helper_hidden","feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("DELETE FROM badge_assignments WHERE owner=?",recipient);
         sql.exec("DELETE FROM badge_hidden WHERE owner=?",recipient);
         sql.exec("DELETE FROM personnel WHERE fingerprint=?",recipient);
@@ -802,12 +805,17 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     return result({lite:true,wipe,item:nextEnvelope(),ackNext:true});
    }
    reconcileInvites(sender);
+   if(data.startsWith("privacy")){
+    sql.exec("INSERT INTO privacy_rules VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET hidden=excluded.hidden,invites=excluded.invites WHERE hidden!=excluded.hidden OR invites!=excluded.invites",sender,Number(data[7]),Number(data[8]));
+   }
+   const invisible=sql.exec("SELECT hidden FROM privacy_rules WHERE owner=?",sender).toArray()[0]?.hidden===1;
+   if(invisible)sql.exec("DELETE FROM relay_presence WHERE owner=?",sender);
    if(action==="poll" && sender!==root){
     if(root){
       const ip=typeof clientIp==="string" && /^[0-9a-f:.]{2,45}$/i.test(clientIp)?clientIp:null;
       sql.exec("INSERT INTO last_visit VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,ip=excluded.ip WHERE last_visit.stamp<=excluded.stamp-10000 OR last_visit.ip IS NOT excluded.ip",sender,now,ip);
     }
-    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
+    if(!invisible)sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
    }
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
@@ -817,7 +825,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
    const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
-   return result({granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   return result({privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

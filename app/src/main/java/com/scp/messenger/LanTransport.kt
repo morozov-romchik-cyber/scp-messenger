@@ -137,7 +137,7 @@ internal class LanTransport(
             val preview = if(protocol==FILE_PROTOCOL) input.readUTF().takeIf{replyTo!=null}?.take(160) else null
             val revision = if(protocol==FILE_PROTOCOL) input.readLong() else 0L
             require(revision>=0)
-            require(store.receiveOffer(LocalMessage(id,remote,filename,false,time,"offered","file",false,size,replyTo=replyTo,replyPreview=preview,forwarded=forwarded,caption=caption,revision=revision)))
+            if(store.acceptsIncoming("offer",filename,true))require(store.receiveOffer(LocalMessage(id,remote,filename,false,time,"offered","file",false,size,replyTo=replyTo,replyPreview=preview,forwarded=forwarded,caption=caption,revision=revision)))
         } else {
             val length = input.readInt()
             require(length in 1..(if(protocol==TEXT_PROTOCOL || protocol==CONTROL_PROTOCOL) MAX_ENVELOPE else MAX_BYTES))
@@ -151,7 +151,7 @@ internal class LanTransport(
                 require(body.isNotBlank() && body.toByteArray(Charsets.UTF_8).size<=MAX_BYTES)
                 val replyTo=envelope?.optString("replyTo")?.takeIf{it.isNotEmpty()}?.let{UUID.fromString(it).toString()}
                 val preview=envelope?.optString("replyPreview")?.takeIf{replyTo!=null}?.take(160)
-                require(store.receiveText(LocalMessage(id,remote,body,false,time,"delivered",replyTo=replyTo,replyPreview=preview,forwarded=envelope?.optBoolean("forwarded")?:false,revision=(envelope?.optLong("revision")?:0L).also{require(it>=0)})))
+                if(store.acceptsIncoming("text",body,true))require(store.receiveText(LocalMessage(id,remote,body,false,time,"delivered",replyTo=replyTo,replyPreview=preview,forwarded=envelope?.optBoolean("forwarded")?:false,revision=(envelope?.optLong("revision")?:0L).also{require(it>=0)})))
             }
         }
         output.writeUTF(id)
@@ -295,3 +295,4 @@ internal class LanTransport(
         const val MAX_BYTES = 16384
     }
 }
+

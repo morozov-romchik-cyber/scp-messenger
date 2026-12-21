@@ -245,6 +245,7 @@ internal class InternetTransport(
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
+    private var supportsPrivacy=true
     private var fullSyncAt=0L
     private var pollFailures=0
     fun reconnect() {
@@ -293,8 +294,8 @@ internal class InternetTransport(
         val quiet = background && quietSupported
         val lightweight=clock()<fullSyncAt
         val mode=if(quiet)"quiet" else "poll"
-        val attempt=request(mode,data=if(lightweight)"lite" else "")
-        val first=if(lightweight && attempt.first==400){
+        val attempt=request(mode,data=if(lightweight)"lite" else if(supportsPrivacy)store.privacyPoll() else "")
+        val first=if((supportsPrivacy || lightweight) && attempt.first==400){
             fullSyncAt=0L
             request(mode)
         }else attempt
@@ -309,6 +310,7 @@ internal class InternetTransport(
             return consume(response.optJSONObject("item") ?: return false)
         }
         store.updateGrants(response.optLong("granted"))
+        supportsPrivacy=response.optBoolean("privacySupported")
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+12000L else 0L
         quietSupported = response.optBoolean("quietSupported")
         RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")
@@ -348,6 +350,11 @@ internal class InternetTransport(
     }
     private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject,direct:Boolean=false):Boolean {
         val known = trust.list().any { it.id == sender }
+        val incomingKind=payload.optString("kind")
+        if(incomingKind in setOf("text","voice","clip","offer") && !store.acceptsIncoming(incomingKind,payload.optString("body"),known)){
+            if(!direct)require(request("ack",sender,id).first==200)
+            return true
+        }
         if(direct && (!known || trust.isBlocked(sender) || payload.optString("kind")=="rtc"))return false
         if (!known) {
             if (payload.optString("kind") !in setOf("text","voice","clip","offer")) { if(!direct)request("ack",sender,id); return false }

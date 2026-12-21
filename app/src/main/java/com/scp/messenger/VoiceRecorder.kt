@@ -9,7 +9,7 @@ import java.io.File
 internal class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
-    fun start() {
+    fun start(preferred:Int=-1) {
         cancel()
         val target = File.createTempFile("voice-", ".m4a", context.cacheDir)
         val r = MediaRecorder()
@@ -23,6 +23,10 @@ internal class VoiceRecorder(private val context: Context) {
             r.setAudioEncodingBitRate(32000)
             r.setOutputFile(target.absolutePath)
             r.prepare()
+            if(preferred>=0 && android.os.Build.VERSION.SDK_INT>=28){
+                val manager=context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                manager.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS).find{it.id==preferred}?.let{r.setPreferredDevice(it)}
+            }
             r.start()
         } catch(e: Exception) { cancel(); throw e }
     }

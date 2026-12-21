@@ -101,15 +101,17 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
 }
 
 @Composable internal fun ChatMedia(store:LocalStore,item:LocalMessage,download:()->Unit){
+    val initialId=item.id
     val ctx=LocalContext.current
     val video=item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
     val title=if(video)"Видео" else "Фото"
     val scope=rememberCoroutineScope()
     var full by remember(item.id){mutableStateOf(false)}
     val ready=item.state !in setOf("offered","download_unavailable","download_requested")
+    var current by remember(item.id){mutableStateOf(item)}
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         if(uri!=null)scope.launch{
-            val ok=withContext(Dispatchers.IO){runCatching{requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).use{store.writeAttachment(item,it)}}.isSuccess}
+            val ok=withContext(Dispatchers.IO){runCatching{requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).use{store.writeAttachment(current,it)}}.isSuccess}
             android.widget.Toast.makeText(ctx,if(ok)"Сохранено" else "Ошибка сохранения",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -125,11 +127,19 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
     LaunchedEffect(item.id){
         thumb=withContext(Dispatchers.IO){runCatching{preview(ctx,store,item,512,video)}.getOrNull()}
     }
-    Box(Modifier.width(242.dp).heightIn(min=100.dp,max=260.dp).background(androidx.compose.ui.graphics.Color.Black).clickable{full=true},contentAlignment=Alignment.Center){
+    Box(Modifier.width(242.dp).heightIn(min=100.dp,max=260.dp).background(androidx.compose.ui.graphics.Color.Black).clickable{current=item;full=true},contentAlignment=Alignment.Center){
         thumb?.let{Image(it.asImageBitmap(),title,Modifier.fillMaxWidth())}
         if(video || thumb==null)Text(if(video)"▶  Видео" else "Фото • Открыть",Modifier.background(androidx.compose.ui.graphics.Color(0x99000000)).padding(8.dp),color=androidx.compose.ui.graphics.Color.White)
     }
     if(full)ChatWindow({full=false}){
+        val edges=LocalChatLook.current.edges
+        val gallery by produceState(listOf(item),item.id,edges){
+            if(edges)value=withContext(Dispatchers.IO){runCatching{store.history(item.peer).filter{it.visual() && !it.style6().hidden && it.state !in setOf("offered","download_unavailable","download_requested")}}.getOrDefault(listOf(item))}
+        }
+        key(current.id){
+        val item=current
+        val video=item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
+        val thumb=thumb.takeIf{it!=null && current.id==initialId}
         var zoom by remember{mutableFloatStateOf(1f)}
         var pos by remember{mutableStateOf(Offset.Zero)}
         Column(Modifier.fillMaxSize()){
@@ -138,7 +148,10 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
                 TextButton(onClick={zoom=1f;pos=Offset.Zero}){Text("Сброс")}
                 TextButton(onClick={save.launch(item.body)}){Text("Сохранить")}
             }
-            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(Unit){
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(gallery,edges){if(edges)detectTapGestures{point->
+                val i=gallery.indexOfFirst{it.id==current.id}
+                if(i>=0 && zoom==1f && (point.x<size.width*.2f || point.x>size.width*.8f))gallery.getOrNull(if(point.x<size.width*.2f)i-1 else i+1)?.let{current=it}
+            }}.pointerInput(Unit){
                 detectTransformGestures{_,pan,factor,_->
                     zoom=(zoom*factor).coerceIn(1f,6f)
                     val x=size.width*(zoom-1)/2;val y=size.height*(zoom-1)/2
@@ -160,7 +173,8 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
                     else if(loading)CircularProgressIndicator() else Text("Не удалось открыть фото • "+reason,color=androidx.compose.ui.graphics.Color.White)
                 }
             }
-            Text("Разведите пальцы для увеличения",Modifier.padding(12.dp))
+            Text(if(edges && gallery.size>1)"Листайте нажатием у края" else "Разведите пальцы для увеличения",Modifier.padding(12.dp))
+        }
         }
     }
 }
