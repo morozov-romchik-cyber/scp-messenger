@@ -996,6 +996,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 FilterChip(stickerPanel,{stickerPanel=!stickerPanel},{Text("Стикеры")})
                                 FilterChip(mask,{mask=!mask;sticker=false},{Text("Спойлер")})
                             }
+                            FormatButton(message){message=it;sticker=false;draft(chat.id,it);tools=false}
+                            if(stickerPanel)StickerMaker(session.uid){raw->
+                                tools=false
+                                val reply=replyItem
+                                runMessageAction{store.enqueue(chat.id,raw,reply)}
+                                replyItem=null
+                            }
                             if(stickerPanel)scpStickers.chunked(4).forEach{line->
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                                     line.forEach{symbol->Text(symbol,Modifier.clickable{
@@ -1071,7 +1078,12 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     actionItem?.let { item ->
-        MessageActionsDialog(item, onClose = { actionItem = null },
+        MessageActionsDialog(item,session.uid,onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
+            actionItem=null
+            if(item.state in setOf("offered","download_unavailable","download_requested"))openOrExport(item)
+            else if(android.os.Build.VERSION.SDK_INT<29){exportTarget=item;exportPicker.launch(item.body)}
+            else scope.launch{saveGallery(context,item.body){store.writeAttachment(item,it)}}
+        }, onClose = { actionItem = null },
             onReply = { replyItem = item; actionItem = null },
             onEdit = { if(editingItem == null) savedDraft = message; editingItem = item; message = item.style6().text; replyItem = null; actionItem = null },
             onForward = { forwardItems = listOf(item); actionItem = null },
@@ -1227,6 +1239,19 @@ private fun attachmentAction(item: LocalMessage): String = when {
 @Composable
 private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
+    val art=remember(message){message.style6()}
+    if(message.kind=="text" && !art.hidden && (art.sticker || isArt(art.text))){
+        Row(Modifier.fillMaxWidth().padding(vertical=5.dp),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
+            if(selecting)Checkbox(selected,{onTap()})
+            Column(Modifier.combinedClickable(onClick=onTap,onLongClick=onLongPress),horizontalAlignment=Alignment.End){
+                message.replyTo?.let{target->Text("↩ "+message.replyPreview.orEmpty(),Modifier.widthIn(max=170.dp).background(Panel).clickable{onReplyJump(target)},color=White,maxLines=1)}
+                if(art.sticker)Text(art.text,fontSize=86.sp,lineHeight=100.sp) else StickerArt(art.text,156)
+                val time=java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(message.createdAt))
+                Text(listOfNotNull(message.reaction,message.peerReaction,time).joinToString(" ")+(if(!mine)"" else when(message.state){"pending"->" ◷";"read"->" ✓✓";else->" ✓"}),Modifier.background(Color(0x99000000),RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=2.dp),fontSize=11.sp,color=White)
+            }
+        }
+        return
+    }
     val shape = if (mine) RoundedCornerShape(12.dp, 12.dp, 3.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 3.dp)
     val configuration = LocalViewConfiguration.current
     val holdConfiguration = remember(configuration) { object : ViewConfiguration by configuration { override val longPressTimeoutMillis: Long = 600L } }

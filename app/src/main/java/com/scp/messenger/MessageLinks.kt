@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal val channelUri=Regex("scp://channel/(?:@[a-z][a-z0-9_-]{2,31}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:[?]invite=[a-f0-9-]{36})?)")
+internal val channelUri=Regex("scp://channel/(?:@[a-z][a-z0-9_-]{2,31}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:[?](?:invite=[a-f0-9-]{36}|post=[0-9]{1,15}))?)")
 private val botUri=Regex("scp://bot/[a-zA-Z0-9_-]{1,48}")
 private val web=Regex("""(?i)(?:https?://|scp://|www\.)[^\s<>"\u2063]+""")
 private fun target(raw:String):String? {
@@ -33,6 +33,7 @@ private fun target(raw:String):String? {
     return url.takeIf{uri.scheme?.lowercase() in listOf("https","http") && !uri.host.isNullOrEmpty() && uri.userInfo==null}
 }
 
+internal val PostStore=staticCompositionLocalOf<LocalStore?>{null}
 internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
 @Composable internal fun LinkHost(uid:String,user:JSONObject,store:LocalStore,content:@Composable ()->Unit){
     var stack by remember(uid){mutableStateOf(emptyList<String>())}
@@ -49,7 +50,7 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
             else -> preview=url
         }
     }
-    CompositionLocalProvider(OpenAddress provides open){
+    CompositionLocalProvider(OpenAddress provides open,PostStore provides store){
         content()
         stack.forEachIndexed { index,url->key(index,url){
             val close:()->Unit={stack=stack.take(index)}
@@ -81,8 +82,11 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
         return
     }
     val rich=remember(value){
+        val styled=styledBody(value)
+        val value=styled.text
         buildAnnotatedString {
             append(value)
+            styled.spans.forEach{addStyle(it.item,it.start,it.end)}
             val explicit=web.findAll(value).toList()
             val domains=android.util.Patterns.WEB_URL.toRegex().findAll(value).filter { d->
                 !d.value.contains("://") && value.getOrNull(d.range.first-1)!='@' &&

@@ -267,7 +267,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     companion object {
-        val REACTIONS = listOf("👍","❤️","😂","🔥","😮","😢","👎")
+        val REACTIONS = listOf("👍","❤️","😂","🔥","😮","😢","👎","👻","🤩","🤯","😎","💯","👌","🗿")
         fun safeFileName(value: String): String = value.substringAfterLast('/').substringAfterLast('\\')
             .filter { !it.isISOControl() }.take(160).trim().ifBlank { "attachment" }
     }
@@ -1012,6 +1012,7 @@ internal fun LocalMessage.summary6():String{
     val m=style6()
     return when{
         m.hidden->"Спойлер"
+        m.sticker || isArt(m.text)->"Стикер"
         m.until>0->"Исчезающее сообщение"
         kind=="file"->m.text.ifBlank{body}
         else->m.text

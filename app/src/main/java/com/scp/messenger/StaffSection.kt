@@ -20,8 +20,8 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text("Закрыть")}})
 }
 
-@Composable private fun DispatchForm(uid:String,op:String,target:String?=null){
-    var body by remember { mutableStateOf("") }
+@Composable internal fun DispatchForm(uid:String,op:String,target:String?=null,initial:String=""){
+    var body by remember { mutableStateOf(initial) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }

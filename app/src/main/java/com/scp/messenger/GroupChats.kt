@@ -224,11 +224,16 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     item {Text("SCP   //   ГРУППА  •  "+current.members.size,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,textAlign=androidx.compose.ui.text.style.TextAlign.Center,fontSize=11.sp)}
                     items(rows,key={it.id}) { row ->
                         val line=remember(row.body){JSONObject(row.body)}
-                        QuickReply(row.id,!busy,{quote=line.optString("text").take(140)}){
+                        val art=isArt(line.optString("text"))
+                        QuickReply(row.id,!busy,{quote=if(art)"Стикер" else line.optString("text").take(140)}){
                         val mine=row.outgoing
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
-                            Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                            if(art)Column{
+                                if(!mine)Text(member(line.optString("sender")),color=Color.White)
+                                StickerArt(line.optString("text"),156)
+                                Text(time.format(java.util.Date(row.createdAt)),color=Color.White,fontSize=11.sp)
+                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine){
                                     val author=line.optString("sender")
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -271,6 +276,23 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             }
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
             Row(Modifier.fillMaxWidth().background(panel).padding(horizontal=6.dp).padding(top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
+                var maker by remember(current.id){mutableStateOf(false)}
+                IconButton(enabled=!busy && !missing,onClick={maker=true}){Icon(Icons.Default.Face,"Стикеры и текст")}
+                if(maker)AlertDialog(onDismissRequest={maker=false},title={Text("Сообщение")},text={
+                    Column(Modifier.verticalScroll(rememberScrollState())){
+                        FormatButton(draft){if(it.toByteArray().size<=8192){draft=it;maker=false}else failure="Текст слишком длинный"}
+                        StickerMaker(session.uid){raw->
+                            val quoted=quote
+                            busy=true;maker=false
+                            scope.launch{
+                                runCatching{withContext(Dispatchers.IO){store.sendGroup(current,me,raw,quoted)}}
+                                    .onSuccess{quote="";failure="";refresh++;session.wake.trySend(Unit)}
+                                    .onFailure{failure="Не удалось отправить стикер"}
+                                busy=false
+                            }
+                        }
+                    }
+                },confirmButton={TextButton(onClick={maker=false}){Text("Закрыть")}})
                 IconButton(enabled=!busy && !missing,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
                 OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={

@@ -248,6 +248,13 @@ internal fun banLabel(until:Long)=when(until){
                     if(searching)OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Поиск по последним 30 постам")})
                     val pinned=visibleRows.firstOrNull{it.optInt("pinned")==1}
                     val timeline=androidx.compose.foundation.lazy.rememberLazyListState()
+                    LaunchedEffect(linkedAddress,entries){
+                        val destination=linkedAddress?.substringAfter("?post=","")?.toLongOrNull()
+                        if(destination!=null && entries.isNotEmpty() && profile!=null){
+                            val pos=entries.indexOfFirst{it.optLong("pid")==destination}
+                            if(pos>=0)timeline.scrollToItem(pos) else problem="Пост не найден среди последних публикаций"
+                        }
+                    }
                     if(pinned!=null)Text("📌 "+ChannelPost.read(pinned.optString("body")).text,Modifier.fillMaxWidth().clickable{scope.launch{timeline.animateScrollToItem(0)}}.padding(9.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(needsInvite)Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         Text("Приглашение в канал",fontSize=21.sp,fontWeight=FontWeight.Bold,color=Color.White)
@@ -273,12 +280,13 @@ internal fun banLabel(until:Long)=when(until){
                                 val name=if(row.isNull("byline"))"Создатель" else row.optString("byline")
                                 val post=remember(row){ChannelPost.read(row.optString("body"))}
                                 val body=post.text
+                                var menuOpen by remember(id,row.optLong("pid")){mutableStateOf(false)}
                                 val shape=RoundedCornerShape(14.dp,14.dp,if(post.buttons.isEmpty())14.dp else 4.dp,if(post.buttons.isEmpty())14.dp else 4.dp)
                                 Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
                                     if(i==visibleRows.lastIndex || date.format(java.util.Date(visibleRows[i+1].optLong("stamp")))!=day)
                                         Text(day,Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp).background(panel,RoundedCornerShape(14.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
                                     Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff171719))
-                                        .pointerInput(body){detectTapGestures(onLongPress={copyMessage(context,body)})}){
+                                        .pointerInput(body,row.optLong("pid")){detectTapGestures(onLongPress={menuOpen=true})}){
                                         if(!row.isNull("cover"))PostCover(uid,row.getString("cover"))
                                         Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp)){
                                             Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=15.sp,color=Color.White,fontWeight=FontWeight.Bold)
@@ -291,7 +299,7 @@ internal fun banLabel(until:Long)=when(until){
                                     }
                                     PostKeyboard(post.buttons,openAddress)
                                     if(row.has("pid"))key(id,row.optLong("pid")){
-                                        InteractionBar(uid,id,row,(rights and 2)!=0,owner,{if(!busy)refresh++})
+                                        InteractionBar(uid,id,row,(rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it})
                                     }
                                 }
                             }
@@ -308,6 +316,7 @@ internal fun banLabel(until:Long)=when(until){
                             if(raffle)Text("Укажите приз и правила в посте. Создатель завершает розыгрыш, сервер выбирает победителя.")
                             OutlinedTextField(partner,{partner=it.trim().removePrefix("@").lowercase().take(32)},label={Text("Второй канал · @адрес")},singleLine=true)
                             Text("Для совместного поста нужны права в обоих каналах. Голоса и розыгрыши ведутся отдельно.",fontSize=12.sp)
+                            FormatButton(field){if(it.length<=400)field=it else android.widget.Toast.makeText(context,"Лимит поста — 400 символов",0).show()}
                             Text("Текст поста станет вопросом. Оставьте варианты пустыми для обычной публикации.")
                             OutlinedTextField(variants,{variants=it.take(260)},label={Text("2–6 вариантов, по одному в строке")},minLines=3)
                             OutlinedTextField(delayMinutes,{delayMinutes=it.filter{c->c.isDigit()}.take(5)},label={Text("Через сколько минут · 0 сразу")},singleLine=true)
@@ -552,7 +561,7 @@ internal fun banLabel(until:Long)=when(until){
     },confirmButton={TextButton(onClick=close){Text("Назад")}})
 }
 
-@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit){
+@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit,menuOpen:Boolean,toggle:(Boolean)->Unit){
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val prefix="social:$feed:"+row.getLong("pid")+":"
@@ -584,6 +593,7 @@ internal fun banLabel(until:Long)=when(until){
             finally{pending=false}
         }
     }
+    if(menuOpen)PostActions220(uid,feed,row,{toggle(false)},::submit)
     if(row.optInt("raffle")==1){
         var confirm by remember{mutableStateOf(false)}
         Text("🎁  Розыгрыш · участников "+row.optInt("participants"),Modifier.padding(8.dp),color=Color.White)
@@ -603,6 +613,7 @@ internal fun banLabel(until:Long)=when(until){
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+        IconButton(onClick={toggle(true)}){Icon(Icons.Default.MoreVert,"Действия с постом")}
         listOf("❤️","🔥","👍").forEachIndexed{i,emoji->
             val active=row.optInt("mineReaction")==i+1
             TextButton(onClick={submit("react"+if(active)0 else i+1)},contentPadding=PaddingValues(5.dp)){
@@ -647,7 +658,7 @@ internal fun banLabel(until:Long)=when(until){
             else android.widget.Toast.makeText(context,"Не удалось открыть фон",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    fun body(m:LocalMessage)=if(m.state in setOf("hidden","revoked"))"" else if(group)org.json.JSONObject(m.body).optString("text") else m.summary6()
+    fun body(m:LocalMessage)=if(m.state in setOf("hidden","revoked"))"" else if(group)org.json.JSONObject(m.body).optString("text").let{if(isArt(it))"Стикер" else it} else m.summary6()
     val index=rows.indexOfFirst{it.id==pin}
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
         if(index>=0)Text("📌 "+body(rows[index]),Modifier.weight(1f).clickable{jump(index+1)},maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)

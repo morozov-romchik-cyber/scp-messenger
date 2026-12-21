@@ -20,7 +20,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 internal val awards=listOf(5L to "Первая связь",100L to "Связист",500L to "Куратор сети",2000L to "Ветеран Фонда")
-private val tracks=listOf("Без музыки","Сигнал 19","Полярная ночь","Орбита")
 private val rims=listOf("Классика","Серебро","Аврора","Золото")
 internal val gifts=listOf("🧸 Медведь SCP-1048","🗿 Статуэтка","🛸 Артефакт","🖤 Сердце Фонда","🌹 Роза","🏆 Кубок O5")
 internal fun giftText(n:Int)="🎁 Подарок Фонда\n"+gifts[n]
@@ -36,10 +35,10 @@ private fun decodeCard(value:String):ImageBitmap? {
         BitmapFactory.decodeByteArray(b,0,b.size)?.asImageBitmap()
     }.getOrNull()
 }
-internal data class Showcase(val status:String="",val rim:Int=0,val music:Int=0,val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null){
+internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null){
     companion object{
         fun parse(j:JSONObject)=Showcase(j.optString("status").take(64).filterNot{it.isISOControl()},
-            j.optInt("rim").coerceIn(0,3),j.optInt("music").coerceIn(0,3),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
+            j.optInt("rim").coerceIn(0,3),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
             j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")))
     }
 }
@@ -65,7 +64,7 @@ internal data class Showcase(val status:String="",val rim:Int=0,val music:Int=0,
 @Composable internal fun ShowcaseBody(card:Showcase){
     if(card.status.isNotBlank())Text(card.status,fontSize=16.sp)
     if(card.joined>0)Text("В Фонде с "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
-    if(card.music>0)key(card.music){Tune(card.music)}
+    MyTrack(card.sample,card.track)
     if(card.earned>0){
         Text("ВИТРИНА ДОСТИЖЕНИЙ",fontSize=11.sp,color=Color.LightGray)
         awards.take(card.earned).chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -73,41 +72,6 @@ internal data class Showcase(val status:String="",val rim:Int=0,val music:Int=0,
         }}
     }
 }
-@Composable private fun Tune(track:Int){
-    var playing by remember{mutableStateOf(false)}
-    var error by remember{mutableStateOf(false)}
-    OutlinedButton(onClick={playing=!playing;error=false}){Text((if(playing)"■  " else "▶  ")+tracks[track])}
-    if(error)Text("Не удалось включить музыку")
-    LaunchedEffect(playing){
-        if(!playing)return@LaunchedEffect
-        try{
-            withContext(Dispatchers.Default){
-                val notes=when(track){
-                    1->listOf(57,64,69,72,71,64,60,64)
-                    2->listOf(50,57,62,65,64,60,57,53)
-                    else->listOf(60,67,71,76,74,71,69,67)
-                }
-                val pcm=ShortArray(8000*notes.size){i->
-                    val x=(i%8000)/8000.0
-                    val f=440*Math.pow(2.0,(notes[i/8000]-69)/12.0)
-                    val a=Math.PI*f*x
-                    ((Math.sin(a)+0.3*Math.sin(a/2))*Math.sin(Math.PI*x)*6500).toInt().toShort()
-                }
-                val player=android.media.AudioTrack.Builder().setAudioFormat(android.media.AudioFormat.Builder()
-                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(16000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size*2).build()
-                try{
-                    check(player.write(pcm,0,pcm.size)==pcm.size)
-                    player.setLoopPoints(0,pcm.size,2)
-                    player.play()
-                    delay(12000)
-                }finally{player.release()}
-            }
-        }catch(e:CancellationException){throw e}catch(e:Exception){error=true}
-        playing=false
-    }
-}
-
 private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover:Boolean):String{
     val b=Base64.decode(postImage(context,uri),Base64.URL_SAFE or Base64.NO_WRAP)
     val original=checkNotNull(BitmapFactory.decodeByteArray(b,0,b.size))
@@ -158,12 +122,13 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
         }
         if(busy)LinearProgressIndicator()
         if(problem.isNotBlank())Text(problem)
-        listOf("rim" to rims,"music" to tracks).forEach{(k,names)->
-            Text(if(k=="rim")"Рамка аватара" else "Музыка профиля")
+        listOf("rim" to rims).forEach{(k,names)->
+            Text("Рамка аватара")
             names.indices.chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 pair.forEach{i->FilterChip(data.optInt(k)==i,{save(k,i)},{Text(names[i])})}
             }}
         }
+        PickTrack(data.optString("sample"),data.optString("track"),::save)
         Row{Checkbox(data.optBoolean("display",true),{save("display",it)});Text("Показывать достижения контактам",Modifier.padding(top=12.dp))}
     }
 }

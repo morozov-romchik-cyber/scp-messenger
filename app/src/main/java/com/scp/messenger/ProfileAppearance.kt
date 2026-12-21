@@ -53,10 +53,10 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
     fun publicProfile(username:String,points:Long=0): org.json.JSONObject {
         val extra=extras()
         if(extra.optBoolean("display",true))extra.put("earned",awards.count{it.first<=points})
-        extra.remove("display")
+        extra.remove("display");extra.remove("music")
         val image=loadAvatar()?.let { bmp ->
             val scaled=Bitmap.createScaledBitmap(bmp,192,192,true)
-            ByteArrayOutputStream().use { out -> check(scaled.compress(Bitmap.CompressFormat.JPEG,75,out)); android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP) }
+            ByteArrayOutputStream().use { out -> check(scaled.compress(Bitmap.CompressFormat.JPEG,60,out)); android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP) }
         }.orEmpty()
         return org.json.JSONObject().put("username",username).put("name",name(username)).put("description",description()).put("avatar",image).put("showcase",extra)
     }
