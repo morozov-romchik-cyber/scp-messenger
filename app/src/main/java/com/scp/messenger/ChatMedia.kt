@@ -30,7 +30,7 @@ internal fun LocalMessage.visual():Boolean = kind=="file" && !isRoundClip() &&
     body.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp","bmp","heif","heic","gif","avif","mp4","webm","mkv","mov","3gp","m4v") &&
     state !in setOf("file_deleted","file_delete_pending","hidden","revoked","source_unavailable")
 
-private class MemoryClip(private val data:ByteArray):android.media.MediaDataSource(){
+internal class MemoryClip(private val data:ByteArray):android.media.MediaDataSource(){
     override fun getSize()=data.size.toLong()
     override fun close(){}
     override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int{
@@ -62,7 +62,7 @@ private fun <T> largeFile(ctx:android.content.Context,store:LocalStore,item:Loca
         }
     }finally{tmp.delete()}
 }
-private fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMessage,edge:Int,video:Boolean):Bitmap?{
+internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMessage,edge:Int,video:Boolean):Bitmap?{
     if(video){
         val r=MediaMetadataRetriever()
         try{

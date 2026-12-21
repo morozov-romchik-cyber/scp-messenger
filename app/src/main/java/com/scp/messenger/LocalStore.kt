@@ -722,7 +722,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
     }
-    @Synchronized internal fun sendGroup(room:Room,me:String,text:String) {
+    @Synchronized internal fun sendGroup(room:Room,me:String,text:String,quote:String="") {
         checkInterval()
         require(me in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
         val time=System.currentTimeMillis()
@@ -730,7 +730,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         db.beginTransaction()
         try {
             saveRoom(room,time)
-            val payload=room.encode().put("text",text).put("sender",me).toString()
+            val payload=room.encode().put("text",text).put("quote",quote.take(140)).put("sender",me).toString()
             check(insert(LocalMessage(UUID.randomUUID().toString(),room.id,payload,true,time,"saved","group")))
             room.members.filter { it!=me }.forEach { member ->
                 check(insert(LocalMessage(UUID.randomUUID().toString(),member,payload,true,time,"pending","fanout")))
@@ -739,9 +739,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally { db.endTransaction() }
         lastText=android.os.SystemClock.elapsedRealtime()
     }
-    @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String,attachment:String="") {
+    @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String,attachment:String="",quote:String="") {
         require(sender in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
-        val payload=room.encode().put("text",text).put("sender",sender).put("attachment",attachment.take(36)).toString()
+        val payload=room.encode().put("text",text).put("sender",sender).put("attachment",attachment.take(36)).put("quote",quote.take(140)).toString()
         val db=writableDatabase
         db.beginTransaction()
         val added=try {

@@ -345,7 +345,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     var roundBytes by remember { mutableStateOf<ByteArray?>(null) }
-    roundBytes?.let { bytes -> RoundPlayback(bytes) { roundBytes = null } }
+    var roundItem by remember { mutableStateOf<LocalMessage?>(null) }
+    var roundAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var roundScroll by remember { mutableStateOf<androidx.compose.foundation.lazy.LazyListState?>(null) }
+    LaunchedEffect(videoPeer){if(videoPeer!=null){roundBytes=null;roundItem=null;roundAnchor=null}}
     fun openOrExport(item: LocalMessage) {
         if (item.state in setOf("offered","download_unavailable")) {
             scope.launch {
@@ -363,7 +366,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     store.writeAttachment(item, output)
                     output.toByteArray()
                 } }
-                result.onSuccess { player.stop(); playingVoice = null; roundBytes = it }.onFailure { storageError = "Видео недоступно" }
+                result.onSuccess { player.stop(); playingVoice = null; roundAnchor=null;roundItem=item;roundBytes = it }.onFailure { storageError = "Видео недоступно" }
             }
             return
         }
@@ -840,6 +843,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (changed) { wakeRelay.trySend(Unit); historyRevision++ }
                     }
                 }
+                LaunchedEffect(roundBytes){
+                    if(roundBytes!=null && roundItem?.peer==chat.id){
+                        kotlinx.coroutines.delay(310)
+                        val idx=sent.indexOfFirst{it.id==roundItem?.id}
+                        if(idx>=0 && !listState.isScrollInProgress && roundAnchor==null)listState.animateScrollToItem(idx+1)
+                    }
+                }
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 val image = customWallpaper
@@ -858,12 +868,20 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     }
                     items(sent, key = { it.id }) { item ->
+                        QuickReply(item.id,selectionIds.isEmpty() && editingItem==null && item.kind!="call",{replyItem=item}){
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
+                        else if(item.kind=="file" && !item.linked && item.body.matches(Regex("round-[0-9]+[.]mp4"))){
+                            RoundTile(store,item,roundItem?.id==item.id && roundItem?.peer==chat.id && roundBytes!=null && selectedChat?.id==chat.id,
+                                item.id in selectionIds,{rect->if(roundItem?.id==item.id){roundAnchor=rect;roundScroll=listState}},
+                                {if(selectionIds.isNotEmpty())toggleSelection(item) else if(item.state !in setOf("file_deleted","file_delete_pending","revoked","download_requested"))openOrExport(item)},
+                                {if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item})
+                        }
                         else MessageBubble(store,item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
                             onExport = { if(selectionIds.isNotEmpty()) toggleSelection(item) else openOrExport(item) })
+                        }
                     }
                 }
                 }
@@ -881,7 +899,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(tr("Ответ на сообщение"), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text(reply.body, color = Muted, maxLines = 2, fontSize = 12.sp)
+                            Text(if(reply.body.matches(Regex("round-[0-9]+[.]mp4")))"Видеосообщение" else reply.body, color = Muted, maxLines = 2, fontSize = 12.sp)
                         }
                         IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,tr("Отменить ответ"), tint = White) }
                     }
@@ -947,6 +965,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         }
         if(selectedChat == null) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
+        roundBytes?.let{ bytes-> androidx.compose.runtime.key(bytes){
+            RoundPlayback(bytes,if(roundItem?.peer==selectedChat?.id)roundAnchor else null,roundScroll){
+                roundBytes=null;roundItem=null;roundAnchor=null;roundScroll=null
+            }
+        }}
         }
     }
     actionItem?.let { item ->
@@ -1110,16 +1133,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
                     Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
                 }
             }
-            if (message.kind == "file" && message.body.matches(Regex("round-[0-9]+[.]mp4"))) {
-                val ink = if (mine) Color.Black else White
-                val deleted = message.state in setOf("file_deleted", "file_delete_pending")
-                Box(Modifier.size(180.dp).background(Color.DarkGray, CircleShape), contentAlignment = Alignment.Center) {
-                    IconButton(onClick = onExport, enabled = !deleted && message.state != "download_requested") {
-                        Icon(if (deleted) Icons.Default.Block else if (message.state in setOf("offered","download_requested","download_unavailable")) Icons.Default.Download else Icons.Default.PlayArrow, "Видеосообщение", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                }
-                Text(if (deleted) "Запись удалена" else "Видеосообщение", color = ink, fontSize = 11.sp)
-            } else if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
+            if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
                 val ink = if (mine) Color.Black else White
                 val unavailable = message.state in setOf("file_deleted", "file_delete_pending")
                 val needsDownload = message.state in setOf("offered", "download_requested", "download_unavailable")

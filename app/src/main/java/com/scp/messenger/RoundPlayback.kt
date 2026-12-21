@@ -1,60 +1,162 @@
 package com.scp.messenger
 
-import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
 import android.graphics.SurfaceTexture
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.*
+import kotlin.math.*
 
-@Composable
-internal fun RoundPlayback(bytes: ByteArray, onClose: () -> Unit) {
-    val player = remember(bytes) { MediaPlayer() }
-    var ready by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    DisposableEffect(player) { onDispose { player.release(); bytes.fill(0) } }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Видеосообщение") }, text = {
-        Column {
-            AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape), factory = { context ->
-                TextureView(context).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                            runCatching {
-                                Surface(texture).let { surface -> try { player.setSurface(surface) } finally { surface.release() } }
-                                player.setDataSource(object : MediaDataSource() {
-                                    override fun getSize() = bytes.size.toLong()
-                                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                                        if (position >= bytes.size) return -1
-                                        val n = minOf(size, bytes.size - position.toInt())
-                                        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + n)
-                                        return n
-                                    }
-                                    override fun close() {}
-                                })
-                                player.setOnPreparedListener { ready = true; it.start(); playing = true }
-                                player.setOnCompletionListener { playing = false }
-                                player.setOnErrorListener { _, _, _ -> error = true; ready = false; true }
-                                player.prepareAsync()
-                            }.onFailure { error = true }
-                        }
-                        override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
-                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
-                        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean = true
-                    }
-                }
-            })
-            if (error) Text("Не удалось воспроизвести видео")
+@Composable internal fun QuickReply(id:String,enabled:Boolean,reply:()->Unit,content:@Composable ()->Unit){
+    var offset by remember(id){mutableFloatStateOf(0f)}
+    val latest by rememberUpdatedState(reply)
+    val haptic=LocalHapticFeedback.current
+    Box(Modifier.fillMaxWidth().pointerInput(id,enabled){
+        if(enabled){
+            val threshold=60.dp.toPx()
+            detectHorizontalDragGestures(onDragEnd={
+                val fire=abs(offset)>=threshold
+                offset=0f
+                if(fire){haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress);latest()}
+            },onDragCancel={offset=0f}){change,dx->
+                change.consume()
+                offset=(offset+dx).coerceIn(-threshold*1.4f,threshold*1.4f)
+            }
         }
-    }, confirmButton = { TextButton(enabled = ready, onClick = {
-        if (playing) player.pause() else player.start()
-        playing = !playing
-    }) { Text(if (playing) "Пауза" else "Воспроизвести") } }, dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } })
+    }){
+        if(offset!=0f)Icon(Icons.Default.Reply,"Ответить",Modifier.align(if(offset>0)Alignment.CenterStart else Alignment.CenterEnd).padding(10.dp),tint=Color.White)
+        Box(Modifier.fillMaxWidth().offset{IntOffset(offset.roundToInt(),0)}){content()}
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable internal fun RoundTile(store:LocalStore,item:LocalMessage,active:Boolean,selected:Boolean,
+    anchor:(Rect?)->Unit,tap:()->Unit,hold:()->Unit){
+    val ctx=LocalContext.current
+    val deleted=item.state in setOf("file_deleted","file_delete_pending","revoked")
+    val download=item.state in setOf("offered","download_requested","download_unavailable")
+    val poster by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,item.id,deleted,download){
+        value=if(deleted||download)null else withContext(Dispatchers.IO){
+            runCatching{preview(ctx,store,item,360,true)?.asImageBitmap()}.getOrNull()
+        }
+    }
+    val side by animateDpAsState(if(active)286.dp else 184.dp,label="round-size")
+    DisposableEffect(active,item.id){onDispose{if(active)anchor(null)}}
+    Column(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalAlignment=if(item.outgoing)Alignment.End else Alignment.Start){
+        Box(Modifier.width(side).aspectRatio(1f).onGloballyPositioned{node->
+            if(active){
+                val rect=node.boundsInRoot()
+                anchor(rect.takeIf{it.height>=node.size.height-2 && it.width>=node.size.width-2})
+            }
+        }.clip(CircleShape).background(Color(0xff242424)).border(if(selected)4.dp else 1.dp,if(selected)Color.White else Color.Gray,CircleShape)
+            .combinedClickable(onClick=tap,onLongClick=hold),contentAlignment=Alignment.Center){
+            poster?.let{Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
+            Icon(when{deleted->Icons.Default.Block;download->Icons.Default.Download;else->Icons.Default.PlayArrow},
+                "Кружок",Modifier.size(48.dp).background(Color.Black.copy(alpha=.52f),CircleShape).padding(8.dp),tint=Color.White)
+        }
+        Row(Modifier.padding(top=3.dp).background(Color.Black.copy(alpha=.7f),CircleShape).padding(horizontal=10.dp,vertical=3.dp)){
+            Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt))+
+                if(!item.outgoing)"" else when(item.state){"pending"->"  ◷";"read"->"  ✓✓";"delivered"->"  ✓";else->""},
+                color=Color.White,fontSize=11.sp)
+            listOfNotNull(item.reaction,item.peerReaction).forEach{Text(" "+it,fontSize=11.sp)}
+        }
+    }
+}
+
+@Composable internal fun RoundPlayback(bytes:ByteArray,anchor:Rect?,scroll:androidx.compose.foundation.lazy.LazyListState?,onClose:()->Unit){
+    val player=remember{MediaPlayer()}
+    var ready by remember{mutableStateOf(false)}
+    var playing by remember{mutableStateOf(false)}
+    var progress by remember{mutableFloatStateOf(0f)}
+    val close by rememberUpdatedState(onClose)
+    val ctx=LocalContext.current
+    var alive by remember{mutableStateOf(true)}
+    val texture=remember{TextureView(ctx)}
+    fun crop(){
+        if(!ready || player.videoHeight<=0 || player.videoWidth<=0)return
+        val ratio=player.videoWidth.toFloat()/player.videoHeight
+        texture.setTransform(android.graphics.Matrix().apply{
+            setScale(max(1f,ratio),max(1f,1f/ratio),texture.width/2f,texture.height/2f)
+        })
+    }
+    fun failed(){
+        if(alive){
+            android.widget.Toast.makeText(ctx,"Не удалось воспроизвести кружок",android.widget.Toast.LENGTH_SHORT).show()
+            close()
+        }
+    }
+    DisposableEffect(player){
+        texture.surfaceTextureListener=object:TextureView.SurfaceTextureListener{
+            override fun onSurfaceTextureAvailable(t:SurfaceTexture,w:Int,h:Int){
+                if(alive)runCatching{
+                    val s=Surface(t)
+                    try{player.setSurface(s)}finally{s.release()}
+                    crop()
+                }.onFailure{failed()}
+            }
+            override fun onSurfaceTextureDestroyed(t:SurfaceTexture):Boolean{if(alive)runCatching{player.setSurface(null)};return true}
+            override fun onSurfaceTextureSizeChanged(t:SurfaceTexture,w:Int,h:Int){if(alive)crop()}
+            override fun onSurfaceTextureUpdated(t:SurfaceTexture){}
+        }
+        runCatching{
+            player.setOnPreparedListener{if(alive){ready=true;crop();it.start();playing=true}}
+            player.setOnCompletionListener{if(alive)close()}
+            player.setOnErrorListener{_,_,_->failed();true}
+            player.setDataSource(MemoryClip(bytes))
+            player.prepareAsync()
+        }.onFailure{failed()}
+        val lifecycle=(ctx as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)close()}
+        lifecycle?.addObserver(observer)
+        onDispose{
+            alive=false
+            lifecycle?.removeObserver(observer)
+            texture.surfaceTextureListener=null
+            player.release()
+            bytes.fill(0)
+        }
+    }
+    LaunchedEffect(playing){
+        while(playing){progress=player.currentPosition.toFloat()/player.duration.coerceAtLeast(1);delay(120)}
+    }
+    val density=LocalDensity.current
+    val side=with(density){anchor?.width?.toDp()?:112.dp}
+    val inset=WindowInsets.safeDrawing
+    Box(Modifier.fillMaxSize()){
+        val pos=if(anchor!=null)Modifier.offset{IntOffset(anchor.left.roundToInt(),anchor.top.roundToInt())}
+            else Modifier.align(Alignment.TopEnd).windowInsetsPadding(inset).padding(10.dp)
+        Box(pos.size(side).clip(CircleShape).background(Color.Black).then(if(anchor!=null && scroll!=null)Modifier.scrollable(scroll,Orientation.Vertical,reverseDirection=true) else Modifier).clickable{
+            if(ready){
+                if(playing)player.pause() else player.start()
+                playing=!playing
+            }
+        },contentAlignment=Alignment.Center){
+            AndroidView(factory={texture},modifier=Modifier.fillMaxSize())
+            Canvas(Modifier.fillMaxSize()){
+                drawArc(Color.White,-90f,360f*progress,false,style=androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+            }
+            if(!playing)Icon(Icons.Default.PlayArrow,"Продолжить",tint=Color.White)
+            IconButton(onClick=onClose,modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp).size(36.dp).background(Color.Black.copy(alpha=.5f),CircleShape)){
+                Icon(Icons.Default.Close,"Закрыть кружок",tint=Color.White)
+            }
+        }
+    }
 }

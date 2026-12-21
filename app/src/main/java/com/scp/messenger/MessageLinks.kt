@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private val channelUri=Regex("scp://channel/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
+private val channelUri=Regex("scp://channel/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:[?]invite=[a-f0-9-]{36})?")
 private val botUri=Regex("scp://bot/[a-zA-Z0-9_-]{1,48}")
 private val web=Regex("""(?i)(?:https?://|scp://|www\.)[^\s<>"\u2063]+""")
 private fun target(raw:String):String? {

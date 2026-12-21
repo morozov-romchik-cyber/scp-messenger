@@ -57,7 +57,10 @@ internal fun banLabel(until:Long)=when(until){
     if(opened)ChannelBrowser(uid,staff){opened=false}
 }
 
-@Composable internal fun ChannelBrowser(uid:String,staff:Boolean,linkedId:String?=null,exit:()->Unit){
+@Composable internal fun ChannelBrowser(uid:String,staff:Boolean,linkedAddress:String?=null,exit:()->Unit){
+    val linkedId=linkedAddress?.substringBefore('?')
+    var invitation by remember(linkedAddress){mutableStateOf(linkedAddress?.substringAfter("?invite=","").orEmpty())}
+    var needsInvite by remember(linkedAddress){mutableStateOf(false)}
     var feed by remember{mutableStateOf<JSONObject?>(linkedId?.let{JSONObject().put("id",it).put("title","Канал")})}
     var buttons by remember(feed){mutableStateOf(emptyList<PostButton>())}
     var editButtons by remember(feed){mutableStateOf(false)}
@@ -105,6 +108,7 @@ internal fun banLabel(until:Long)=when(until){
                         if(result.has("canCreate"))canCreate=result.optBoolean("canCreate")
                         if(result.optBoolean("listUnavailable"))problem="Список каналов временно недоступен. Повторите загрузку."
                     }
+                    needsInvite=false
                     profile=result.optJSONObject("profile")
                     profile?.let{deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
                     if(!result.optBoolean("listUnavailable")){
@@ -117,7 +121,8 @@ internal fun banLabel(until:Long)=when(until){
             catch(e:Exception){
                 if(ticket==generation){
                     val detail=e.message ?: "Нет ответа от сервера"
-                    problem=if(readOnly)"Не удалось обновить данные. $detail" else detail
+                    if(e is ChannelAccessRequired && linkedId!=null){needsInvite=true;problem=""}
+                    else problem=if(readOnly)"Не удалось обновить данные. $detail" else detail
                 }
             } finally {
                 if(ticket==generation){busy=false;reading=false}
@@ -186,6 +191,12 @@ internal fun banLabel(until:Long)=when(until){
                     }
                     if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
+                    if(needsInvite && id!=null)Column(Modifier.padding(12.dp)){
+                        Text("Вступить в канал по приглашению?",color=Color.White)
+                        OutlinedTextField(invitation,{invitation=it.trim()},singleLine=true,label={Text("Код канала")})
+                        Button(enabled=!busy && !reading && invitation.lowercase().matches(Regex("[a-f0-9-]{36}")),
+                            onClick={request("join:"+invitation.lowercase()+":"+id)}){Text("Вступить")}
+                    }
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)){
                         Icon(
                             painterResource(R.drawable.scp_logo), contentDescription=null,
@@ -261,7 +272,8 @@ internal fun banLabel(until:Long)=when(until){
                             Text("Код канала • меняется каждые 12 часов")
                             androidx.compose.foundation.text.selection.SelectionContainer{Text(p.optString("code"),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)}
                             Text("Следующая смена · "+fmt.format(java.util.Date(p.optLong("expires"))))
-                            Text("По этому коду можно вступить без подтверждения.")
+                            Text("Любой, кто получит приглашение, сможет вступить до смены кода.")
+                            OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++}){Text("Скопировать приглашение")}
                             OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,p.optString("code")) else refresh++}){Text("Скопировать код")}
                             if(!owner && alias.isNotBlank())Text("Ваша подпись · Помощник · "+alias)
                             if(owner){

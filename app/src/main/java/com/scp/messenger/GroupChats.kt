@@ -176,6 +176,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     val missing=current.members.any { it!=me && it !in names }
     val prefs=remember { MessageAlerts.prefs(context,session.uid) }
     var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
+    var quote by remember(current.id){mutableStateOf("")}
     var profile by remember(current.id){ mutableStateOf(false) }
     val panel=Color(0xff111111)
     val muted=Color(0xffbbbbbb)
@@ -211,11 +212,13 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     item {Text("SCP   //   ГРУППА  •  "+current.members.size,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,textAlign=androidx.compose.ui.text.style.TextAlign.Center,fontSize=11.sp)}
                     items(rows,key={it.id}) { row ->
                         val line=remember(row.body){JSONObject(row.body)}
+                        QuickReply(row.id,!busy,{quote=line.optString("text").take(140)}){
                         val mine=row.outgoing
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
                             Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine)Text(member(line.optString("sender"))+(bans[line.optString("sender")]?.let{" • "+banLabel(it)} ?: ""),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
+                                if(line.optString("quote").isNotBlank())Text("↩ "+line.optString("quote"),color=if(mine)Color.DarkGray else muted,maxLines=2,fontSize=12.sp)
                                 val fileId=line.optString("attachment")
                                 if(fileId.isBlank())MessageText(line.optString("text"),color=if(mine)Color.Black else Color.White)
                                 if(fileId.isNotBlank()){
@@ -235,20 +238,25 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                 }
                                 Text(time.format(java.util.Date(row.createdAt)),Modifier.align(Alignment.End),fontSize=11.sp,color=if(mine)Color.DarkGray else muted)
                             }
+                            }
                         }
                     }
                 }
+            }
+            if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
+                Text("↩ "+quote,Modifier.weight(1f).padding(10.dp),maxLines=2,color=Color.White)
+                TextButton(onClick={quote=""}){Text("Отмена")}
             }
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
             Row(Modifier.fillMaxWidth().background(panel).padding(horizontal=6.dp).padding(top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(enabled=!busy && !missing,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
                 OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={
-                    val text=draft
+                    val text=draft;val quoted=quote
                     busy=true
                     scope.launch {
-                        runCatching {withContext(Dispatchers.IO){store.sendGroup(current,me,text)}}
-                            .onSuccess {if(draft==text)draft="";failure="";refresh++;session.wake.trySend(Unit)}
+                        runCatching {withContext(Dispatchers.IO){store.sendGroup(current,me,text,quoted)}}
+                            .onSuccess {if(quote==quoted)quote="";if(draft==text)draft="";failure="";refresh++;session.wake.trySend(Unit)}
                             .onFailure {failure=(it as? RankLimit)?.message ?: "Не удалось сохранить сообщение"}
                         busy=false
                     }

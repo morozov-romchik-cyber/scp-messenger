@@ -167,7 +167,9 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(c,c,"join:"+own.code)).status,404);
   assert.notEqual((await staff(b,b,"code:"+extra)).body.code,own.code);
   const code=(await staff(a,a,"code:"+feed)).body.code;
-  assert.equal((await staff(b,b,"join:"+code)).status,200);
+  assert.equal((await staff(b,b,"join:"+code+":"+extra)).status,404);
+  assert.equal((await staff(b,b,"read:"+feed)).status,403);
+  assert.equal((await staff(b,b,"join:"+code+":"+feed)).status,200);
   assert.equal((await staff(c,c,"join:"+code)).status,200);
   assert.equal((await staff(b,b,"post:"+feed+":"+encode("test"))).status,403);
   await staff(a,a,"post:"+feed+":"+encode("test"));

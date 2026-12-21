@@ -27,6 +27,7 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
         staffRequest(id,target,action)
     }
 }
+internal class ChannelAccessRequired:IllegalStateException("Для вступления нужен действующий код канала.")
 private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val identity=PeerIdentity(id)
     val peer=target ?: identity.fingerprint
@@ -38,6 +39,7 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
         .put("recipient",peer).put("id","").put("data",action).put("nonce",nonce)
         .put("issuedAt",time).put("signature",identity.signRelay(bytes))
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
+    if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     check(status==200) { when(status) {
         403 -> when(result.optString("error")) {
             "clearance" -> "Для создания нужен допуск L4. Сервер подтвердил L"+result.optInt("clearance")

@@ -352,7 +352,7 @@ internal class InternetTransport(
                 val room=Room.parse(data)
                 if (identity.fingerprint in room.members && sender in room.members && data.getString("sender")==sender) {
                     if(data.optBoolean("roomUpdate"))store.applyRoomProfile(room,sender)
-                    else store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"))
+                    else store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"),data.optString("quote"))
                     historyChanged=true
                     queueReceipt(sender,id)
                 }
