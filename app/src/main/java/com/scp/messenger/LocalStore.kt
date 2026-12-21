@@ -63,7 +63,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
     }
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
-    internal fun privacyPoll():String="privacy"+(if(ghost)"1" else "0")+(privacy?.getInt("invites",0)?:0)
+    internal fun privacyPoll():String="privacy0"+(privacy?.getInt("invites",0)?:0)
     internal fun acceptsIncoming(kind:String,body:String,known:Boolean):Boolean{
         val prefs=privacy?:return true
         fun allows(k:String)=when(prefs.getInt(k,0)){0->true;1->known;else->false}
@@ -72,7 +72,6 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(kind=="text" && giftNumber(noteStyle(body).text)!=null)return allows("gifts")
         return true
     }
-    internal val ghost get()=alertAccount?.let { app.getSharedPreferences("scp_presence_"+it,Context.MODE_PRIVATE).getBoolean("ghost",false) }==true
     internal fun bulletin(json:JSONObject) {
         val uid=alertAccount ?: return
         val prefs=MessageAlerts.prefs(app,uid)

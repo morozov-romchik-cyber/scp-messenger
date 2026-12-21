@@ -39,8 +39,11 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   const encode=v=>Buffer.from(v).toString("base64url");
   const reason=encode("spam");
   assert.equal((await call(c,"poll","","","privacy12")).body.privacySupported,true);
+  assert.equal(db.prepare("SELECT hidden FROM privacy_rules WHERE owner=?").get(c.id).hidden,0);
+  db.prepare("UPDATE privacy_rules SET hidden=1 WHERE owner=?").run(c.id);
+  db.prepare("DELETE FROM relay_presence WHERE owner=?").run(c.id);
   await call(c,"poll");
-  assert.equal(db.prepare("SELECT count(*) n FROM relay_presence WHERE owner=?").get(c.id).n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM relay_presence WHERE owner=?").get(c.id).n,1);
   assert.equal(db.prepare("SELECT invites FROM privacy_rules WHERE owner=?").get(c.id).invites,2);
   await call(c,"poll","","","privacy00");
   assert.equal(db.prepare("SELECT count(*) n FROM relay_presence WHERE owner=?").get(c.id).n,1);

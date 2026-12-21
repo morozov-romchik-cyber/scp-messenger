@@ -57,7 +57,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         Text("Скрывать набор текста и прочтение")
         Switch(ghost,{ghost=it;prefs.edit().putBoolean("ghost",it).apply();RelaySession.current()?.wake?.trySend(Unit)})
         ArchiveControls(uid,actor=="sysadmin")
-        Text("Для скрытия онлайн нужен обновлённый сервер. В локальной сети устройство может быть обнаружено.")
+        Text("Настройка не влияет на видимость статуса в сети.")
         return
     }
     if(index==6){

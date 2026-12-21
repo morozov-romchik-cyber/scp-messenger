@@ -806,16 +806,14 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    }
    reconcileInvites(sender);
    if(data.startsWith("privacy")){
-    sql.exec("INSERT INTO privacy_rules VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET hidden=excluded.hidden,invites=excluded.invites WHERE hidden!=excluded.hidden OR invites!=excluded.invites",sender,Number(data[7]),Number(data[8]));
+    sql.exec("INSERT INTO privacy_rules VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET hidden=excluded.hidden,invites=excluded.invites WHERE hidden!=excluded.hidden OR invites!=excluded.invites",sender,0,Number(data[8]));
    }
-   const invisible=sql.exec("SELECT hidden FROM privacy_rules WHERE owner=?",sender).toArray()[0]?.hidden===1;
-   if(invisible)sql.exec("DELETE FROM relay_presence WHERE owner=?",sender);
    if(action==="poll" && sender!==root){
     if(root){
       const ip=typeof clientIp==="string" && /^[0-9a-f:.]{2,45}$/i.test(clientIp)?clientIp:null;
       sql.exec("INSERT INTO last_visit VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,ip=excluded.ip WHERE last_visit.stamp<=excluded.stamp-10000 OR last_visit.ip IS NOT excluded.ip",sender,now,ip);
     }
-    if(!invisible)sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
+    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
    }
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
