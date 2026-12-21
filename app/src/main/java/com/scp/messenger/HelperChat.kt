@@ -98,21 +98,30 @@ import org.json.JSONObject
         if(lines.size>50)lines.removeAt(0)
         scope.launch{scroll.scrollToItem(0)}
     }
+    val followChannel=OpenAddress.current
     fun sync(op:String){
         if(busy)return
         busy=true;status=""
         scope.launch{
             runCatching{withContext(Dispatchers.IO){
                 if(op=="clearbot"){personnel(uid,null,op);return@withContext JSONObject()}
+                if(op.startsWith("take:"))return@withContext personnel(uid,null,op)
                 if(op!="inbox")personnel(uid,null,op)
                 personnel(uid,null,"inbox")
             }}.onSuccess{
                 if(op=="clearbot"){lines.clear();draft="";status="Чат очищен"}
+                if(op.startsWith("take:")){
+                    mail=mail.filterNot{m->m.optString("id")==op.substringAfter(":")}
+                    val joined=it.optString("feed")
+                    status=if(joined.isBlank())"Вы вступили в канал. Откройте «Каналы»." else "Вы вступили в канал"
+                    if(joined.isNotBlank())followChannel("scp://channel/"+joined)
+                }else{
                 val a=it.optJSONArray("items")
                 mail=List(a?.length()?:0){i->a!!.getJSONObject(i)}
                 alert=it.optString("alert")
+                }
                 if(op!="inbox")RelaySession.current()?.wake?.trySend(Unit)
-                if(op.startsWith("take:"))status="Вы вступили в канал. Откройте «Чаты → Каналы»."
+                
             }.onFailure{status=it.message.orEmpty()}
             busy=false
         }

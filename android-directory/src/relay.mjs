@@ -197,7 +197,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("INSERT OR IGNORE INTO subscribers VALUES(?,?)",msg.feed,sender);
       }
       sql.exec("DELETE FROM helper_mail WHERE id=?",arg);
-      return result({ok:true});
+      return result(op==="take"?{ok:true,feed:msg.feed}:{ok:true});
     }
     if(["avatar","editor","feeds","join","create","post","code","read","wipe"].includes(op)){
       if(recipient!==sender)return deny();
@@ -213,8 +213,15 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       if(op==="feeds"){
         const rights={clearance:actor.clearance,canCreate:actor.clearance>=4};
         try{
-          const feeds=rows("SELECT id,title,owner FROM feeds WHERE owner=? OR id IN (SELECT feed FROM subscribers WHERE owner=?) ORDER BY rowid DESC LIMIT 100",sender,sender);
-          return result({...rights,items:feeds.map(f=>({id:f.id,title:f.title,mine:Number(f.owner===sender)}))});
+          const feeds=rows("SELECT id,title,owner,image FROM feeds LEFT JOIN feed_icons ON feed_icons.feed=feeds.id WHERE owner=? OR id IN (SELECT feed FROM subscribers WHERE owner=?) ORDER BY feeds.rowid DESC LIMIT 100",sender,sender);
+          // Keep the signed directory response below the Android 64 KiB limit.
+          let remaining=32000;
+          return result({...rights,items:feeds.map(f=>{
+            const image=f.image || "";
+            const avatar=image.length<=remaining?image:"";
+            remaining-=avatar.length;
+            return {id:f.id,title:f.title,mine:Number(f.owner===sender),avatar};
+          })});
         }catch(error){
           console.error("Channel list failed",error.name);
           return result({...rights,listUnavailable:true,items:[]});
@@ -225,7 +232,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         if(!code || (data.split(":")[2] && data.split(":")[2]!==code.feed))return result({error:"invalid_code"},404);
         sql.exec("INSERT OR IGNORE INTO subscribers VALUES(?,?)",code.feed,sender);
         sql.exec("DELETE FROM access_codes WHERE code=?",arg);
-        return result({ok:true});
+        return result({ok:true,feed:code.feed});
       }
       if(op==="avatar"){
         if(!rows("SELECT 1 FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();

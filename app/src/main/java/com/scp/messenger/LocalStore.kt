@@ -97,6 +97,14 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         db.rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
     }
 
+    override fun onOpen(db:SQLiteDatabase){
+        super.onOpen(db)
+        if(!db.isReadOnly){
+            db.execSQL("CREATE TABLE IF NOT EXISTS seen_media(id TEXT PRIMARY KEY)")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_media AFTER DELETE ON messages WHEN OLD.kind='file' BEGIN DELETE FROM seen_media WHERE id=OLD.id; END")
+        }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, peer TEXT NOT NULL, body TEXT NOT NULL, outgoing INTEGER NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', source TEXT, file_size INTEGER NOT NULL DEFAULT -1, reply_to TEXT, reply_preview TEXT, reaction TEXT, peer_reaction TEXT, forwarded INTEGER NOT NULL DEFAULT 0, blob_ref TEXT, blob_peer TEXT, caption TEXT, revision INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE contacts (peer TEXT PRIMARY KEY)")
@@ -351,7 +359,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             "id = ? AND peer = ? AND outgoing = 0 AND state = 'download_requested'", arrayOf(item.id,item.peer))
     }
     fun canServe(item: LocalMessage): Boolean =
-        item.outgoing && item.kind == "file" && item.peer != "local-favorites" && messageState(item) in setOf("pending","delivered")
+        item.outgoing && item.kind == "file" && item.peer != "local-favorites" && messageState(item) in setOf("pending","delivered","read")
 
     // The source stays with its owner. Only a digest list, never a copy of
     // the outgoing document, is kept to validate each requested range.
@@ -773,7 +781,17 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         try {
             for (id in ids.distinct().take(100)) {
                 val item = message(peer, id) ?: continue
-                if (item.outgoing || item.kind != "text" || item.state != "delivered") continue
+                if(item.outgoing)continue
+                // A visible attachment may still be waiting for a download.
+                if(item.kind=="file"){
+                    if(item.state in setOf("offered","download_requested","download_unavailable","delivered") &&
+                        db.insertWithOnConflict("seen_media",null,ContentValues().apply{put("id",id)},SQLiteDatabase.CONFLICT_IGNORE)!=-1L){
+                        queueControl(peer,"read",id)
+                        changed=true
+                    }
+                    continue
+                }
+                if(item.kind!="text" || item.state!="delivered")continue
                 if (db.update("messages", ContentValues().apply { put("state", "read") },
                         "id = ? AND peer = ? AND outgoing = 0 AND state = 'delivered'", arrayOf(id, peer)) == 1) {
                     queueControl(peer, "read", id)
@@ -871,7 +889,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             val value=op.getString("edit")
             require(op.getLong("revision")>0 && value.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES && (target.kind=="file" || value.isNotBlank()))
         } else if(action=="read") {
-            if (target == null || !target.outgoing || target.kind != "text") return false
+            if (target == null || !target.outgoing || target.kind !in setOf("text","file")) return false
         } else if(action=="reaction") {
             require(emoji.isEmpty() || emoji in REACTIONS)
             if(target==null || target.kind !in setOf("file","text")) return false

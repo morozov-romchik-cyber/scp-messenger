@@ -1,6 +1,7 @@
 package com.scp.messenger
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +17,13 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private val channelUri=Regex("scp://channel/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:[?]invite=[a-f0-9-]{36})?")
+internal val channelUri=Regex("scp://channel/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:[?]invite=[a-f0-9-]{36})?")
 private val botUri=Regex("scp://bot/[a-zA-Z0-9_-]{1,48}")
 private val web=Regex("""(?i)(?:https?://|scp://|www\.)[^\s<>"\u2063]+""")
 private fun target(raw:String):String? {
     val url=if(!raw.contains("://") && android.util.Patterns.WEB_URL.matcher(raw).matches())"https://$raw" else raw
-    if(channelUri.matches(url)||botUri.matches(url))return url
+    if(channelUri.matches(url.lowercase()))return url.lowercase()
+    if(botUri.matches(url))return url
     if(url.any{it.isWhitespace()||it.isISOControl()||it=='\\'} )return null
     val uri=Uri.parse(url)
     return url.takeIf{uri.scheme?.lowercase() in listOf("https","http") && !uri.host.isNullOrEmpty() && uri.userInfo==null}
@@ -67,6 +69,13 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
 
 @Composable internal fun MessageText(value:String,modifier:Modifier=Modifier,color:Color=Color.Unspecified,fontSize:TextUnit=TextUnit.Unspecified){
     val open by rememberUpdatedState(OpenAddress.current)
+    val channel=value.trim().lowercase()
+    if(channelUri.matches(channel)){
+        Text(if("?invite=" in channel)"Приглашение в канал  ↗" else "Открыть канал  ↗",
+            modifier.clickable{open(channel)}.padding(vertical=8.dp),color=color,
+            fontSize=18.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+        return
+    }
     val rich=remember(value){
         buildAnnotatedString {
             append(value)

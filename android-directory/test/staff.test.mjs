@@ -107,7 +107,7 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(a,a,"feeds")).body.items[0].mine,1);
   assert.equal((await staff(c,c,"feeds")).body.items.length,0);
   const exec=sql.exec;
-  sql.exec=(q,...args)=>{if(q.startsWith("SELECT id,title,owner FROM feeds"))throw Error("list");return exec(q,...args)};
+  sql.exec=(q,...args)=>{if(q.startsWith("SELECT id,title,owner,image FROM feeds"))throw Error("list");return exec(q,...args)};
   const fallback=(await staff(a,a,"feeds")).body;
   assert.equal(fallback.listUnavailable,true);
   assert.equal(fallback.canCreate,true);
@@ -136,7 +136,7 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const mail=(await staff(c,c,"inbox")).body.items[0];
   assert.equal(mail.title,"SCP");
   assert.equal((await staff(b,b,"take:"+mail.id)).status,404);
-  assert.equal((await staff(c,c,"take:"+mail.id)).status,200);
+  assert.equal((await staff(c,c,"take:"+mail.id)).body.feed,feed);
   assert.equal((await staff(c,c,"take:"+mail.id)).status,404);
   assert.equal((await call(c,"poll")).body.inviteCount,0);
   assert.equal((await staff(c,c,"read:"+feed)).status,200);
@@ -169,7 +169,8 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const code=(await staff(a,a,"code:"+feed)).body.code;
   assert.equal((await staff(b,b,"join:"+code+":"+extra)).status,404);
   assert.equal((await staff(b,b,"read:"+feed)).status,403);
-  assert.equal((await staff(b,b,"join:"+code+":"+feed)).status,200);
+  assert.equal((await staff(b,b,"join:"+code+":"+feed)).body.feed,feed);
+  assert.equal((await staff(b,b,"read:"+feed)).status,200);
   assert.equal((await staff(c,c,"join:"+code)).status,200);
   assert.equal((await staff(b,b,"post:"+feed+":"+encode("test"))).status,403);
   await staff(a,a,"post:"+feed+":"+encode("test"));

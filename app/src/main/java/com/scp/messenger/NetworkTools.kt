@@ -17,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
@@ -83,6 +85,9 @@ internal fun banLabel(until:Long)=when(until){
     var handle by remember(feed){mutableStateOf("")}
     var nickname by remember(feed){mutableStateOf("")}
     var agent by remember(feed){mutableStateOf("")}
+    var menu by remember{mutableStateOf(false)}
+    var form by remember{mutableStateOf("")}
+    val pictures=remember{mutableStateMapOf<String,String>()}
     val id=feed?.optString("id")
     fun request(action:String){
         if(busy)return
@@ -96,9 +101,14 @@ internal fun banLabel(until:Long)=when(until){
             try {
                 val result=withContext(Dispatchers.IO){personnel(uid,null,action)}
                 if(ticket!=generation)return@launch
-                if(action.startsWith("create:") && result.optString("id").isNotBlank()){
+                if(action.startsWith("join:")){
+                    form="";field="";needsInvite=false
+                    val joined=result.optString("feed").ifBlank{linkedId.orEmpty()}
+                    if(joined.isNotBlank() && id==null)feed=JSONObject().put("id",joined).put("title","Канал")
+                    else refresh++
+                }else if(action.startsWith("create:") && result.optString("id").isNotBlank()){
                     feed=JSONObject().put("id",result.optString("id")).put("title",title.trim()).put("mine",1)
-                    title="";field=""
+                    form="";title="";field=""
                 }else if(action.startsWith("avatar:")){refresh++}
                 else if(action.startsWith("editor:")){handle="";nickname="";refresh++}
                 else if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
@@ -110,7 +120,7 @@ internal fun banLabel(until:Long)=when(until){
                     }
                     needsInvite=false
                     profile=result.optJSONObject("profile")
-                    profile?.let{deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
+                    profile?.let{if(id!=null)pictures[id]=it.optString("avatar");deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
                     if(!result.optBoolean("listUnavailable")){
                         val list=result.getJSONArray("items")
                         entries=List(list.length()){list.getJSONObject(it)}
@@ -191,8 +201,8 @@ internal fun banLabel(until:Long)=when(until){
                     }
                     if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
-                    if(needsInvite && id!=null)Column(Modifier.padding(12.dp)){
-                        Text("Вступить в канал по приглашению?",color=Color.White)
+                    if(needsInvite)Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text("Приглашение в канал",fontSize=21.sp,fontWeight=FontWeight.Bold,color=Color.White)
                         OutlinedTextField(invitation,{invitation=it.trim()},singleLine=true,label={Text("Код канала")})
                         Button(enabled=!busy && !reading && invitation.lowercase().matches(Regex("[a-f0-9-]{36}")),
                             onClick={request("join:"+invitation.lowercase()+":"+id)}){Text("Вступить")}
@@ -251,7 +261,7 @@ internal fun banLabel(until:Long)=when(until){
                                 Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }
-                    }else Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
+                    }else if(!needsInvite)Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
                         Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
                 if(show)AlertDialog(onDismissRequest={show=false},title={Text(profile?.optString("title") ?: feed?.optString("title").orEmpty())},text={
@@ -268,13 +278,13 @@ internal fun banLabel(until:Long)=when(until){
                             Text("Создан · "+if(p.isNull("created"))"дата неизвестна" else fmt.format(java.util.Date(p.optLong("created"))))
                             Text("Подписчики · "+p.optInt("members")+"    Публикации · "+p.optInt("posts"))
                             HorizontalDivider()
-                            OutlinedButton(onClick={copyMessage(context,"scp://channel/"+id)}){Text("Скопировать ссылку для подписчиков")}
-                            Text("Код канала • меняется каждые 12 часов")
+                            Button(modifier=Modifier.fillMaxWidth(),onClick={
+                                if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++
+                            }){Text("Скопировать приглашение")}
+                            Text("Действует до "+fmt.format(java.util.Date(p.optLong("expires"))),style=MaterialTheme.typography.bodySmall)
+                            TextButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,p.optString("code")) else refresh++}){Text("Скопировать код канала")}
                             androidx.compose.foundation.text.selection.SelectionContainer{Text(p.optString("code"),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)}
-                            Text("Следующая смена · "+fmt.format(java.util.Date(p.optLong("expires"))))
-                            Text("Любой, кто получит приглашение, сможет вступить до смены кода.")
-                            OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++}){Text("Скопировать приглашение")}
-                            OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,p.optString("code")) else refresh++}){Text("Скопировать код")}
+                            TextButton(onClick={copyMessage(context,"scp://channel/"+id)}){Text("Ссылка для подписчиков")}
                             if(!owner && alias.isNotBlank())Text("Ваша подпись · Помощник · "+alias)
                             if(owner){
                                 HorizontalDivider()
@@ -307,34 +317,59 @@ internal fun banLabel(until:Long)=when(until){
                     TextButton(onClick={show=false}){Text("Закрыть")}
                 }})
             }else{
-                Column(Modifier.fillMaxSize().padding(12.dp)){
-                    Row {
-                        TextButton(onClick={back()}){Text("Назад")}
-                        TextButton(enabled=!busy && !reading,onClick={refresh++}){Text("Обновить")}
-                    }
-                    Text("Каналы",style=MaterialTheme.typography.titleLarge)
-                    if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if(problem.isNotEmpty())Text(problem)
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                        item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
-                        item {
-                            Column {
-                                OutlinedTextField(field,{if(it.length<=48)field=it},enabled=!busy,label={Text("Код канала")})
-                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
-                                if(canCreate!=false){
-                                    if(canCreate==null && !busy && !reading)Text("Допуск проверит сервер при создании канала.")
-                                    if(canCreate==true && clearance>0)Text("Серверный допуск L$clearance")
-                                    HorizontalDivider(Modifier.padding(vertical=10.dp))
-                                    OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
-                                    OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
-                                }else if(!busy)Text("Для создания нужен серверный допуск L4."+if(clearance>0)" Ваш допуск L$clearance." else "")
+                Column(Modifier.fillMaxSize().background(Color.Black)){
+                    Row(Modifier.fillMaxWidth().background(Color(0xff121212)).padding(vertical=9.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
+                        Text("Каналы",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                        Box{
+                            IconButton(onClick={menu=true},enabled=!busy){Icon(Icons.Default.MoreVert,"Действия с каналами",tint=Color.White)}
+                            DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                                DropdownMenuItem(text={Text("Вступить по ссылке или коду")},onClick={menu=false;field="";form="join";problem=""})
+                                DropdownMenuItem(text={Text("Создать канал")},onClick={menu=false;form="create";problem=""})
+                                DropdownMenuItem(text={Text("Обновить")},enabled=!reading,onClick={menu=false;refresh++})
                             }
                         }
+                    }
+                    if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(problem.isNotEmpty() && form.isEmpty())Text(problem,Modifier.padding(16.dp),color=Color.LightGray)
+                    if(visibleRows.isEmpty() && !reading && problem.isEmpty())
+                        Text("Пока нет каналов. Нажмите ⋮, чтобы вступить или создать канал.",Modifier.padding(22.dp),color=Color.LightGray)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         items(visibleRows.size){ i->
                             val row=visibleRows[i]
-                            OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={generation++;reading=false;field="";feed=row}){Text(row.optString("title"))}
+                            val shape=RoundedCornerShape(18.dp)
+                            Row(Modifier.fillMaxWidth().background(Color(0xff141414),shape).border(1.dp,Color(0xff414141),shape)
+                                .clickable(enabled=!busy){generation++;reading=false;field="";feed=row}
+                                .padding(horizontal=15.dp,vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
+                                CommunityAvatar(pictures[row.optString("id")]?:row.optString("avatar"),56)
+                                Column(Modifier.weight(1f).padding(horizontal=14.dp)){
+                                    Text(row.optString("title"),fontWeight=FontWeight.Bold,fontSize=21.sp,lineHeight=26.sp,color=Color.White,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(if(row.optInt("mine")==1)"Ваш канал" else "Подписка",fontSize=13.sp,color=Color.LightGray)
+                                }
+                                Text("›",fontSize=30.sp,color=Color.LightGray)
+                            }
                         }
                     }
+                }
+                if(form.isNotEmpty()){
+                    val joining=form=="join"
+                    val input=field.trim().lowercase()
+                    val link=channelUri.matches(input)
+                    val allowed=if(joining)link || input.matches(Regex("[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")) else title.isNotBlank() && canCreate!=false
+                    AlertDialog(onDismissRequest={if(!busy)form=""},title={Text(if(joining)"Вступить в канал" else "Создать канал")},text={
+                        Column{
+                            if(joining)OutlinedTextField(field,{field=it.take(160)},label={Text("Ссылка или код канала")},enabled=!busy,maxLines=4)
+                            else if(canCreate==false)Text("Для создания нужен допуск L4. Ваш допуск L$clearance.")
+                            else OutlinedTextField(title,{title=it.take(48)},label={Text("Название")},singleLine=true,enabled=!busy)
+                            if(problem.isNotEmpty())Text(problem,Modifier.padding(top=8.dp))
+                        }
+                    },confirmButton={
+                        TextButton(enabled=allowed && !busy,onClick={
+                            if(joining && link){form="";field="";openAddress(input)}
+                            else request(if(joining)"join:"+input else "create:"+encoded(title))
+                        }){Text(if(!joining)"Создать" else if(link)"Открыть" else "Вступить")}
+                    },dismissButton={TextButton(enabled=!busy,onClick={form="";problem=""}){Text("Отмена")}})
                 }
             }
         }

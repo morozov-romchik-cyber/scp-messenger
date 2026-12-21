@@ -73,9 +73,13 @@ import kotlin.math.*
                 "Кружок",Modifier.size(48.dp).background(Color.Black.copy(alpha=.52f),CircleShape).padding(8.dp),tint=Color.White)
         }
         Row(Modifier.padding(top=3.dp).background(Color.Black.copy(alpha=.7f),CircleShape).padding(horizontal=10.dp,vertical=3.dp)){
-            Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt))+
-                if(!item.outgoing)"" else when(item.state){"pending"->"  ◷";"read"->"  ✓✓";"delivered"->"  ✓";else->""},
-                color=Color.White,fontSize=11.sp)
+            Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),color=Color.White,fontSize=11.sp)
+            if(item.outgoing && item.state in setOf("pending","delivered","read")){
+                Spacer(Modifier.width(4.dp))
+                Icon(when(item.state){"read"->Icons.Default.DoneAll;"delivered"->Icons.Default.Done;else->Icons.Default.Schedule},
+                    when(item.state){"read"->"Просмотрено";"delivered"->"Доставлено";else->"В очереди"},
+                    Modifier.size(16.dp),tint=if(item.state=="read")Color(0xff54adff) else Color.White)
+            }
             listOfNotNull(item.reaction,item.peerReaction).forEach{Text(" "+it,fontSize=11.sp)}
         }
     }
