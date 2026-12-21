@@ -212,9 +212,11 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 }
             }
             val scroll=rememberLazyListState()
+            val chatScope=rememberCoroutineScope()
+            val personal=ConversationTools(session.uid,current.id,rows,true){n->chatScope.launch{scroll.scrollToItem(n)}} ?: wallpaper
             LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.size)}
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if(wallpaper!=null)Image(wallpaper,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
+                if(personal!=null)Image(personal,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.32f)))
                 WeatherLayer(Modifier.matchParentSize(),weather)

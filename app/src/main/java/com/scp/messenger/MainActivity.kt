@@ -828,6 +828,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     color = Muted, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 11.sp)
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
+                val individual=ConversationTools(session.uid,chat.id,sent,false){n->scope.launch{listState.scrollToItem(n)}}
                 LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, transport) {
                     if (selectedChat?.id != chat.id || transport == null || chat.id == FAVORITES_ID) return@LaunchedEffect
                     androidx.compose.runtime.snapshotFlow {
@@ -847,7 +848,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 }
                 LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                val image = customWallpaper
+                val image = individual ?: customWallpaper
                 if (image != null) Image(image, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.26f)))
@@ -1420,6 +1421,10 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
+        if(points>=5L){
+            Text("Достижения за активность",color=Muted,fontSize=12.sp)
+            listOf(5L to "Первая связь",100L to "Связист",500L to "Куратор сети",2000L to "Ветеран Фонда").forEach{(xp,badge)->if(points>=xp)RolePlate("user","★ $badge · $xp XP")}
+        }
         Text(rewards(level).replace("каналов¹","каналов (серверный L4)"),color=Color.LightGray,fontSize=13.sp)
         Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
