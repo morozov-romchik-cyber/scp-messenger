@@ -37,7 +37,15 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
   assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:""});
-  assert.equal((await call(b,"poll")).status,200);
+  assert.equal((await call(b,"poll")).body.liteSupported,true);
+  for(const action of ["poll","quiet"]){
+    const light=await call(b,action,"","","lite");
+    assert.equal(light.status,200);
+    assert.equal(light.body.lite,true);
+    assert.equal(light.body.accepted,undefined);
+    assert.equal(light.body.wipe,0);
+  }
+  assert.throws(()=>envelope(b,"poll","","","unsupported"));
   assert.deepEqual((await staff(c,b,"member")).body,{role:"user",clearance:1,badge:"",online:true});
   now+=45001;
   assert.equal((await staff(c,b,"member")).body.online,false);

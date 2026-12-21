@@ -245,7 +245,11 @@ internal class InternetTransport(
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
+    private var fullSyncAt=0L
+    private var pollFailures=0
     fun reconnect() {
+        fullSyncAt=0L
+        pollFailures=0
         nextPoll=0L
         idlePolls=0
         directPending.clear()
@@ -287,12 +291,24 @@ internal class InternetTransport(
         if (queued != null) return consume(queued)
         chainCount = 0
         val quiet = background && quietSupported
-        val first = request(if (quiet) "quiet" else "poll")
+        val lightweight=clock()<fullSyncAt
+        val mode=if(quiet)"quiet" else "poll"
+        val attempt=request(mode,data=if(lightweight)"lite" else "")
+        val first=if(lightweight && attempt.first==400){
+            fullSyncAt=0L
+            request(mode)
+        }else attempt
         val (status,response) = if (quiet && first.first == 400) {
             quietSupported = false
             request("poll")
         } else first
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
+        if(response.optBoolean("lite")){
+            if(store.clearBefore(response.optLong("wipe")))historyChanged=true
+            canChain=response.optBoolean("ackNext")
+            return consume(response.optJSONObject("item") ?: return false)
+        }
+        fullSyncAt=if(response.optBoolean("liteSupported"))clock()+12000L else 0L
         quietSupported = response.optBoolean("quietSupported")
         RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")
         val limits=response.optJSONObject("bans")
@@ -511,7 +527,7 @@ internal class InternetTransport(
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
-        if (background != wasBackground) { wasBackground=background; nextPoll=0L; idlePolls=0 }
+        if (background != wasBackground) { fullSyncAt=0L; wasBackground=background; nextPoll=0L; idlePolls=0 }
         if (typing != null) typed=typing
         if (profile != null) profilePending=profile
         typingUntil.entries.removeAll { it.value <= clock() }
@@ -561,15 +577,18 @@ internal class InternetTransport(
             try {
                 historyChanged = false
                 received = poll(background)
+                pollFailures=0
                 changed = changed || historyChanged
                 if (received) activeUntil = clock() + 15000L
                 if (!received) syncContacts()
             } catch (e: Exception) {
+                pollFailures=(pollFailures+1).coerceAtMost(5)
                 warning = (e.message ?: "Ошибка приёма").take(120)
                 changed = true // local insert may have succeeded before a failed ack
             }
             idlePolls=if(received || sent>0 || clock()<activeUntil)0 else (idlePolls+1).coerceAtMost(12)
             nextPoll = clock() + when {
+                pollFailures>0 -> (1500L shl (pollFailures-1))
                 warning != null -> 4000L
                 received -> 25L
                 recent.size >= 105 -> 4000L

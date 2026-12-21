@@ -77,10 +77,11 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         val call=route.newCall(request.build())
         val op=if(body?.optString("action")=="staff")body.optString("data").substringBefore(":") else ""
         if(body==null || (body.optString("action")=="staff" && op in setOf("feeds","read","inspect","mybadge","badges")))
-            call.timeout().timeout(8,TimeUnit.SECONDS)
+            call.timeout().timeout(if(op=="feeds" || op=="read")6L else 8L,TimeUnit.SECONDS)
         try {
             check(route===DirectoryRoute.client){"Сеть сменилась. Обновите данные."}
             call.execute().use { response->
+            check(route===DirectoryRoute.client){"Сеть сменилась. Обновите данные."}
             val status=response.code
             val result = response.body?.byteStream()?.use {
                 val buffer = ByteArray(maxResponse + 1)

@@ -177,7 +177,7 @@ internal fun banLabel(until:Long)=when(until){
     val initialRoute=remember{route}
     LaunchedEffect(route){
         if(route!=initialRoute){
-            delay(850)
+            delay(1200)
             snapshotFlow{busy}.first{!it}
             if(!DirectoryRoute.offline)refresh++
         }
@@ -185,7 +185,7 @@ internal fun banLabel(until:Long)=when(until){
     // DNS resolution may outlive a socket timeout. Discard late reads.
     LaunchedEffect(generation){
         if(reading || busy){
-            delay(if(reading)9000L else 18000L)
+            delay(if(reading)6500L else 18000L)
             if(reading || busy){
                 generation++
                 reading=false
