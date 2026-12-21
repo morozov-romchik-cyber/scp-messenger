@@ -1547,7 +1547,12 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         val name = draftName.trim()
         profileScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { profileStore.saveName(name) } }
-            result.onSuccess { displayName = name; editName = false; profileError = "" }.onFailure { profileError = "Не удалось сохранить никнейм"; editName = false }
+            result.onSuccess {
+                displayName = name; editName = false; profileError = ""
+                profileScope.launch(Dispatchers.IO) {
+                    runCatching { personnel(user.getString("id"),null,"alias:"+staffText(name)) }
+                }
+            }.onFailure { profileError = "Не удалось сохранить никнейм"; editName = false }
             profileBusy = false
         }
     }) { Text(tr("Сохранить")) } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text(tr("Отмена")) } })

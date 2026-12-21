@@ -41,6 +41,9 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     if(status!=200)when(result.optString("error")){
+        "maintenance"->error("Техническое обслуживание. Повторите позже.")
+        "already"->error("Апелляция уже отправлена. Проверьте решение.")
+        "permission"->error("Это разрешение отключено для вашей должности.")
         "partner"->error("Проверьте адрес второго канала и права на публикацию")
         "language"->error("Комментарий содержит запрещённые слова")
         "slow"->error("В канале действует пауза между комментариями")
@@ -206,7 +209,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             busy=false
         }
     }
-    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения","Должности")
+    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения","Должности","Управление")
     var section by remember {mutableIntStateOf(0)}
     Dialog(onDismissRequest={if(!busy)closePanel()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         MaterialTheme(colorScheme=darkColorScheme(primary=Color.White,onPrimary=Color.Black,secondary=Color.White,
@@ -220,7 +223,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Color(0xff151515)).horizontalScroll(rememberScrollState())){
                 sections.forEachIndexed { i,name ->
-                    if(actor!="moderator" || i !in listOf(3,4,9,10)) {
+                    if(actor!="moderator" || i !in listOf(3,4,9,10,11)) {
                         val selected=i==section
                         Text(name,Modifier.background(if(selected)Color.White else Color.Transparent)
                             .clickable(enabled=!busy){section=i}.padding(horizontal=15.dp,vertical=14.dp),
@@ -232,7 +235,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
                 HorizontalDivider(color=Color.DarkGray)
-                if(section==10){
+                if(section==11) Operations(id,actor=="sysadmin") else if(section==10){
                     if(badgeStatus.isNotBlank())Text(badgeStatus)
                     if(badgeBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     TextButton(enabled=!badgeBusy,onClick={loadBadges("badges")}){Text("Обновить")}
@@ -253,6 +256,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
+                    Discipline(row,busy,::runAction)
                     if(actor!="moderator") {
                         Text("Должность")
                         ranks.take(ranks.indexOf(actor)).forEach { option ->

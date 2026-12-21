@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { generateKeyPairSync, sign, createHash, randomUUID } from "node:crypto";
+import { publicBadge, initRelay, handleRelay, relayPayload } from "../src/relay.mjs";
+
+test("temporary staff, restrictions, appeals and maintenance", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(q,...args) {
+    const stmt = db.prepare(q);
+    const rows = stmt.columns().length ? stmt.all(...args) : (stmt.run(...args),[]);
+    return {toArray:()=>rows};
+  }};
+  const tx = fn => { db.exec("BEGIN"); try { const r=fn(); db.exec("COMMIT"); return r; } catch(e) { db.exec("ROLLBACK"); throw e; }};
+  db.exec("CREATE TABLE names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
+  db.exec("CREATE TABLE posts(feed TEXT,body TEXT,stamp INTEGER)");
+  initRelay(sql);
+  initRelay(sql);
+  for(const table of ["relay_receipts","relay_items","relay_links","relay_presence","access_codes"]){
+    const plan=db.prepare("EXPLAIN QUERY PLAN DELETE FROM "+table+" WHERE expires<=?").all(1);
+    assert.ok(plan.some(r=>r.detail.includes("SEARCH") && r.detail.includes(table+"_expiry")),table);
+  }
+  assert.match(db.prepare("EXPLAIN QUERY PLAN DELETE FROM relay_nonces WHERE owner=? AND expires<=?").get("user",1).detail,/SEARCH .*relay_owner_time/);
+  function device(name) {
+    const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+    const key=publicKey.export({type:"spki",format:"der"});
+    const id=createHash("sha256").update(key).digest("hex");
+    sql.exec("INSERT INTO names VALUES(?,?,?)",name,id,key.toString("base64"));
+    return {id,privateKey};
+  }
+  const a=device("aaa"), b=device("bbb"), c=device("ccc");
+  let now=Date.now();
+  function envelope(d,action,recipient="",id="",data="") {
+    const body={action,sender:d.id,recipient,id,data,nonce:randomUUID(),issuedAt:now};
+    return {...body,signature:sign("sha256",relayPayload(body),d.privateKey).toString("base64")};
+  }
+  const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
+  const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
+  const encode=v=>Buffer.from(v).toString("base64url");
+  const reason=encode("spam");
+  assert.equal((await staff(c,c,"alias:"+encode("Ник"))).status,200);
+  assert.equal((await staff(a,c,"inspect")).body.history[0].note,"Ник");
+  assert.equal((await staff(a,b,"helper:2")).status,200);
+  assert.equal((await staff(a,b,"appoint:admin:"+encode("Друг")+":5:1")).status,200);
+  assert.equal((await staff(b,c,"ban:60")).status,403);
+  assert.equal((await staff(b,b,"pause:60")).status,403);
+  assert.equal((await staff(b,b,"audit")).status,403);
+  assert.equal((await staff(b,c,"warn:"+reason)).body.warnings.length,1);
+  assert.equal((await staff(b,a,"warn:"+reason)).status,403);
+  now+=300001;
+  assert.equal((await staff(a,b,"inspect")).body.role,"helper");
+  assert.equal((await staff(b,c,"warn:"+reason)).status,403);
+  assert.equal((await staff(a,a,"penalty:2:15")).status,200);
+  assert.equal((await staff(a,c,"warn:"+reason)).body.until,now+900000);
+  assert.equal((await staff(c,c,"status")).status,403);
+  assert.equal((await staff(c,c,"appeal:"+reason)).status,200);
+  assert.equal((await staff(c,c,"appeal:"+reason)).status,409);
+  const pending=(await staff(a,a,"console")).body.appeals[0];
+  assert.equal((await staff(a,c,"pardon:"+pending.stamp)).status,200);
+  assert.equal((await staff(c,c,"status")).status,200);
+  assert.equal((await staff(a,a,"pause:15")).status,200);
+  assert.equal((await call(c,"poll")).status,503);
+  now+=900001;
+  assert.equal((await call(c,"poll")).status,200);
+});
+
+import {metered} from "../src/meter.mjs";
+test("Registry SQL counts, snapshot restore and midnight rollover",()=>{
+ const db=new DatabaseSync(":memory:");
+ const raw={databaseSize:4096,exec(q,...args){
+   const stmt=db.prepare(q);
+   const result=stmt.columns().length?stmt.all(...args):[];
+   const changed=stmt.columns().length?0:stmt.run(...args).changes;
+   return {rowsRead:0,rowsWritten:changed,toArray(){this.rowsRead=result.length;return result}};
+ }};
+ let now=0;
+ const sql=metered(raw,()=>now);
+ sql.tick();
+ sql.exec("CREATE TABLE sample(value INTEGER)");
+ sql.exec("INSERT INTO sample VALUES(1),(2)");
+ sql.exec("SELECT * FROM sample").toArray();
+ assert.deepEqual(sql.usage(),{reads:2,writes:2,requests:1,size:4096});
+ assert.equal(metered(raw,()=>now).usage().requests,1);
+ now=86400000;
+ assert.equal(sql.usage().reads,0);
+});

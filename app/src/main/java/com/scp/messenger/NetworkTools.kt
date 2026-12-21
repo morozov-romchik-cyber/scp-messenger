@@ -47,11 +47,12 @@ internal fun banLabel(until:Long)=when(until){
             }
         }
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(22.dp),verticalArrangement=Arrangement.Center){
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.Center){
         TerminalCode("SCP FOUNDATION  //  ACCESS")
         Text(banLabel(limit),style=MaterialTheme.typography.titleLarge)
         Text(status)
         if(limit != -2L)Button(onClick={retry++}){Text("Проверить доступ")}
+        if(limit != -2L)AppealDesk(uid)
     }
 }
 

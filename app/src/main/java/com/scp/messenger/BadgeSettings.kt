@@ -68,17 +68,34 @@ internal var badgeRefresh by mutableIntStateOf(0)
             }
         }
     }
+    var term by remember{mutableStateOf("")}
+    var mask by remember(base){mutableIntStateOf(if(base=="moderator")35 else 63)}
+    OutlinedTextField(term,{term=it.filter(Char::isDigit).take(6)},enabled=enabled,singleLine=true,
+        label={Text("Срок в минутах · пусто — бессрочно")},modifier=Modifier.fillMaxWidth())
+    if(base in listOf("admin","moderator")){
+        Text("Разрешения должности")
+        staffOptions.forEachIndexed{i,label->
+            if(base=="admin"||i in listOf(0,1,5)){
+                val bit=1 shl i
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=(mask and bit)!=0,enabled=enabled,onCheckedChange={mask=mask xor bit})
+                    Text(label)
+                }
+            }
+        }
+    }
     Text("Имя и уровень допуска сохранятся. Права изменятся только у выбранного пользователя.",style=MaterialTheme.typography.bodySmall)
-    Button(enabled=enabled && valid,modifier=Modifier.fillMaxWidth(),onClick={
+    Button(enabled=enabled && valid && (term.isBlank()||(term.toIntOrNull()?:0) in 1..525600),modifier=Modifier.fillMaxWidth(),onClick={
         assigning=true
         outcome=""
         val recipient=name
         val permission=base
+        val settings=":"+(term.toIntOrNull()?:0)+":"+mask
         val encoded=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(title.trim().toByteArray())
         scope.launch{
             runCatching{withContext(Dispatchers.IO){
                 val target=DirectoryClient().lookup(recipient)?.fingerprint ?: error("Пользователь не найден")
-                val result=personnel(uid,target,"appoint:$permission:$encoded")
+                val result=personnel(uid,target,"appoint:$permission:$encoded$settings")
                 check(result.optString("role")==permission && result.optString("badge").isNotBlank()){"Сервер не подтвердил назначение"}
                 result
             }}.onSuccess{

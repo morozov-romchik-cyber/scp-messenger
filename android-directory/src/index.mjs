@@ -1,3 +1,4 @@
+import { metered } from "./meter.mjs";
 import updates from "../../app/src/main/assets/update_history.json";
 import { DurableObject } from "cloudflare:workers";
 import { normalize, verifyClaim } from "./protocol.mjs";
@@ -21,7 +22,7 @@ async function smallJson(request, max=2048) {
 export class Registry extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env);
-    this.sql=ctx.storage.sql;
+    this.sql=metered(ctx.storage.sql);
     this.state=ctx;
     this.sql.exec("CREATE TABLE IF NOT EXISTS names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
@@ -34,6 +35,7 @@ export class Registry extends DurableObject {
     }
   }
   async fetch(request) {
+    this.sql.tick();
     const url=new URL(request.url);
     if(request.method==="GET" && url.pathname==="/v1/lookup") {
       let name;
@@ -70,8 +72,10 @@ export class Registry extends DurableObject {
         }catch{}
         return json({iceServers:[]});
       }
+      if(response.body?.monitor===true && body.action==="staff" && ["console","pause","penalty"].includes(body.data.split(":")[0]))response.body.usage=this.sql.usage();
       return json(response.body,response.status);
     }
+    if(["/v1/signal","/v1/claim"].includes(url.pathname) && this.sql.exec("SELECT 1 FROM controls WHERE paused>?",Date.now()).toArray().length)return json({error:"maintenance"},503);
     if(request.method==="POST" && url.pathname==="/v1/signal") {
       let body;
       try {body=await smallJson(request,24576);} catch {return json({error:"invalid_signal"},400);}
@@ -82,6 +86,7 @@ export class Registry extends DurableObject {
       const response=await handleSignal(this.sql,fn=>this.state.storage.transactionSync(fn),body);
       // Expired signaling metadata is purged even if traffic stops.
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
+      if(response.body?.monitor===true && body.action==="staff" && ["console","pause","penalty"].includes(body.data.split(":")[0]))response.body.usage=this.sql.usage();
       return json(response.body,response.status);
     }
     if(request.method==="POST" && url.pathname==="/v1/claim") {
