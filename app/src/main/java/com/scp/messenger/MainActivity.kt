@@ -192,7 +192,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val earnedLevel=profileLevel(points?:0L,user)
     SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
-    LaunchedEffect(store,historyRevision) {
+    val grants by store.grantTotal.collectAsState()
+    LaunchedEffect(store,historyRevision,grants) {
         runCatching { withContext(Dispatchers.IO){store.experience()} }.onSuccess { points=it }
     }
     var sending by remember { mutableStateOf(false) }
@@ -323,8 +324,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     var attachTarget by remember { mutableStateOf<String?>(null) }
     var exportTarget by remember { mutableStateOf<LocalMessage?>(null) }
-    var deletingFile by remember { mutableStateOf<LocalMessage?>(null) }
-    var deleteFileBusy by remember { mutableStateOf(false) }
+
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val peer = attachTarget
         attachTarget = null
@@ -478,7 +478,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     val chatsScroll = rememberLazyListState()
     val contactsScroll = rememberLazyListState()
-    val filesScroll = rememberLazyListState()
+
     val globalDirectory = remember { DirectoryClient() }
     var globalResult by remember { mutableStateOf<DirectoryEntry?>(null) }
     var globalStatus by remember { mutableStateOf("") }
@@ -657,6 +657,30 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     BackHandler(selectedChat != null) { if(editingItem != null) cancelEditing() else if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
+    val drawer=rememberDrawerState(DrawerValue.Closed)
+    BackHandler(drawer.isOpen){scope.launch{drawer.close()}}
+    ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=drawer.isOpen,drawerContent={
+        ModalDrawerSheet(modifier=Modifier.width(300.dp),drawerContainerColor=Bg,drawerContentColor=White){
+            if(drawer.isOpen || drawer.targetValue==DrawerValue.Open){
+                val appearance=remember(session.uid){ProfileAppearance(context,session.uid)}
+                val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,session.uid){
+                    value=withContext(Dispatchers.IO){runCatching{appearance.loadAvatar()?.asImageBitmap()}.getOrNull()}
+                }
+                Column(Modifier.fillMaxWidth().background(Panel).padding(22.dp)){
+                    ProfileAvatar(photo,Modifier.size(72.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(appearance.name(user.optString("username")),fontSize=20.sp)
+                    Text("@"+user.optString("username"),color=Muted)
+                }
+                listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
+                    Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder)).forEach{(n,label,icon)->
+                    NavigationDrawerItem(label={Text(label)},selected=selected==n,icon={Icon(icon,null)},onClick={
+                        selected=n;query="";scope.launch{drawer.close()}
+                    })
+                }
+            }
+        }
+    }){
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Box(Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -675,8 +699,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
             }
             if (screenChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(Bg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.scp_logo), contentDescription = "SCP Foundation", tint = White, modifier = Modifier.size(32.dp))
+                IconButton(onClick={scope.launch{drawer.open()}},modifier=Modifier.size(46.dp).background(Bg,RoundedCornerShape(12.dp))) {
+                    Icon(painterResource(R.drawable.scp_logo), contentDescription = "Открыть меню", tint = White, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -689,23 +713,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             if (screenChat == null) {
                 AnimatedContent(
                     targetState = selected,
-                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                        .pointerInput(selected) {
-                            var distance = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { distance = 0f },
-                                onDragCancel = { distance = 0f },
-                                onDragEnd = {
-                                    val threshold = 64.dp.toPx()
-                                    val next = when {
-                                        distance < -threshold -> (selected + 1).coerceAtMost(3)
-                                        distance > threshold -> (selected - 1).coerceAtLeast(0)
-                                        else -> selected
-                                    }
-                                    if (next != selected) { selected = next; query = "" }
-                                }
-                            ) { change, amount -> change.consume(); distance += amount }
-                        },
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                     transitionSpec = {
                         val direction = if (targetState > initialState) 1 else -1
                         slideInHorizontally(tween(220)) { it * direction } togetherWith
@@ -720,7 +728,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ДАННЫЕ И ПАМЯТЬ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         if(tab==3)LevelInfo(earnedLevel,points?:0L)
                     }
                     if(tab!=3 || badgeVisible)Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
@@ -827,31 +835,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         when(tab) {
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> {
-                                Text("АРХИВ ВЛОЖЕНИЙ // " + localFiles.size, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                                Spacer(Modifier.height(10.dp))
-                                if (filesError.isNotBlank()) Text(filesError, color = MaterialTheme.colorScheme.error)
-                                if (localFiles.isEmpty() && filesError.isBlank()) EmptyPanel(Icons.Default.Folder, tr("Архив пуст"), "Прикрепите файл в переписке или в «Избранном».")
-                                LazyColumn(state = filesScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(localFiles, key = { it.id }) { item ->
-                                        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(12.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Box(Modifier.size(44.dp).background(Card, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.AttachFile, null, tint = White) }
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(item.body, color = White, maxLines = 2)
-                                                    Text(if (item.peer == FAVORITES_ID) tr("Избранное") else trusted.firstOrNull { it.id == item.peer }?.username?.let { "@" + it } ?: "Локальная копия", color = Muted, fontSize = 11.sp)
-                                                    Text(when (item.state) { "pending" -> tr("В очереди"); "delivered" -> tr("Доставлено"); "source_unavailable" -> "Оригинал недоступен"; "file_delete_pending" -> "Повторите удаление"; "offered" -> tr("Не скачан"); "download_requested" -> tr("Ожидает загрузки"); "download_unavailable" -> "Файл недоступен"; else -> "Сохранено локально" }, color = Muted, fontSize = 10.sp)
-                                                    Text(if (item.state in setOf("offered","download_requested","download_unavailable")) "Скачивание по запросу" else if (item.linked) "Ссылка на оригинал • без копии" else "Зашифрованная локальная копия", color = Muted, fontSize = 10.sp)
-                                                }
-                                            }
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                                TextButton(onClick = { openOrExport(item) }, enabled = item.state !in setOf("file_delete_pending","download_requested") && !deleteFileBusy, modifier = Modifier.weight(1f, fill = false)) { Text(attachmentAction(item)) }
-                                                IconButton(onClick = { deletingFile = item }, enabled = !deleteFileBusy) {
-                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить файл " + item.body, tint = White)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                if(filesError.isNotEmpty())Text(filesError)
+                                Archive(store,localFiles,::openOrExport,{peer->if(peer==FAVORITES_ID)"Избранное" else trusted.find{it.id==peer}?.let{"@"+it.username}?:"Вложение"}){historyRevision++}
                             }
                             else -> SettingsPanel(store,historyRevision,ownBadge,points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
@@ -867,13 +852,6 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                 }
-                }
-                HorizontalDivider(color = Line)
-                Row(Modifier.fillMaxWidth().background(Bg).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    NavItem(Icons.Default.ChatBubble, tr("Чаты"), selected == 0) { selected = 0; query = "" }
-                    NavItem(Icons.Default.People, tr("Контакты"), selected == 1) { selected = 1; query = "" }
-                    NavItem(Icons.Default.Folder, tr("Файлы"), selected == 2) { selected = 2 }
-                    NavItem(Icons.Default.Settings, tr("Профиль"), selected == 3) { selected = 3 }
                 }
             } else {
                 val chat = screenChat
@@ -902,7 +880,6 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(real)({LiveCall.dial(chat.id,chat.name,true)}) else null,true)
                     }
                 }
-                if(deck.page=="writer")FormatButton(message,true,{deck.page=""}){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"
@@ -925,12 +902,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             }
                         }){Text("Удалить у себя")}},dismissButton={TextButton(onClick={deck.page=""}){Text("Отмена")}})
                 }
-                if(chat.id!=FAVORITES_ID && LiveCall.stage.isEmpty()) {
-                    Text("P2P • только данные",color=White,fontSize=12.sp,modifier=Modifier.clickable { LiveCall.dial(chat.id,chat.name,dataOnly=true) }.padding(horizontal=12.dp,vertical=8.dp))
-                }
-                if (chat.id != FAVORITES_ID && globalTransportStatus.isNotBlank()) Text(
-                    globalPeerStatuses[chat.id]?.let { globalTransportStatus + " • " + it } ?: globalTransportStatus,
-                    color = Muted, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 11.sp)
+                if(deck.page=="network")AlertDialog(onDismissRequest={deck.page=""},title={Text("Соединение")},text={Column{
+                    Text(globalTransportStatus.ifBlank{"Статус неизвестен"})
+                    globalPeerStatuses[chat.id]?.let{Text(it)}
+                    if(LiveCall.stage.isEmpty())TextButton(onClick={deck.page="";LiveCall.dial(chat.id,chat.name,dataOnly=true)}){Text("Подключить P2P")}
+                }},confirmButton={TextButton(onClick={deck.page=""}){Text("Закрыть")}})
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
                 val individual=ConversationTools(session.uid,chat.id,sent,false,deck){n->scope.launch{listState.scrollToItem(n)}}
@@ -969,6 +945,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     }
                     items(sent, key = { it.id }) { item ->
+                        Box(Modifier.fillMaxWidth().clickable(enabled=item.kind!="call"){if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item}){
                         QuickReply(item.id,selectionIds.isEmpty() && editingItem==null && item.kind!="call",{replyItem=item}){
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
                         else if(item.kind=="file" && !item.linked && item.body.matches(Regex("round-[0-9]+[.]mp4"))){
@@ -979,9 +956,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                         else MessageBubble(store,item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
-                            onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) },
+                            onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem=item },
                             onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
                             onExport = { if(selectionIds.isNotEmpty()) toggleSelection(item) else openOrExport(item) })
+                        }
                         }
                     }
                 }
@@ -1100,6 +1078,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }}
         }
     }
+    }
     actionItem?.let { item ->
         MessageActionsDialog(item,session.uid,deck,onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
             actionItem=null
@@ -1115,7 +1094,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
     }
     profileTarget?.let { target ->
-        val profile = publicProfiles[target.id]
+        val savedProfile by produceState<PublicProfile?>(null,target.id, trusted){
+            value=withContext(Dispatchers.IO){trusted.find{it.id==target.id}?.let{store.cachedProfile(it)}}
+        }
+        val profile = publicProfiles[target.id]?:savedProfile
         var waiting by remember(target.id) { mutableStateOf(true) }
         LaunchedEffect(target.id) {
             session.profile(target.id)
@@ -1190,30 +1172,6 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             confirmButton = { TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.deleteMessage(it,everyone) } } }) { Text(if(actionBusy) tr("Удаление…") else tr("Удалить")) } },
             dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text(tr("Отмена")) } })
     }
-    deletingFile?.let { item ->
-        AlertDialog(onDismissRequest = { if (!deleteFileBusy) deletingFile = null },
-            title = { Text(tr("Удалить файл?")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(item.body, fontWeight = FontWeight.SemiBold)
-                    Text(if (item.linked) "Будет удалена только ссылка из мессенджера. Оригинал на телефоне останется." else "Будет удалена локальная копия из мессенджера. Сохранённые вне приложения файлы и копии у собеседника останутся.")
-                    if (item.state == "pending") Text("Отправка из очереди будет отменена. Уже переданные данные отозвать нельзя.", color = Muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !deleteFileBusy, onClick = {
-                    deleteFileBusy = true
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) { runCatching { store.deleteAttachment(item) } }
-                        historyRevision++
-                        result.onSuccess { deletingFile = null; filesError = "" }
-                            .onFailure { deletingFile = null; android.widget.Toast.makeText(context, "Не удалось удалить файл. Попробуйте ещё раз.", android.widget.Toast.LENGTH_LONG).show() }
-                        deleteFileBusy = false
-                    }
-                }) { Text(if (deleteFileBusy) tr("Удаление…") else tr("Удалить")) }
-            },
-            dismissButton = { TextButton(enabled = !deleteFileBusy, onClick = { deletingFile = null }) { Text(tr("Отмена")) } })
-    }
     removing?.let { peer ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
             text = { Text("Контакт @" + peer.username + " будет удалён, новые сообщения от него будут заблокированы до повторного добавления.") },
@@ -1244,7 +1202,7 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
     }
 }
 
-private fun attachmentAction(item: LocalMessage): String = when {
+internal fun attachmentAction(item: LocalMessage): String = when {
     item.body.matches(Regex("voice-[0-9]+[.]m4a")) && item.state in setOf("saved","pending","delivered") -> "▶ / ■"
     else -> when (item.state) {
     "offered" -> tr("Скачать")
@@ -1429,7 +1387,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             Text("ПОДАРКИ  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
             BadgeVisibility(user.getString("id")){badgeInfo=it}
-            if(badgeInfo!=null)points?.let { ExperienceCard(it,user) }
+            points?.let { ExperienceCard(it,user) }
             else points?.let{Text("Активность • $it XP",color=Muted)}
             AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
@@ -1581,17 +1539,6 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text(tr("Выйти")) } },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("Отмена")) } })
 }
-
-@Composable
-private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Column(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.width(42.dp).height(32.dp).background(if (active) Color.White else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if(active) Color.Black else Color.White)
-        }
-        Text(label, color = if (active) White else Muted, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-    }
-}
-
 
 internal val milestones=longArrayOf(0,500,2_000,10_000,50_000)
 private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)

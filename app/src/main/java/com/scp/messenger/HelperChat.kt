@@ -220,7 +220,7 @@ import org.json.JSONObject
         }
         val safe=WindowInsets.safeDrawing.union(WindowInsets.ime).union(WindowInsets(bottom=overlap))
         Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(safe).padding(bottom=12.dp)){
-            content()
+            CompositionLocalProvider(LocalContentColor provides Color.White){content()}
         }
     }
 }

@@ -54,7 +54,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
         Choice(Icons.Default.DateRange,"Перейти к дате"){show("date")}
         if(personal){
             Choice(Icons.Default.Mic,"Смена голоса"){show("Голос при прослушивании")}
-            Choice(Icons.Default.Keyboard,"Красивый писатель"){show("writer")}
+            if(muted!=null)Choice(Icons.Default.Wifi,"Соединение и P2P"){show("network")}
             Choice(Icons.Default.Translate,"Перевести сообщение"){show("Перевести сообщение")}
             Choice(Icons.Default.Language,"Перевод перед отправкой"){show("Перевод черновика")}
             if(muted!=null)Choice(Icons.Default.DeleteOutline,"Удалить чат"){show("Удалить чат")}
@@ -68,13 +68,60 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
     fun body(m:LocalMessage)=if(group)org.json.JSONObject(m.body).optString("text").let{if(isArt(it))"Стикер" else it.ifBlank{"Вложение"}} else m.summary6()
     val pinned=remember(rows,deck.pins){val map=rows.indices.associateBy{rows[it].id};deck.pins.mapNotNull{map[it]}}
     fun go(i:Int){close();if(i>=0)jump(i+1) else android.widget.Toast.makeText(ctx,"Сообщений нет",0).show()}
-    pinned.firstOrNull()?.let{n->
+    var current by remember(pinned){mutableIntStateOf(0)}
+    val accent=Color(0xffa9c2dd)
+    if(page=="Закреплённые")ChatWindow({close()}){
+        var confirm by remember{mutableStateOf(false)}
+        val ordered=pinned.sorted()
+        val count=ordered.size
+        val label=when{
+            count%100 in 11..14->"закреплённых сообщений"
+            count%10==1->"закреплённое сообщение"
+            count%10 in 2..4->"закреплённых сообщения"
+            else->"закреплённых сообщений"
+        }
+        Column(Modifier.fillMaxSize()){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick={close()}){Icon(Icons.Default.ArrowBack,"Назад")}
+                Text("$count $label",fontSize=18.sp)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color(0xff0c1014)),reverseLayout=true,contentPadding=PaddingValues(10.dp)){
+                items(count){i->
+                    val j=count-1-i
+                    val n=ordered[j]
+                    val m=rows[n]
+                    val date=java.text.SimpleDateFormat("d MMMM yyyy",java.util.Locale.getDefault())
+                    val day=date.format(java.util.Date(m.createdAt))
+                    Column(Modifier.fillMaxWidth().padding(vertical=5.dp)){
+                        if(j==0||day!=date.format(java.util.Date(rows[ordered[j-1]].createdAt)))Text(day,Modifier.align(Alignment.CenterHorizontally).padding(8.dp),fontSize=12.sp)
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            IconButton(onClick={go(n)}){Icon(Icons.Default.ArrowForward,"В чат")}
+                            Column(Modifier.weight(1f).background(if(m.outgoing)Color(0xff445569) else Color(0xff1d252e),androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable{go(n)}.padding(12.dp)){
+                                if(m.kind=="file")Icon(Icons.Default.InsertDriveFile,null)
+                                Text(body(m),color=Color.White)
+                                Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(m.createdAt)),Modifier.align(Alignment.End),fontSize=11.sp,color=Color.LightGray)
+                            }
+                            IconButton(onClick={deck.toggle(m.id)}){Icon(Icons.Default.Close,"Открепить")}
+                        }
+                    }
+                }
+            }
+            TextButton(enabled=count>0,modifier=Modifier.fillMaxWidth(),onClick={confirm=true}){Text("ОТКРЕПИТЬ ВСЕ СООБЩЕНИЯ",color=accent)}
+        }
+        if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Снять все закрепления?")},text={Text("Сообщения останутся в переписке.")},
+            confirmButton={TextButton(onClick={
+                deck.pins=emptyList();deck.prefs.edit().remove("pin-"+deck.key).remove("pins-"+deck.key).apply();close()
+            }){Text("Открепить все")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+    }
+    pinned.getOrNull(current)?.let{n->
         Row(Modifier.fillMaxWidth().background(Color(0xff171717)).padding(start=14.dp),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f).clickable{go(n)}){
-                Text("Закреплено · "+pinned.size,fontSize=12.sp,color=Color.LightGray)
+            Box(Modifier.width(3.dp).height(36.dp).background(accent))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).clickable{go(n);current=(current+1)%pinned.size}){
+                Text("Закреплённое сообщение · "+(current+1)+"/"+pinned.size,fontSize=13.sp,color=accent)
                 Text(body(rows[n]),maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
             }
-            IconButton(onClick={deck.page="Закреплённые"}){Icon(Icons.Default.List,"Все закреплённые")}
+            IconButton(onClick={deck.page="Закреплённые"}){Icon(Icons.Default.PushPin,"Все закреплённые",tint=accent)}
             IconButton(onClick={deck.toggle(rows[n].id)}){Icon(Icons.Default.Close,"Открепить")}
         }
     }
@@ -91,7 +138,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
         dialog.setOnDismissListener{close()};dialog.show()
         onDispose{dialog.dismiss()}
     }
-    if(page in listOf("Обои","Поиск","Закреплённые","Голос при прослушивании","Перевести сообщение")){
+    if(page in listOf("Обои","Поиск","Голос при прослушивании","Перевести сообщение")){
         var q by remember(page){mutableStateOf("")}
         AlertDialog(onDismissRequest={close()},title={Text(page)},text={Column{
             when(page){
@@ -103,10 +150,9 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                     TextButton(onClick={deck.prefs.edit().putFloat("pitch-"+deck.key,pitch).apply();close()}){Text(label)}
                 }
                 else->{
-                    val pins=page=="Закреплённые"
-                    if(!pins)OutlinedTextField(q,{q=it},label={Text("Найти")},singleLine=true)
-                    val hits=if(pins)pinned else rows.indices.reversed().filter{body(rows[it]).contains(q,true)}
-                    if(hits.isEmpty())Text(if(pins)"Пока нет закреплений" else "Нет сообщений")
+                    OutlinedTextField(q,{q=it},label={Text("Найти")},singleLine=true)
+                    val hits=rows.indices.reversed().filter{body(rows[it]).contains(q,true)}
+                    if(hits.isEmpty())Text("Нет сообщений")
                     LazyColumn(Modifier.heightIn(max=380.dp)){items(hits.size){i->
                         val n=hits[i]
                         Row(verticalAlignment=Alignment.CenterVertically){
@@ -115,7 +161,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                                     deck.page="Перевод";deck.translation=body(rows[n])
                                 }else go(n)
                             }.padding(vertical=12.dp),maxLines=3,overflow=TextOverflow.Ellipsis)
-                            if(pins)IconButton(onClick={deck.toggle(rows[n].id)}){Icon(Icons.Default.Close,"Открепить")}
+
                         }
                         HorizontalDivider()
                     }}

@@ -42,6 +42,12 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   assert.equal((await staff(a,c,"inspect")).body.history[0].note,"Ник");
   assert.equal((await staff(a,b,"helper:2")).status,200);
   assert.equal((await staff(a,b,"appoint:admin:"+encode("Друг")+":5:1")).status,200);
+  assert.equal((await staff(b,c,"grantxp:500")).status,403);
+  assert.equal((await staff(a,c,"grantxp:100001")).status,403);
+  assert.equal((await staff(a,c,"grantxp:500")).body.granted,500);
+  assert.equal((await staff(a,c,"grantxp:15")).body.granted,515);
+  assert.equal((await call(c,"poll")).body.granted,515);
+  assert.equal((await staff(a,c,"inspect")).body.role,"user");
   assert.equal((await staff(b,c,"ban:60")).status,403);
   assert.equal((await staff(b,b,"pause:60")).status,403);
   assert.equal((await staff(b,b,"audit")).status,403);

@@ -234,12 +234,12 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         QuickReply(row.id,!busy,{quote=if(art)"Стикер" else line.optString("text").take(140)}){
                         val mine=row.outgoing
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
-                        Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
-                            if(art)Column(Modifier.pointerInput(row.id){detectTapGestures(onLongPress={held=row})}){
+                        Box(Modifier.fillMaxWidth().clickable{held=row},contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
+                            if(art)Column(Modifier.pointerInput(row.id){detectTapGestures(onTap={held=row},onLongPress={held=row})}){
                                 if(!mine)Text(member(line.optString("sender")),color=Color.White)
                                 StickerArt(line.optString("text"),156)
                                 Text(time.format(java.util.Date(row.createdAt)),color=Color.White,fontSize=11.sp)
-                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={held=row})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onTap={held=row},onLongPress={held=row})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine){
                                     val author=line.optString("sender")
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

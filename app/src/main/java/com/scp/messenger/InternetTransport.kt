@@ -308,6 +308,7 @@ internal class InternetTransport(
             canChain=response.optBoolean("ackNext")
             return consume(response.optJSONObject("item") ?: return false)
         }
+        store.updateGrants(response.optLong("granted"))
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+12000L else 0L
         quietSupported = response.optBoolean("quietSupported")
         RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")

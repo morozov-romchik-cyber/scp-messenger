@@ -317,7 +317,7 @@ internal fun banLabel(until:Long)=when(until){
                             if(raffle)Text("Укажите приз и правила в посте. Создатель завершает розыгрыш, сервер выбирает победителя.")
                             OutlinedTextField(partner,{partner=it.trim().removePrefix("@").lowercase().take(32)},label={Text("Второй канал · @адрес")},singleLine=true)
                             Text("Для совместного поста нужны права в обоих каналах. Голоса и розыгрыши ведутся отдельно.",fontSize=12.sp)
-                            FormatButton(field){if(it.length<=400)field=it else android.widget.Toast.makeText(context,"Лимит поста — 400 символов",0).show()}
+
                             Text("Текст поста станет вопросом. Оставьте варианты пустыми для обычной публикации.")
                             OutlinedTextField(variants,{variants=it.take(260)},label={Text("2–6 вариантов, по одному в строке")},minLines=3)
                             OutlinedTextField(delayMinutes,{delayMinutes=it.filter{c->c.isDigit()}.take(5)},label={Text("Через сколько минут · 0 сразу")},singleLine=true)

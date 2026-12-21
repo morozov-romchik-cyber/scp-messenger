@@ -262,6 +262,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 RolePlate(row.getString("role"),row.optString("badge"))
                 Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
+                if(actor=="sysadmin"){
+                    var xp by remember(row){mutableStateOf("")}
+                    Text("Выдано вручную · "+row.optLong("granted")+" XP")
+                    OutlinedTextField(xp,{xp=it.filter(Char::isDigit).take(6)},label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)
+                    Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()}){Text("Выдать опыт")}
+                }
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
                     Discipline(row,busy,::runAction)
@@ -320,7 +326,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             "ban:-1" -> "Заблокировать навсегда?"
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
-            else -> if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
+            else -> if(confirm.startsWith("grantxp:"))"Начислить "+confirm.substringAfter(":")+" XP?" else if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
         })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
 }

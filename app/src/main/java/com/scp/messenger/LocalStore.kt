@@ -177,11 +177,18 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             END""")
     }
 
+    internal val grantTotal=kotlinx.coroutines.flow.MutableStateFlow(cards.getLong("granted-xp",0L))
+    @Synchronized internal fun updateGrants(total:Long){
+        if(total>grantTotal.value){
+            cards.edit().putLong("granted-xp",total).apply()
+            grantTotal.value=total
+        }
+    }
     internal fun experience():Long {
         return readableDatabase.rawQuery("""SELECT COALESCE(SUM(10+5*MIN(n,58)),0)
             FROM (SELECT COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
             cursor.moveToFirst()
-            cursor.getLong(0)
+            cursor.getLong(0)+grantTotal.value
         }
     }
 
@@ -694,6 +701,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return writableDatabase.update("messages", values, "peer = ? AND id = ? AND outgoing = 1 AND state = 'pending'", arrayOf(peer, id)) == 1
     }
 
+    internal fun cacheSizes(items:List<LocalMessage>):Map<String,Pair<String,Long>> = items.associate { item ->
+        val blob=blobOf(item).first
+        item.id to (blob to attachmentPath(blob).length())
+    }
     fun files(): List<LocalMessage> = read("kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
 
     internal fun rooms():List<Room> = read("kind='room'",emptyArray()).map { Room.parse(JSONObject(it.body)).copy(firstSeen=it.createdAt) }.asReversed()

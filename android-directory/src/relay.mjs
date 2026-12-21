@@ -31,6 +31,8 @@ export function publicBadge(sql,owner,root){
 }
 export function initRelay(sql){
  initBots(sql);
+ sql.exec("CREATE TABLE IF NOT EXISTS xp_grants(owner TEXT PRIMARY KEY,total INTEGER NOT NULL)");
+
  sql.exec("CREATE TABLE IF NOT EXISTS policies(owner TEXT PRIMARY KEY,mask INTEGER,expires INTEGER,prior TEXT,level INTEGER,label TEXT,previousMask INTEGER)");
  sql.exec("CREATE INDEX IF NOT EXISTS policy_expiry ON policies(expires)");
  sql.exec("CREATE TABLE IF NOT EXISTS controls(id INTEGER PRIMARY KEY,paused INTEGER,threshold INTEGER,minutes INTEGER)");
@@ -137,7 +139,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -616,7 +618,12 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     const target=sql.exec("SELECT username FROM names WHERE fingerprint=?",recipient).toArray()[0];
     if(!target)return result({error:"not_found"},404);
     const old=personnel(recipient);
-    if(["warn","pardon","rejectban"].includes(op)){
+    if(op==="grantxp"){
+      if(!root||sender!==root||Number(arg)>100000||removed(recipient))return deny();
+      sql.exec("INSERT INTO xp_grants VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET total=total+excluded.total",recipient,Number(arg));
+      logAction("grantxp:"+arg);
+      sql.exec("INSERT INTO helper_mail VALUES(?,?,NULL,?,?)",nonce,recipient,"SYSADMIN начислил вам "+arg+" XP.",now);
+    }else if(["warn","pardon","rejectban"].includes(op)){
       if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return deny();
       if(op==="warn"){
         const note=decodeNote(arg);
@@ -683,14 +690,14 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       }
       return result({...target,...old,...badge(sql,recipient)});
     }
-    if(data!=="inspect"&&op!=="warn"){
+    if(data!=="inspect"&&op!=="warn"&&op!=="grantxp"){
       if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return result({error:"forbidden"},403);
       if(op==="erase"){
         if(sender!==root)return deny();
         sql.exec("DELETE FROM bot_events WHERE person=? OR handle IN (SELECT handle FROM bots WHERE owner=?)",recipient,recipient);
         sql.exec("DELETE FROM bot_channels WHERE handle IN (SELECT handle FROM bots WHERE owner=?)",recipient);
         sql.exec("UPDATE bots SET secret=NULL WHERE owner=?",recipient);
-        for(const table of ["policies","traces","appeals"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
+        for(const table of ["policies","traces","appeals","xp_grants"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("INSERT OR IGNORE INTO removed_accounts VALUES(?)",recipient);
         for(const table of ["relay_items","relay_receipts","relay_links"])sql.exec("DELETE FROM "+table+" WHERE sender=? OR recipient=?",recipient,recipient);
         if(rows("SELECT 1 FROM sqlite_master WHERE name='signals'").length)sql.exec("DELETE FROM signals WHERE sender=? OR recipient=?",recipient,recipient);
@@ -733,7 +740,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       history:rank[actor.role]>=4&&(mask&32)?rows("SELECT note,stamp FROM traces WHERE owner=? AND kind='name' ORDER BY stamp DESC LIMIT 20",recipient):[],
       warnings:rows("SELECT note,stamp FROM traces WHERE owner=? AND kind='warn' AND stamp>? ORDER BY stamp DESC LIMIT 10",recipient,now-604800000)
     }:{};
-    return result({...extra,...target,...personnel(recipient),...badge(sql,recipient),until:until(recipient),actor:actor.role,log});
+    return result({...(sender===root?{granted:rows("SELECT total FROM xp_grants WHERE owner=?",recipient)[0]?.total??0}:{}),...extra,...target,...personnel(recipient),...badge(sql,recipient),until:until(recipient),actor:actor.role,log});
   }
   if(recipient && removed(recipient))return result({error:"removed",subject:recipient},403);
   if(["send","invite","accept"].includes(action)&&personnel(recipient).blocked)return result({error:"blocked",subject:recipient,until:until(recipient)},403);
@@ -810,7 +817,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
    const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
-   return result({liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   return result({granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];
