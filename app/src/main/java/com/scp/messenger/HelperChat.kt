@@ -55,10 +55,10 @@ import org.json.JSONObject
         confirmButton={Button(onClick={confirm=false;load("rotate")}){Text("Заменить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
 }
 
-@Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int){
+@Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int,externalClose:(()->Unit)?=null){
     var open by remember(uid){mutableStateOf(false)}
     val invitations=RelaySession.current()?.invites?.collectAsState()?.value ?: (0 to "")
-    Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp),
+    if(externalClose==null)Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp),
         shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp),color=Color(0xff151515),
         border=BorderStroke(1.dp,Color(0xff484848))){
         Row(Modifier.padding(start=10.dp,end=4.dp,top=6.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -70,7 +70,7 @@ import org.json.JSONObject
             HelperBadge()
         }
     }
-    if(!open)return
+    if(!open && externalClose==null)return
     val name=user.optString("username")
     val commands=listOf("/start","/help","/profile","/clearance","/info","/clear")
     val rank=rankTitles[level-1]
@@ -121,13 +121,13 @@ import org.json.JSONObject
         snapshotFlow{busy}.first{!it}
         sync("inbox")
     }
-    ChatWindow({open=false}){
+    ChatWindow({open=false;externalClose?.invoke()}){
         if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить SCP-Helper?")},text={Text("История команд, ответы и ожидающие приглашения будут удалены. Текущее объявление скроется для вас. Подписки сохранятся.")},
             confirmButton={Button(enabled=!busy,onClick={confirmClear=false;sync("clearbot")}){Text("Очистить")}},
             dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
         Surface(Modifier.fillMaxSize()){
             Column(Modifier.fillMaxSize().padding(12.dp)){
-                Row{TextButton(onClick={open=false}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
+                Row{TextButton(onClick={open=false;externalClose?.invoke()}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("SCP-Helper",style=MaterialTheme.typography.titleLarge)
                     HelperBadge()
@@ -136,8 +136,8 @@ import org.json.JSONObject
                 if(busy)LinearProgressIndicator()
                 if(status!="")Text(status)
                 LazyColumn(Modifier.weight(1f),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    if(lines.isNotEmpty())item{Text(lines.last().second,Modifier.padding(vertical=10.dp))}
-                    if(alert!="")item{Text("Оповещение Фонда\n"+alert)}
+                    if(lines.isNotEmpty())item{MessageText(lines.last().second,Modifier.padding(vertical=10.dp))}
+                    if(alert!="")item{MessageText("Оповещение Фонда\n"+alert)}
                     items(mail.size){i->
                         val m=mail[i]
                         OutlinedCard(Modifier.fillMaxWidth()){
@@ -146,12 +146,12 @@ import org.json.JSONObject
                                     Text("Канал «"+m.optString("title")+"» приглашает вас вступить",style=MaterialTheme.typography.titleMedium)
                                     Text("Владелец · @"+m.optString("username"))
                                     Button(enabled=!busy,onClick={sync("take:"+m.getString("id"))}){Text("Вступить")}
-                                }else Text(m.optString("note"))
+                                }else MessageText(m.optString("note"))
                                 TextButton(enabled=!busy,onClick={sync("skip:"+m.getString("id"))}){Text(if(m.optString("note").isEmpty())"Отклонить" else "Прочитано")}
                             }
                         }
                     }
-                    items((lines.size-1).coerceAtLeast(0)){i->val entry=lines[lines.lastIndex-i-1];Text(entry.first+"\n"+entry.second)}
+                    items((lines.size-1).coerceAtLeast(0)){i->val entry=lines[lines.lastIndex-i-1];MessageText(entry.first+"\n"+entry.second)}
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={
                     typing?.cancel()

@@ -209,7 +209,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                             Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine)Text(member(line.optString("sender"))+(bans[line.optString("sender")]?.let{" • "+banLabel(it)} ?: ""),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
                                 val fileId=line.optString("attachment")
-                                if(fileId.isBlank())Text(line.optString("text"),color=if(mine)Color.Black else Color.White)
+                                if(fileId.isBlank())MessageText(line.optString("text"),color=if(mine)Color.Black else Color.White)
                                 if(fileId.isNotBlank()){
                                     val sender=if(mine)line.optString("destination") else line.optString("sender")
                                     var file by remember(row.id){mutableStateOf<LocalMessage?>(null)}
@@ -219,7 +219,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                     val f=file
                                     if(f!=null && f.visual())ChatMedia(store,f){openFile(f)}
                                     else {
-                                    Text(line.optString("text"),color=if(mine)Color.Black else Color.White)
+                                    MessageText(line.optString("text"),color=if(mine)Color.Black else Color.White)
                                     TextButton(enabled=f!=null && f.state!="download_requested",onClick={if(f!=null)openFile(f)}){
                                         Text(when(f?.state){null->"Ожидание файла";"download_requested"->"Загрузка…";"offered","download_unavailable"->"Скачать";else->if(mine)"Открыть" else "Сохранить"},color=if(mine)Color.Black else Color.White)
                                     }

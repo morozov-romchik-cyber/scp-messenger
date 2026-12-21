@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                             account=null
                         }
                     }
-                    if(kicked==0L)ScpApp(store, session, user, weather, changeWeather) {
+                    if(kicked==0L)LinkHost(session.uid,user,store){ScpApp(store, session, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess {
                             store.alertAccount = null
                             LiveCall.logout()
@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
                             account = null }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
                         }
-                    }
+                    }}
                 }
             }
         }
@@ -199,7 +199,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val context = LocalContext.current
     CallWindow(context)
     val announcement by session.announcement.collectAsState()
-    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={Text("SCP  //  Оповещение")},text={Text(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
+    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={Text("SCP  //  Оповещение")},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
     val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
@@ -901,7 +901,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
                         message = it
                         if (it.isNotBlank() && chat.id != FAVORITES_ID && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
-                    } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, singleLine = true, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
+                    } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, maxLines = 5, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
                         Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
                             if (!sending) awaitEachGesture {
@@ -975,7 +975,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SCP","@"+target.name))
                     android.widget.Toast.makeText(context,"Никнейм скопирован",android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text("Скопировать никнейм") }
-                if(profile?.description?.isNotBlank()==true) Text(profile.description,color=White)
+                if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
         },confirmButton={TextButton(onClick={profileTarget=null}){Text(tr("Закрыть"))}})
@@ -1133,18 +1133,18 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
                 }
             } else if(message.visual() && !selecting){
                 ChatMedia(store,message,onExport)
-                if(message.caption.isNotBlank())Text(message.caption,color=if(mine)Color.Black else White)
+                if(message.caption.isNotBlank())MessageText(message.caption,color=if(mine)Color.Black else White)
             } else if (message.kind == "file") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
-                if(message.caption.isNotBlank()) Text(message.caption,color=if(mine) Color.Black else White,fontSize=14.sp)
+                if(message.caption.isNotBlank()) MessageText(message.caption,color=if(mine) Color.Black else White,fontSize=14.sp)
                 if (message.size >= 0) Text(android.text.format.Formatter.formatFileSize(LocalContext.current,message.size), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 if (message.state in setOf("file_deleted", "file_delete_pending")) {
                     Text(tr("Удалён с устройства"), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
-            } else Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
+            } else MessageText(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
             if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }
@@ -1240,7 +1240,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                     profileBusy = false
                 }
             }) { Text(tr("Убрать аватар")) }
-            if(description.isNotBlank()) Text(description,color=White,fontSize=14.sp)
+            if(description.isNotBlank()) MessageText(description,color=White,fontSize=14.sp)
             OutlinedButton(onClick={descriptionDraft=description;editDescription=true},modifier=Modifier.fillMaxWidth()){Text("Изменить описание")}
             Text("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются.", color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
@@ -1389,7 +1389,7 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 internal val milestones=longArrayOf(0,500,5_000,25_000,50_000)
 private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)
 
-private fun profileLevel(points:Long,user:org.json.JSONObject)=
+internal fun profileLevel(points:Long,user:org.json.JSONObject)=
     maxOf(activityLevel(points),user.optInt("clearance_level",1).coerceIn(1,5))
 
 @Composable

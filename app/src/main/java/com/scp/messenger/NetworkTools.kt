@@ -57,8 +57,11 @@ internal fun banLabel(until:Long)=when(until){
     if(opened)ChannelBrowser(uid,staff){opened=false}
 }
 
-@Composable private fun ChannelBrowser(uid:String,staff:Boolean,exit:()->Unit){
-    var feed by remember{mutableStateOf<JSONObject?>(null)}
+@Composable internal fun ChannelBrowser(uid:String,staff:Boolean,linkedId:String?=null,exit:()->Unit){
+    var feed by remember{mutableStateOf<JSONObject?>(linkedId?.let{JSONObject().put("id",it).put("title","Канал")})}
+    var buttons by remember(feed){mutableStateOf(emptyList<PostButton>())}
+    var editButtons by remember(feed){mutableStateOf(false)}
+    val openAddress=OpenAddress.current
     var entries by remember(feed){mutableStateOf(emptyList<JSONObject>())}
     var field by remember{mutableStateOf("")}
     var profile by remember(feed){mutableStateOf<JSONObject?>(null)}
@@ -99,13 +102,13 @@ internal fun banLabel(until:Long)=when(until){
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
                 }
-                else {if(field==submitted)field="";title="";refresh++}
+                else {if(action.startsWith("post:"))buttons=emptyList();if(field==submitted)field="";title="";refresh++}
             }.onFailure {problem=if(action=="feeds")"Список каналов не загружен. "+it.message.orEmpty() else if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
             busy=false
         }
     }
     fun encoded(value:String=field)=Base64.getUrlEncoder().withoutPadding().encodeToString(value.trim().toByteArray())
-    fun back(){if(feed==null)exit() else if(!busy){feed=null;field=""}}
+    fun back(){if(feed==null || linkedId!=null)exit() else if(!busy){feed=null;field=""}}
     LaunchedEffect(id,refresh){request(if(id==null)"feeds" else "read:"+id)}
     LaunchedEffect(id,deadline){
         if(id!=null && deadline>0){
@@ -132,7 +135,7 @@ internal fun banLabel(until:Long)=when(until){
                     Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                         IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
                         Column(Modifier.weight(1f).clickable{show=true}.padding(6.dp)){
-                            Text(feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(profile?.optString("title") ?: feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
                         }
                         IconButton(enabled=!busy,onClick={refresh++}){Icon(Icons.Default.Refresh,"Обновить",tint=Color.White)}
@@ -155,7 +158,8 @@ internal fun banLabel(until:Long)=when(until){
                                 val stamp=java.util.Date(row.optLong("stamp"))
                                 val day=date.format(stamp)
                                 val name=if(row.isNull("byline"))"Создатель" else row.optString("byline")
-                                val body=row.optString("body")
+                                val post=remember(row){ChannelPost.read(row.optString("body"))}
+                                val body=post.text
                                 val mine=owner && name=="Создатель"
                                 val shape=RoundedCornerShape(16.dp,16.dp,if(mine)3.dp else 16.dp,if(mine)16.dp else 3.dp)
                                 Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
@@ -166,7 +170,12 @@ internal fun banLabel(until:Long)=when(until){
                                         .background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)){
                                         val ink=if(mine)Color.Black else Color.White
                                         Text(name,color=ink,style=MaterialTheme.typography.labelLarge)
-                                        Text(body,Modifier.padding(vertical=4.dp),color=ink)
+                                        MessageText(body,Modifier.padding(vertical=4.dp),color=ink)
+                                        post.buttons.forEach { button->
+                                            OutlinedButton(onClick={openAddress(button.url)},colors=ButtonDefaults.outlinedButtonColors(contentColor=ink)){
+                                                Text(button.label+"  ↗")
+                                            }
+                                        }
                                         Text(time.format(stamp),Modifier.align(Alignment.End),color=ink.copy(alpha=0.68f),style=MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -174,17 +183,23 @@ internal fun banLabel(until:Long)=when(until){
                         }
                     }
                     if(owner || alias.isNotBlank()){
+                        val payload=ChannelPost(field,buttons).wire()
+                        val ready=!busy && field.isNotBlank() && payload.length<=400
+                        if(editButtons)PostEditor(buttons,field,{editButtons=false}){buttons=it;editButtons=false}
+                        if(buttons.isNotEmpty() || payload.length>=350)
+                            Text("Кнопки · "+buttons.size+"     "+payload.length+" / 400",Modifier.padding(horizontal=12.dp),color=Color.LightGray,style=MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                            IconButton(enabled=!busy,onClick={editButtons=true}){Icon(Icons.Default.Link,"Кнопки под постом",tint=Color.White)}
                             OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
                                 shape=RoundedCornerShape(25.dp),placeholder={Text("Публикация…")})
-                            IconButton(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){
-                                Icon(Icons.Default.Send,"Опубликовать",tint=if(busy || field.isBlank())Color.Gray else Color.White)
+                            IconButton(enabled=ready,onClick={request("post:"+id+":"+encoded(payload))}){
+                                Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }
                     }else Text(if(profile!=null)"Только чтение" else if(busy)"Загрузка…" else "Обновите канал",
                         Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
-                if(show)AlertDialog(onDismissRequest={show=false},title={Text(feed?.optString("title").orEmpty())},text={
+                if(show)AlertDialog(onDismissRequest={show=false},title={Text(profile?.optString("title") ?: feed?.optString("title").orEmpty())},text={
                     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         TerminalCode("SCP FOUNDATION  //  CHANNEL")
                         val p=profile
@@ -195,6 +210,7 @@ internal fun banLabel(until:Long)=when(until){
                             Text("Создан · "+if(p.isNull("created"))"дата неизвестна" else fmt.format(java.util.Date(p.optLong("created"))))
                             Text("Подписчики · "+p.optInt("members")+"    Публикации · "+p.optInt("posts"))
                             HorizontalDivider()
+                            OutlinedButton(onClick={copyMessage(context,"scp://channel/"+id)}){Text("Скопировать ссылку для подписчиков")}
                             Text("Код канала • меняется каждые 12 часов")
                             androidx.compose.foundation.text.selection.SelectionContainer{Text(p.optString("code"),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)}
                             Text("Следующая смена · "+fmt.format(java.util.Date(p.optLong("expires"))))
