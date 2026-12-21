@@ -73,7 +73,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             }
             return status to result
         } catch (e: java.net.SocketTimeoutException) {
-            throw IllegalStateException("Глобальный реестр не ответил. Проверьте интернет и повторите попытку с тем же никнеймом.", e)
+            throw IllegalStateException(if(path=="/v1/claim")"Глобальный реестр не ответил. Проверьте интернет и повторите попытку с тем же никнеймом." else "Сервер не ответил вовремя. Проверьте подключение и обновите данные.", e)
         } catch (e: java.net.UnknownHostException) {
             throw IllegalStateException("Не удалось найти адрес глобального реестра. Проверьте интернет.", e)
         } finally { c.disconnect() }

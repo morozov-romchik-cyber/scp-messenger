@@ -29,11 +29,11 @@ internal fun badgeRights(role:String)=when(role){
             .onSuccess{changed(it)}.onFailure{error=it.message?:"Ошибка соединения"}
         busy=false
     }
-    LaunchedEffect(uid){sync("mybadge")}
+    LaunchedEffect(uid,badgeRefresh){sync("mybadge")}
     Row(verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
             Text("Скрыть должность и допуск",color=Color.White)
-            Text("Другие пользователи увидят только данные профиля. Права остаются видны в админпанели.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
+            Text("Плашка и допуск скроются и в вашем профиле. Права сохранятся.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
         }
         Switch(checked=record?.optBoolean("hidden")==true,enabled=record!=null && !busy,onCheckedChange={hide->
             scope.launch{sync(if(hide)"hidebadge:1" else "hidebadge:0")}
@@ -46,16 +46,20 @@ internal fun badgeRights(role:String)=when(role){
     }
 }
 
-@Composable internal fun BadgeManager(actor:String,badges:List<JSONObject>,busy:Boolean,request:(String)->Unit){
+internal var badgeRefresh by mutableIntStateOf(0)
+
+@Composable internal fun BadgeManager(uid:String,actor:String,badges:List<JSONObject>,busy:Boolean,request:(String)->Unit){
     var title by remember{mutableStateOf("")}
     var base by remember{mutableStateOf("moderator")}
     var removing by remember{mutableStateOf<JSONObject?>(null)}
     val choices=listOf("user","helper","moderator")+if(actor=="sysadmin")listOf("admin") else emptyList()
+    BadgeRecipient(uid,badges)
+    HorizontalDivider()
     Text("Новая должность",style=MaterialTheme.typography.titleLarge)
     OutlinedTextField(title,{title=it.take(24)},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Название плашки")},placeholder={Text("Друг")})
     val valid=title.trim().matches(Regex("""[\p{L}\p{N}][\p{L}\p{N} ._-]{0,23}"""))
     if(valid)RolePlate(base,title.trim())
-    Text("Права должности")
+    Text("Права при назначении должности")
     choices.chunked(2).forEach{pair->
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             pair.forEach{item->
@@ -67,7 +71,7 @@ internal fun badgeRights(role:String)=when(role){
         val encoded=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(title.trim().toByteArray())
         request("newbadge:$base:$encoded")
     }){Text("Создать должность")}
-    Text("Назначайте должности в разделе «Пользователи». Чтобы снять плашку, выберите стандартную роль и сохраните права.")
+    Text("Для смены прав и допуска откройте «Пользователи». Отдельная выдача плашки меняет только подпись.")
     HorizontalDivider()
     Text("Доступные должности · "+badges.size,style=MaterialTheme.typography.titleMedium)
     badges.forEach{item->
@@ -84,5 +88,59 @@ internal fun badgeRights(role:String)=when(role){
             text={Text("Удалить можно только свободную должность.")},
             confirmButton={TextButton(onClick={request("dropbadge:"+item.getString("id"));removing=null}){Text("Удалить")}},
             dismissButton={TextButton(onClick={removing=null}){Text("Отмена")}})
+    }
+}
+
+@Composable private fun BadgeRecipient(uid:String,badges:List<JSONObject>){
+    var mine by remember{mutableStateOf(false)}
+    var username by remember{mutableStateOf("")}
+    var status by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    var selected by remember(badges){mutableStateOf<JSONObject?>(null)}
+    var confirm by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    val name=username.trim().removePrefix("@").lowercase()
+    val who=if(mine)"себе" else "@"+name
+    Text("Выдать плашку",style=MaterialTheme.typography.titleLarge)
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FilterChip(selected=!mine,onClick={mine=false;status=""},enabled=!busy,label={Text("Пользователю")})
+        FilterChip(selected=mine,onClick={mine=true;status=""},enabled=!busy,label={Text("Себе")})
+    }
+    if(!mine)OutlinedTextField(username,{username=it.take(33);status=""},modifier=Modifier.fillMaxWidth(),
+        singleLine=true,enabled=!busy,label={Text("@ник получателя")})
+    if(badges.isEmpty())Text("Создайте должность ниже или обновите список.")
+    badges.forEach{item->
+        FilterChip(selected=selected==item,onClick={selected=item;status=""},enabled=!busy,
+            label={Text(item.getString("title"))})
+    }
+    val valid=mine || name.matches(Regex("[a-z0-9_]{3,32}"))
+    if(selected!=null)RolePlate("user",selected!!.getString("title"))
+    Text("Имя, права и допуск останутся прежними.",style=MaterialTheme.typography.bodySmall)
+    Row{
+        Button(enabled=valid && selected!=null && !busy,onClick={confirm=true}){Text("Выдать")}
+        TextButton(enabled=valid && !busy,onClick={selected=null;confirm=true}){Text("Снять плашку")}
+    }
+    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(status.isNotBlank())Text(status)
+    if(confirm){
+        val item=selected
+        val action=if(item==null)"Снять плашку" else "Выдать «"+item.getString("title")+"»"
+        AlertDialog(onDismissRequest={confirm=false},title={Text(action+"?")},
+            text={Text("Получатель • "+if(mine)"мой профиль" else who)},
+            confirmButton={Button(onClick={
+                confirm=false
+                busy=true
+                status=""
+                scope.launch{
+                    runCatching{withContext(Dispatchers.IO){
+                        val target=if(mine)null else DirectoryClient().lookup(name)?.fingerprint ?: error("Пользователь не найден")
+                        personnel(uid,target,"pin:"+(item?.getString("id")?:"-"))
+                    }}.onSuccess{
+                        status="@"+it.getString("username")+" • "+if(item==null)"Стандартная плашка восстановлена" else "Плашка выдана"
+                        badgeRefresh++
+                    }.onFailure{status=it.message?:"Не удалось изменить плашку"}
+                    busy=false
+                }
+            }){Text("Подтвердить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
     }
 }

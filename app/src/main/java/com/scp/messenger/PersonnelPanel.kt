@@ -22,6 +22,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 internal fun personnel(id:String,target:String?,action:String):JSONObject {
+    return try { staffRequest(id,target,action) } catch(e:IllegalStateException){
+        if(e.cause !is java.net.SocketTimeoutException || action !in setOf("inspect","mybadge","badges"))throw e
+        staffRequest(id,target,action)
+    }
+}
+private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val identity=PeerIdentity(id)
     val peer=target ?: identity.fingerprint
     val nonce=UUID.randomUUID().toString()
@@ -111,6 +117,7 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
         AlertDialog(onDismissRequest={opened=false},title={Text("Админпанель")},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(reason)
+                if(reason.contains("ADMIN_FINGERPRINT") || reason.contains("не подтвердил права")){
                 Text("Для владельца сервера")
                 Text("В Cloudflare Workers откройте scp-messenger-directory → Settings → Variables and Secrets. Сверьте ADMIN_FINGERPRINT с публичным отпечатком устройства владельца. Сохраните изменения и повторите проверку.")
                 if(fingerprint.isNotEmpty()) {
@@ -119,6 +126,7 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
                         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("ADMIN_FINGERPRINT",fingerprint))
                         android.widget.Toast.makeText(context,"Отпечаток скопирован",android.widget.Toast.LENGTH_SHORT).show()
                     }){Text("Скопировать отпечаток")}
+                }
                 }
             }
         },confirmButton={TextButton(onClick={opened=false}){Text("Закрыть")}},
@@ -217,7 +225,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     if(badgeStatus.isNotBlank())Text(badgeStatus)
                     if(badgeBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     TextButton(enabled=!badgeBusy,onClick={loadBadges("badges")}){Text("Обновить")}
-                    BadgeManager(actor,badges,badgeBusy,::loadBadges)
+                    BadgeManager(id,actor,badges,badgeBusy,::loadBadges)
                 }else if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7;if(it.isNotBlank())runAction("inspect")}
                 else {
             if(!busy && card==null)People(id,null,0){search=it;target=null;runAction("inspect")}

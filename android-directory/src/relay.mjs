@@ -16,7 +16,7 @@ function badge(sql,owner){
 export function publicBadge(sql,owner,root){
  if(sql.exec("SELECT 1 FROM badge_hidden WHERE owner=?",owner).toArray().length)return {};
  const staff=sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",owner).toArray()[0];
- if(root===owner)return {role:"sysadmin",clearance:5};
+ if(root===owner){const title=badge(sql,owner).badge;return title?{badge:title,clearance:5}:{role:"sysadmin",clearance:5};}
  const title=badge(sql,owner).badge;
  return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
 }
@@ -78,7 +78,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|mybadge|hidebadge:[01]|badges|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|mybadge|hidebadge:[01]|badges|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -344,6 +344,20 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
     const target=sql.exec("SELECT username FROM names WHERE fingerprint=?",recipient).toArray()[0];
     if(!target)return result({error:"not_found"},404);
     const old=personnel(recipient);
+    if(op==="pin"){
+      // A cosmetic badge never writes to personnel, even for the owner.
+      if(rank[actor.role]<4 || (recipient!==sender && (recipient===root || rank[actor.role]<=rank[old.role])))return deny();
+      if(arg==="-"){
+        sql.exec("DELETE FROM badge_assignments WHERE owner=?",recipient);
+        logAction("unpin");
+      }else{
+        const def=rows("SELECT title,base FROM badge_titles WHERE id=?",arg)[0];
+        if(!def || rank[def.base]>=rank[actor.role])return deny();
+        sql.exec("INSERT OR REPLACE INTO badge_assignments VALUES(?,?)",recipient,arg);
+        logAction("pin:"+def.title);
+      }
+      return result({...target,...old,...badge(sql,recipient)});
+    }
     if(data!=="inspect"){
       if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return result({error:"forbidden"},403);
       if(op==="erase"){

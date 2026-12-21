@@ -187,6 +187,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val wakeRelay = session.wake
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var points by remember(session.uid){ mutableStateOf<Long?>(null) }
+    val ownBadge=remember(session.uid){mutableStateOf<org.json.JSONObject?>(null)}
+    val badgeVisible=ownBadge.value?.optBoolean("hidden")==false
     val earnedLevel=profileLevel(points?:0L,user)
     SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
@@ -640,9 +642,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        if(tab==3)LevelInfo(earnedLevel,points?:0L)
+                        if(tab==3 && badgeVisible)LevelInfo(earnedLevel,points?:0L)
                     }
-                    Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    if(tab!=3 || badgeVisible)Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
@@ -767,7 +769,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                 }
                             }
-                            else -> SettingsPanel(points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
+                            else -> SettingsPanel(ownBadge,points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {
                                         wallpaperBusy = true
@@ -1180,14 +1182,14 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
+private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
 
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     val profileContext = LocalContext.current
     val profileStore = remember(user.getString("id")) { ProfileAppearance(profileContext.applicationContext,user.getString("id")) }
     val profileScope = rememberCoroutineScope()
-    var badgeInfo by remember(profileStore){mutableStateOf<org.json.JSONObject?>(null)}
+    var badgeInfo by ownBadge
     var displayName by remember(profileStore) { mutableStateOf(profileStore.name(user.optString("username"))) }
     var avatar by remember(profileStore) { mutableStateOf<ImageBitmap?>(null) }
     var editName by remember { mutableStateOf(false) }
@@ -1227,13 +1229,15 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
-                    RolePlate(badgeInfo?.optString("role") ?: user.optString("role","user"),badgeInfo?.optString("badge").orEmpty())
-                    if(badgeInfo?.optBoolean("hidden")==true)Text("Должность скрыта",color=Muted,fontSize=11.sp)
-                    Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
+                    badgeInfo?.takeUnless{it.optBoolean("hidden")}?.let{info->
+                        RolePlate(info.optString("role","user"),info.optString("badge"))
+                        Text("ДОПУСК L"+info.optInt("clearance",1),color=Muted,fontSize=10.sp)
+                    }
                 }
             }
             BadgePrivacy(user.getString("id"),badgeInfo){badgeInfo=it}
-            points?.let { ExperienceCard(it,user) }
+            if(badgeInfo?.optBoolean("hidden")==false)points?.let { ExperienceCard(it,user) }
+            else points?.let{Text("Активность • $it XP",color=Muted)}
             AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }

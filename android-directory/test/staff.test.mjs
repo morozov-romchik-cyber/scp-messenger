@@ -205,6 +205,18 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(a,x,"admin:4")).status,200);
   assert.equal((await staff(x,x,label("admin","Друг"))).status,403);
   const adminDef=(await staff(a,a,label("admin","Друг"))).body.items[0];
+  const pin="pin:"+adminDef.id;
+  assert.equal((await staff(x,y,pin)).status,403);
+  assert.equal((await staff(a,z,pin)).body.role,"user");
+  assert.equal((await staff(z,z,"mybadge")).body.clearance,1);
+  assert.equal((await staff(z,z,"inspect")).status,403);
+  assert.equal((await staff(z,z,pin)).status,403);
+  assert.equal(publicBadge(sql,z.id,a.id).badge,"Друг");
+  assert.equal((await staff(a,z,"pin:-")).body.badge,"");
+  assert.equal((await staff(a,a,pin)).body.role,"sysadmin");
+  assert.equal(publicBadge(sql,a.id,a.id).badge,"Друг");
+  assert.equal((await staff(x,a,"pin:-")).status,403);
+  assert.equal((await staff(a,a,"pin:-")).body.clearance,5);
   assert.equal((await staff(x,y,"assign:"+adminDef.id+":4")).status,403);
   assert.equal((await staff(a,y,"assign:"+adminDef.id+":4")).body.role,"admin");
   assert.equal(publicBadge(sql,y.id,a.id).badge,"Друг");
