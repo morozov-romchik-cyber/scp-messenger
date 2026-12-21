@@ -192,6 +192,12 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const view=(await staff(c,c,"read:"+feed)).body;
   assert.equal(view.items[0].byline,"Помощник · Агент");
   assert.deepEqual(view.profile.editors,[]);
+  const roster=(await staff(c,c,"members:"+feed+":0")).body;
+  assert.equal(roster.items.find(m=>m.username==="aaa").creator,1);
+  assert.equal(roster.items.find(m=>m.username==="bbb").nickname,"Агент");
+  assert.equal(roster.items.length,3);
+  assert.equal(roster.next,0);
+  assert.equal(roster.items[0].fingerprint,undefined);
   assert.equal((await staff(a,a,editor+"-")).status,200);
   assert.equal((await staff(b,b,"post:"+feed+":"+encode("Фото"))).status,403);
   const picture="_9j_"+"A".repeat(59996);
@@ -201,6 +207,8 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const cover=(await staff(c,c,"read:"+feed)).body.items[0].cover;
   assert.equal((await staff(c,c,"cover:"+cover)).body.image,picture);
   const outsider=device("outside");
+  assert.equal((await staff(outsider,outsider,"members:"+feed+":0")).status,403);
+  assert.equal((await staff(outsider,a,"members:"+feed+":0")).status,403);
   assert.equal((await staff(outsider,outsider,"cover:"+cover)).status,403);
   await staff(a,b,"ban:17");
   assert.equal((await call(b,"poll")).body.until,now+17*60000);
@@ -293,5 +301,12 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(user,user,"inspect")).status,403);
   assert.equal((await staff(x,user,appoint("helper","Стажёр"))).body.badge,"Стажёр");
   assert.equal((await staff(user,user,"inspect")).status,403);
+  const batchFeed=(await staff(a,a,"create:"+encode("Проверка страниц"))).body.id;
+  for(let i=0;i<55;i++)sql.exec("INSERT INTO subscribers VALUES(?,?)",batchFeed,device("page"+i).id);
+  const first=(await staff(a,a,"members:"+batchFeed+":0")).body;
+  assert.equal(first.items.length,50);
+  const last=(await staff(a,a,"members:"+batchFeed+":"+first.next)).body;
+  assert.equal(last.next,0);
+  assert.equal(new Set([...first.items,...last.items].map(r=>r.username)).size,56);
   db.close();
 });

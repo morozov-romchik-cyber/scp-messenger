@@ -71,6 +71,7 @@ internal fun banLabel(until:Long)=when(until){
     var entries by remember(feed){mutableStateOf(emptyList<JSONObject>())}
     var field by remember{mutableStateOf("")}
     var profile by remember(feed){mutableStateOf<JSONObject?>(null)}
+    var membersOpen by remember(feed){mutableStateOf(false)}
     var show by remember(feed){mutableStateOf(false)}
     var canCreate by remember{mutableStateOf<Boolean?>(null)}
     var clearance by remember{mutableIntStateOf(0)}
@@ -285,7 +286,8 @@ internal fun banLabel(until:Long)=when(until){
                     }else if(!needsInvite)Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
                         Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
-                if(show)AlertDialog(onDismissRequest={show=false},title={Text(profile?.optString("title") ?: feed?.optString("title").orEmpty())},text={
+                if(membersOpen)ChannelMembers(uid,id){membersOpen=false}
+                if(show && !membersOpen)AlertDialog(onDismissRequest={show=false},title={Text(profile?.optString("title") ?: feed?.optString("title").orEmpty())},text={
                     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         TerminalCode("SCP FOUNDATION  //  CHANNEL")
                         val p=profile
@@ -297,7 +299,11 @@ internal fun banLabel(until:Long)=when(until){
                             val fmt=java.text.DateFormat.getDateTimeInstance()
                             Text("Создатель · @"+p.optString("username"))
                             Text("Создан · "+if(p.isNull("created"))"дата неизвестна" else fmt.format(java.util.Date(p.optLong("created"))))
-                            Text("Подписчики · "+p.optInt("members")+"    Публикации · "+p.optInt("posts"))
+                            OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={membersOpen=true}){
+                                Text("Подписчики · "+p.optInt("members"),Modifier.weight(1f))
+                                Text("›",fontSize=22.sp)
+                            }
+                            Text("Публикации · "+p.optInt("posts"))
                             HorizontalDivider()
                             Button(modifier=Modifier.fillMaxWidth(),onClick={
                                 if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++
@@ -432,4 +438,55 @@ internal fun banLabel(until:Long)=when(until){
         }
     }){Text("Удалить")}},dismissButton={TextButton(onClick={confirmation=false}){Text("Отмена")}})
     rows.forEach{Text(it);HorizontalDivider()}
+}
+
+@Composable private fun ChannelMembers(uid:String,feedId:String,close:()->Unit){
+    var rows by remember(feedId){mutableStateOf(emptyList<JSONObject>())}
+    var cursor by remember(feedId){mutableLongStateOf(0L)}
+    var next by remember(feedId){mutableLongStateOf(0L)}
+    var attempt by remember{mutableIntStateOf(0)}
+    var loading by remember{mutableStateOf(true)}
+    var problem by remember{mutableStateOf("")}
+    LaunchedEffect(feedId,cursor,attempt){
+        loading=true
+        problem=""
+        try{
+            val page=withContext(Dispatchers.IO){personnel(uid,null,"members:$feedId:$cursor")}
+            val items=page.getJSONArray("items")
+            rows=(rows+List(items.length()){items.getJSONObject(it)}).distinctBy{it.optString("username")}
+            next=page.optLong("next")
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){problem=e.message?:"Не удалось загрузить список"}
+        finally{loading=false}
+    }
+    AlertDialog(onDismissRequest=close,title={Text("Подписчики")},text={
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max=460.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            items(rows.size){i->
+                val user=rows[i]
+                val name=user.getString("username")
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    Box(Modifier.size(40.dp).background(Color(0xff383838),androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){
+                        Text(name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=Color.White)
+                    }
+                    Column{
+                        Text("@"+name,fontWeight=FontWeight.Bold)
+                        Text(when{
+                            user.optInt("creator")==1->"Создатель"
+                            !user.isNull("nickname")->"Помощник · "+user.getString("nickname")
+                            else->"Подписчик"
+                        },style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            item{
+                when{
+                    loading->LinearProgressIndicator(Modifier.fillMaxWidth())
+                    problem.isNotEmpty()->Column{Text(problem);TextButton(onClick={attempt++}){Text("Повторить")}}
+                    next>0L->OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={cursor=next}){Text("Показать ещё")}
+                    rows.isEmpty()->Text("Подписчиков нет")
+                    else->Text("Всего · "+rows.size,style=MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    },confirmButton={TextButton(onClick=close){Text("Назад")}})
 }

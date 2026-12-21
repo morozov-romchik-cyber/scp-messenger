@@ -119,11 +119,22 @@ internal fun RolePlate(role: String,custom:String="") {
 
 
 // Display only. Never use these cached fields to authorize actions.
-private data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false)
+internal data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false)
 private val cards=android.util.LruCache<String,MemberCard>(128)
 
-@Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
-    note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null,header:Boolean=false,profileView:Boolean=false) {
+@Composable internal fun ChatAvatar(store:LocalStore,session:RelaySession,peer:TrustedPeer,live:PublicProfile?,size:Int){
+    val cached by produceState<PublicProfile?>(null,session.uid,peer.id){
+        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){store.cachedProfile(peer)}
+        if(live==null)session.avatar(peer.id)
+    }
+    val photo=(live?:cached)?.bitmap
+    if(photo!=null)ProfileAvatar(photo,Modifier.size(size.dp))
+    else Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0xff282828)),contentAlignment=Alignment.Center){
+        Text(peer.username.take(2).uppercase(),fontWeight=FontWeight.Bold,color=Color.White,fontSize=(size/3).sp)
+    }
+}
+
+@Composable internal fun rememberMemberCard(uid:String,username:String,peerId:String,initial:DirectoryEntry?=null):MemberCard?{
     val key="$uid/$peerId/$badgeRefresh"
     var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<45000})}
     LaunchedEffect(key,badgeRefresh){
@@ -154,13 +165,18 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
             }
         }
     }
-    val member=card
+    return card
+}
+
+@Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
+    note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null,header:Boolean=false,profileView:Boolean=false) {
+    val member=rememberMemberCard(uid,username,peerId,initial)
     val role=member?.role?:initial?.role.orEmpty()
     val title=member?.badge?:initial?.badge.orEmpty()
     val level=member?.clearance?:initial?.clearance
     if(role.isNotBlank() || title.isNotBlank()){
         if(compact){
-            Text((title.ifBlank{badgeRights(role)})+"  ·  L"+level,color=Color.LightGray,fontSize=11.sp,maxLines=2)
+            RolePlate(role,title)
         }else{
             RolePlate(role,title)
             if(!header)Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)

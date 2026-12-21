@@ -651,7 +651,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel)
+                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
                             HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
@@ -715,12 +715,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     sent = emptyList()
                                 }
                                 Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { openChannel() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(48.dp)) {
-                                        Box(Modifier.fillMaxSize().background(Card, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                            Text(peer.username.take(2).uppercase(), color = White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                                        }
-
-                                    }
+                                    ChatAvatar(store,session,peer,publicProfiles[peer.id],48)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1364,7 +1359,7 @@ private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Lon
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(tr("История обновлений"), color = White, fontWeight = FontWeight.SemiBold)
-                    Text("Последние 3 версии • журнал изменений", color = Muted, fontSize = 11.sp)
+                    Text("Последние 6 версий • журнал изменений", color = Muted, fontSize = 11.sp)
                 }
                 Icon(Icons.Default.ChevronRight, null, tint = White)
             }

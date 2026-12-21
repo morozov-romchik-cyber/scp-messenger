@@ -70,6 +70,7 @@ export function initRelay(sql){
  for(const [table,column] of [["last_visit","stamp"],["profile_reports","stamp"],["relay_receipts","expires"],["relay_items","expires"],["relay_links","expires"],["relay_presence","expires"],["helper_mail","stamp"],["tickets","stamp"],["access_codes","expires"],["suspensions","until_ms"]]){
    sql.exec("CREATE INDEX IF NOT EXISTS "+table+"_expiry ON "+table+"("+column+")");
  }
+ sql.exec("CREATE INDEX IF NOT EXISTS subscriber_feed ON subscribers(feed)");
  sql.exec("CREATE INDEX IF NOT EXISTS subscriber_owner ON subscribers(owner,feed)");
  sql.exec("CREATE INDEX IF NOT EXISTS posts_feed ON posts(feed)");
 }
@@ -93,7 +94,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|member|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|post:[a-f0-9-]{36}:(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|post:[a-f0-9-]{36}:(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -220,6 +221,17 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       }
       sql.exec("DELETE FROM helper_mail WHERE id=?",arg);
       return result(op==="take"?{ok:true,feed:msg.feed}:{ok:true});
+    }
+    if(op==="members"){
+      if(sender!==recipient || !rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,sender).length)return deny();
+      const cursor=Number(data.split(":")[2]);
+      if(!Number.isSafeInteger(cursor))return result({error:"invalid"},400);
+      const page=rows(`SELECT s.rowid AS pos,n.username,f.owner=s.owner AS creator,e.nickname
+        FROM subscribers s JOIN names n ON n.fingerprint=s.owner JOIN feeds f ON f.id=s.feed
+        LEFT JOIN editors e ON e.feed=s.feed AND e.person=s.owner
+        WHERE s.feed=? AND s.rowid>? ORDER BY s.rowid LIMIT 51`,arg,cursor);
+      return result({items:page.slice(0,50).map(({username,creator,nickname})=>({username,creator,nickname})),
+        next:page.length>50?page[49].pos:0});
     }
     if(op==="cover"){
       if(sender!==recipient)return deny();

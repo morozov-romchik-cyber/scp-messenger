@@ -54,7 +54,7 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String,openFile:(LocalMessage)->Unit,level:Int) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String,openFile:(LocalMessage)->Unit,level:Int,profiles:Map<String,PublicProfile>) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -171,13 +171,23 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
     },confirmButton={TextButton(onClick={attach=false}){Text("Отмена")}})
     val bans by session.bans.collectAsState()
+    var profile by remember(current.id){ mutableStateOf(false) }
+    val peers=contacts.associateBy{it.id}
+    val labels=mutableMapOf<String,String>()
+    val authors=remember(rows){rows.mapNotNull{runCatching{JSONObject(it.body).getString("sender")}.getOrNull()}.toSet()}
+    for(id in current.members){
+        val peer=peers[id]?:continue
+        if(id!=me && (id in authors || profile))key(id){
+            val info=rememberMemberCard(session.uid,peer.username,id)
+            if(info!=null)labels[id]=info.badge.ifBlank{badgeRights(info.role)}
+        }
+    }
     val names=contacts.associate { it.id to it.username }
     fun member(id:String)=if(id==me)"Вы" else names[id]?.let { "@"+it } ?: "ID "+id.take(10)
     val missing=current.members.any { it!=me && it !in names }
     val prefs=remember { MessageAlerts.prefs(context,session.uid) }
     var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
     var quote by remember(current.id){mutableStateOf("")}
-    var profile by remember(current.id){ mutableStateOf(false) }
     val panel=Color(0xff111111)
     val muted=Color(0xffbbbbbb)
     val time=remember { java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()) }
@@ -217,7 +227,17 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         val shape=RoundedCornerShape(15.dp,15.dp,if(mine)2.dp else 15.dp,if(mine)15.dp else 2.dp)
                         Box(Modifier.fillMaxWidth(),contentAlignment=if(mine)Alignment.CenterEnd else Alignment.CenterStart) {
                             Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onLongPress={copyMessage(context,line.optString("text"))})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
-                                if(!mine)Text(member(line.optString("sender"))+(bans[line.optString("sender")]?.let{" • "+banLabel(it)} ?: ""),fontWeight=FontWeight.Bold,color=muted,fontSize=12.sp)
+                                if(!mine){
+                                    val author=line.optString("sender")
+                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        peers[author]?.let{ChatAvatar(store,session,it,profiles[author],34)}
+                                        Column{
+                                            Text(member(author)+(bans[author]?.let{" • "+banLabel(it)}?:""),fontWeight=FontWeight.Bold,color=Color.White,fontSize=13.sp)
+                                            labels[author]?.let{Text(it,color=muted,fontSize=11.sp)}
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                }
                                 if(line.optString("quote").isNotBlank())Text("↩ "+line.optString("quote"),color=if(mine)Color.DarkGray else muted,maxLines=2,fontSize=12.sp)
                                 val fileId=line.optString("attachment")
                                 if(fileId.isBlank())MessageText(line.optString("text"),color=if(mine)Color.Black else Color.White)
@@ -283,7 +303,15 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             Text("Сообщений на устройстве · "+rows.size,color=Color.White)
             HorizontalDivider()
             TerminalCode("УЧАСТНИКИ   //   "+current.members.size)
-            current.members.forEach { Text(member(it)+(bans[it]?.let{t->" • "+banLabel(t)} ?: ""),color=Color.White) }
+            current.members.forEach { id->
+                key(id){Row(Modifier.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    peers[id]?.let{ChatAvatar(store,session,it,profiles[id],38)}
+                    Column{
+                        Text(member(id)+(bans[id]?.let{t->" • "+banLabel(t)} ?: ""),color=Color.White)
+                        labels[id]?.let{Text(it,color=Color.LightGray,fontSize=12.sp)}
+                    }
+                }}
+            }
         }
     },confirmButton={TextButton(onClick={profile=false}){Text("Закрыть",color=Color.White)}})
 }

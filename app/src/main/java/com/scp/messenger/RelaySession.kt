@@ -30,6 +30,16 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     val view = MutableStateFlow(RelayView())
     val wake = Channel<Unit>(Channel.CONFLATED)
     private val typingRequest = java.util.concurrent.atomic.AtomicReference<Pair<String,Long>?>(null)
+    private val avatarQueue=java.util.concurrent.ArrayBlockingQueue<String>(48)
+    private val requestedAvatars=android.util.LruCache<String,Long>(128)
+    fun avatar(peer:String){
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(now-(requestedAvatars.get(peer)?:-300000L)<300000L)return
+        if(avatarQueue.offer(peer)){
+            requestedAvatars.put(peer,now)
+            wake.trySend(Unit)
+        }
+    }
     private val profileRequest = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private var lastTyped = 0L
     private var lastPeer = ""
@@ -90,7 +100,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     if (reconnect.getAndSet(false)) relay.reconnect()
                     val bg = !MessageAlerts.visible
                     val type = typingRequest.getAndSet(null)
-                    val ask = profileRequest.getAndSet(null)
+                    val ask = profileRequest.getAndSet(null) ?: if(!bg && !DirectoryRoute.offline)avatarQueue.poll() else null
                     val changed = synchronized(MessageAlerts.relayLock) {
                         if (storage.alertAccount == null) false else relay.step(bg,type,ask)
                     }
@@ -98,7 +108,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     val label="Ваш адрес: @"+relay.networkName+" • "+(relay.warning ?: "Интернет-канал подключён")
                     view.value=RelayView(revision,label,relay.acceptedIds(),relay.onlinePeers,relay.incomingRequests,
                         relay.peerStatuses,relay.typingUntil.toMap(),relay.remoteProfiles.toMap())
-                    relay.sleepMs
+                    if(!bg && avatarQueue.isNotEmpty())relay.sleepMs.coerceAtMost(900L) else relay.sleepMs
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     view.value=view.value.copy(status="Интернет-канал: "+(e.message ?: "нет ответа").take(130),online=emptySet())

@@ -1,3 +1,4 @@
+import updates from "../../app/src/main/assets/update_history.json";
 import { DurableObject } from "cloudflare:workers";
 import { normalize, verifyClaim } from "./protocol.mjs";
 import { initSignals, handleSignal } from "./signals.mjs";
@@ -114,6 +115,9 @@ export class Registry extends DurableObject {
 export default {
   async fetch(request,env) {
     const url=new URL(request.url);
+    if(request.method==="GET" && url.pathname==="/v1/updates"){
+      return json({items:[...updates].sort((a,b)=>b.code-a.code).slice(0,6)});
+    }
     if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&["/v1/claim","/v1/signal","/v1/relay"].includes(url.pathname)))) return json({error:"not_found"},404);
     try{
       return await env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);

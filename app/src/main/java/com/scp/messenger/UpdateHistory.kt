@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class UpdateNote(val code: Int, val version: String, val title: String, val changes: List<String>)
 
@@ -23,20 +25,35 @@ private data class UpdateNote(val code: Int, val version: String, val title: Str
 internal fun UpdateHistoryDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val current = BuildConfig.VERSION_CODE
-    val notes = remember(context, current) {
-        val history = runCatching {
-            val array = JSONArray(context.assets.open("update_history.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
-            (0 until array.length()).map { i ->
-                val item = array.getJSONObject(i)
-                val changes = item.getJSONArray("changes")
-                UpdateNote(item.getInt("code"), item.getString("version"), item.getString("title"),
-                    (0 until changes.length()).map { changes.getString(it) })
-            }.filter { it.code <= current }
-        }.getOrDefault(emptyList())
-        val installed = if (history.none { it.code == current }) listOf(
-            UpdateNote(current, BuildConfig.VERSION_NAME, "Установленная версия", listOf("Описание изменений этой сборки пока не добавлено."))
-        ) else emptyList()
-        (history + installed).distinctBy { it.code }.sortedByDescending { it.code }.take(3)
+    val prefs=remember(context){context.getSharedPreferences("scp_releases",android.content.Context.MODE_PRIVATE)}
+    fun parse(array:JSONArray):List<UpdateNote> = (0 until array.length()).map { i ->
+        val item=array.getJSONObject(i)
+        val changes=item.getJSONArray("changes")
+        UpdateNote(item.getInt("code"),item.getString("version"),item.getString("title"),
+            (0 until changes.length()).map{changes.getString(it)})
+    }
+    fun latest(list:List<UpdateNote>)=list.sortedByDescending{it.code}.distinctBy{it.version}.take(6)
+    val local=remember(context){
+        val bundled=runCatching{context.assets.open("update_history.json").bufferedReader().use{parse(JSONArray(it.readText()))}}.getOrDefault(emptyList())
+        val cached=runCatching{parse(JSONArray(prefs.getString("latest","[]")?:"[]"))}.getOrDefault(emptyList())
+        latest(cached+bundled)
+    }
+    var notes by remember{mutableStateOf(local)}
+    var source by remember{mutableStateOf("Проверяем обновления…")}
+    LaunchedEffect(context){
+        val fetched=withContext(Dispatchers.IO){
+            runCatching{
+                val (status,response)=DirectoryClient().request("/v1/updates",null,65536)
+                check(status==200)
+                val items=response.getJSONArray("items")
+                val fresh=parse(items)
+                check(latest(fresh).size==6)
+                if(fresh.maxOf{it.code}>=(local.maxOfOrNull{it.code}?:0))prefs.edit().putString("latest",items.toString()).apply()
+                fresh
+            }.getOrNull()
+        }
+        if(fetched!=null)notes=latest(fetched+local)
+        source=if(fetched==null)"Сохранённые записи · сервер недоступен" else "Последние 6 версий"
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -46,7 +63,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(tr("ИСТОРИЯ ОБНОВЛЕНИЙ"), fontFamily = FontFamily.Monospace, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("FOUNDATION // UPDATE LOG", color = Color(0xFFB0B0B0), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text(source, color = Color(0xFFB0B0B0), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             }
         },
         text = {
@@ -56,6 +73,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
                         .border(1.dp, Color(0xFF444444), RoundedCornerShape(8.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(note.version, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 19.sp)
+                        if(note.code>current)Text("НОВЕЕ УСТАНОВЛЕННОЙ",fontSize=10.sp,color=Color.LightGray)
                         if (note.code == current) Text(tr("УСТАНОВЛЕНО"), color = Color(0xFFB0B0B0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text(note.title, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
                         HorizontalDivider(color = Color(0xFF444444))
@@ -72,3 +90,4 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = onClose) { Text(tr("ЗАКРЫТЬ"), color = Color.White) } }
     )
 }
+
