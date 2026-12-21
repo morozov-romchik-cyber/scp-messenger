@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { normalize, verifyClaim } from "./protocol.mjs";
 import { initSignals, handleSignal } from "./signals.mjs";
-import { ownerFingerprint, initRelay, handleRelay, purgeRelay } from "./relay.mjs";
+import { publicBadge, ownerFingerprint, initRelay, handleRelay, purgeRelay } from "./relay.mjs";
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
 async function smallJson(request, max=2048) {
   if (!request.body) throw new Error("empty_body");
@@ -35,9 +35,7 @@ export class Registry extends DurableObject {
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
       if (!row) return json({error:"not_found"},404);
       purgeRelay(this.sql,Date.now());
-      const staff=this.sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",row.fingerprint).toArray()[0];
-      const isOwner=ownerFingerprint(this.env.ADMIN_FINGERPRINT)===row.fingerprint;
-      return json({...row,role:isOwner?"sysadmin":staff?.role??"user",clearance:isOwner?5:staff?.clearance??1});
+      return json({...row,...publicBadge(this.sql,row.fingerprint,ownerFingerprint(this.env.ADMIN_FINGERPRINT))});
     }
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;

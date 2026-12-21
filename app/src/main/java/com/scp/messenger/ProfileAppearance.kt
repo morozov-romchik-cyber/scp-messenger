@@ -97,8 +97,8 @@ internal fun ProfileAvatar(bitmap: ImageBitmap?,modifier: Modifier=Modifier) {
 }
 
 @Composable
-internal fun RolePlate(role: String) {
-    val label=when(role.lowercase(java.util.Locale.ROOT)) {
+internal fun RolePlate(role: String,custom:String="") {
+    val label=if(custom.isNotBlank())custom else when(role.lowercase(java.util.Locale.ROOT)) {
         "sysadmin","system_admin" -> "SYSADMIN"
         "admin" -> "ADMIN"
         "moderator","mod" -> "MODERATOR"
@@ -128,10 +128,10 @@ internal fun DirectoryPlate(username:String, peerId:String, compact:Boolean=fals
         }
     }
     val member=record ?: return
-    val role=member.role ?: return
-    if (compact && role=="user") return
+    val role=member.role.orEmpty()
+    if(member.badge.isBlank() && (role.isBlank() || (compact && role=="user")))return
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        RolePlate(role)
+        RolePlate(role,member.badge)
         if (!compact) Text("ДОПУСК L"+member.clearance,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
     }
 }

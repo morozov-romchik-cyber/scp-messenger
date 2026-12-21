@@ -9,7 +9,22 @@ const ttl=7*86400000;
 const b64=/^[A-Za-z0-9+/]+={0,2}$/;
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const result=(body,status=200)=>({body,status});
+function badge(sql,owner){
+ const row=sql.exec("SELECT t.id,t.title FROM badge_assignments a JOIN badge_titles t ON t.id=a.title_id WHERE a.owner=?",owner).toArray()[0];
+ return {badge:row?.title||"",badgeId:row?.id||""};
+}
+export function publicBadge(sql,owner,root){
+ if(sql.exec("SELECT 1 FROM badge_hidden WHERE owner=?",owner).toArray().length)return {};
+ const staff=sql.exec("SELECT role,clearance FROM personnel WHERE fingerprint=?",owner).toArray()[0];
+ if(root===owner)return {role:"sysadmin",clearance:5};
+ const title=badge(sql,owner).badge;
+ return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
+}
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS badge_titles (id TEXT PRIMARY KEY,title TEXT NOT NULL,base TEXT NOT NULL,slug TEXT UNIQUE)");
+ sql.exec("CREATE TABLE IF NOT EXISTS badge_assignments (owner TEXT PRIMARY KEY,title_id TEXT NOT NULL)");
+ sql.exec("CREATE INDEX IF NOT EXISTS badge_usage ON badge_assignments(title_id)");
+ sql.exec("CREATE TABLE IF NOT EXISTS badge_hidden (owner TEXT PRIMARY KEY)");
  sql.exec("CREATE TABLE IF NOT EXISTS removed_accounts (owner TEXT PRIMARY KEY)");
  sql.exec("CREATE TABLE IF NOT EXISTS wipe_marker (slot INTEGER PRIMARY KEY, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS agent_codes (owner TEXT PRIMARY KEY, code TEXT UNIQUE, next INTEGER)");
@@ -63,7 +78,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|mybadge|hidebadge:[01]|badges|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code|join):[a-f0-9-]{36}|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -116,6 +131,36 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
     const deny=()=>result({error:"forbidden"},403);
+    if(op==="mybadge" || op==="hidebadge"){
+      if(sender!==recipient)return deny();
+      if(op==="hidebadge"){
+        if(arg==="1")sql.exec("INSERT OR IGNORE INTO badge_hidden VALUES(?)",sender);
+        else sql.exec("DELETE FROM badge_hidden WHERE owner=?",sender);
+      }
+      return result({...actor,...badge(sql,sender),hidden:!!count("SELECT COUNT(*) n FROM badge_hidden WHERE owner=?",sender)});
+    }
+    if(["badges","newbadge","dropbadge"].includes(op)){
+      if(sender!==recipient || rank[actor.role]<4)return deny();
+      if(op==="newbadge"){
+        if(rank[arg]>=rank[actor.role])return deny();
+        let title;
+        try{title=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":")[2].replaceAll("-","+").replaceAll("_","/"))).normalize("NFKC").trim().replace(/ +/g," ")}
+        catch{return result({error:"badge_name"},400)}
+        const slug=title.toLowerCase().replace(/[ _.-]/g,"");
+        if(!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,23}$/u.test(title)||["admin","moderator","helper","user","sysadmin","systemadmin","scphelper","админ","модератор","администратор","сисадмин","системныйадминистратор"].includes(slug))return result({error:"badge_name"},400);
+        if(rows("SELECT 1 FROM badge_titles WHERE slug=?",slug).length || count("SELECT COUNT(*) n FROM badge_titles")>=50)return result({error:"badge_limit"},409);
+        sql.exec("INSERT INTO badge_titles VALUES(?,?,?,?)",nonce,title,arg,slug);
+        logAction("newbadge:"+title+" • "+arg);
+      }
+      if(op==="dropbadge"){
+        const def=rows("SELECT title,base FROM badge_titles WHERE id=?",arg)[0];
+        if(!def||rank[def.base]>=rank[actor.role])return deny();
+        if(rows("SELECT 1 FROM badge_assignments WHERE title_id=? LIMIT 1",arg).length)return result({error:"badge_used"},409);
+        sql.exec("DELETE FROM badge_titles WHERE id=?",arg);
+        logAction("dropbadge:"+def.title);
+      }
+      return result({items:rows("SELECT id,title,base FROM badge_titles ORDER BY title").filter(t=>rank[t.base]<rank[actor.role])});
+    }
     if(op==="clearbot"){
       if(sender!==recipient)return deny();
       sql.exec("DELETE FROM helper_mail WHERE dest=?",sender);
@@ -273,7 +318,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       const profile=rows("SELECT username FROM names WHERE fingerprint=?",recipient)[0];
       if(!profile)return result({error:"not_found"},404);
       const person=personnel(recipient),after=cutoff("people");
-      return result({...profile,...person,until:person.blocked?until(recipient):0,
+      return result({...profile,...person,...badge(sql,recipient),until:person.blocked?until(recipient):0,
         online:count("SELECT count(*) n FROM relay_presence WHERE owner=? AND expires>?",recipient,now),
         sent:count("SELECT count(*) n FROM relay_receipts WHERE sender=? AND expires>?",recipient,after),
         received:count("SELECT count(*) n FROM relay_receipts WHERE recipient=? AND expires>?",recipient,after),
@@ -284,7 +329,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
     }
     if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packetStart:start("packets"),topStart:start("top"),packets:count("SELECT count(*) n FROM relay_receipts WHERE expires>?",cutoff("packets")),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender WHERE expires>? GROUP BY sender ORDER BY n DESC LIMIT 5",cutoff("top"))});
     if(op==="audit")return result({items:rows("SELECT a.username actor,t.username target,change,stamp FROM staff_log LEFT JOIN names a ON a.fingerprint=actor LEFT JOIN names t ON t.fingerprint=target ORDER BY staff_log.rowid DESC LIMIT 40")});
-    if(op==="roster")return result({items:rows("SELECT username,CASE WHEN n.fingerprint=? THEN 'sysadmin' ELSE role END role,CASE WHEN n.fingerprint=? THEN 5 ELSE clearance END level FROM names n LEFT JOIN personnel p ON p.fingerprint=n.fingerprint WHERE n.fingerprint=? OR role!='user' ORDER BY username LIMIT 100",root,root,root)});
+    if(op==="roster")return result({items:rows("SELECT username,COALESCE(t.title,'') badge,CASE WHEN n.fingerprint=? THEN 'sysadmin' ELSE role END role,CASE WHEN n.fingerprint=? THEN 5 ELSE clearance END level FROM names n LEFT JOIN personnel p ON p.fingerprint=n.fingerprint LEFT JOIN badge_assignments a ON a.owner=n.fingerprint LEFT JOIN badge_titles t ON t.id=a.title_id WHERE n.fingerprint=? OR role!='user' OR t.id IS NOT NULL ORDER BY username LIMIT 100",root,root,root)});
     if(op==="reports"||op==="council"){
       if(op==="council" && rank[actor.role]<4)return deny();
       return result({items:rows("SELECT id,username,detail,stamp FROM tickets JOIN names ON fingerprint=actor WHERE kind=? ORDER BY stamp LIMIT 12",op==="reports"?"report":"o5")});
@@ -311,23 +356,29 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("DELETE FROM editors WHERE person=?",recipient);
         for(const table of ["feed_icons","editors","feed_profile","posts","access_codes","subscribers"])sql.exec("DELETE FROM "+table+" WHERE feed IN (SELECT id FROM feeds WHERE owner=?)",recipient);
         for(const table of ["helper_hidden","feeds","subscribers","relay_keys","relay_presence","suspensions"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
+        sql.exec("DELETE FROM badge_assignments WHERE owner=?",recipient);
+        sql.exec("DELETE FROM badge_hidden WHERE owner=?",recipient);
         sql.exec("DELETE FROM personnel WHERE fingerprint=?",recipient);
         sql.exec("DELETE FROM tickets WHERE actor=?",recipient);
         sql.exec("DELETE FROM names WHERE fingerprint=?",recipient);
         logAction("erase");return result({ok:true});
       }
       const flag=op==="block"||op==="ban"||data==="unblock";
-      const [role,level]=flag?[old.role,old.clearance]:data.split(":");
+      const def=op==="assign"?rows("SELECT title,base FROM badge_titles WHERE id=?",arg)[0]:null;
+      if(op==="assign" && !def)return deny();
+      const [role,level]=flag?[old.role,old.clearance]:def?[def.base,data.split(":")[2]]:data.split(":");
       if(!flag&&(rank[actor.role]<4||rank[role]>=rank[actor.role]||Number(level)>actor.clearance))return result({error:"forbidden"},403);
       sql.exec("INSERT OR REPLACE INTO personnel VALUES(?,?,?,?)",recipient,role,Number(level),flag?Number(op!=="unblock"):old.blocked);
+      if(def)sql.exec("INSERT OR REPLACE INTO badge_assignments VALUES(?,?)",recipient,arg);
+      else if(!flag)sql.exec("DELETE FROM badge_assignments WHERE owner=?",recipient);
       if(flag)sql.exec("DELETE FROM suspensions WHERE owner=?",recipient);
       if(op==="block" && arg)sql.exec("INSERT INTO suspensions VALUES(?,?)",recipient,now+Number(arg)*3600000);
       if(op==="ban" && arg!=="-1")sql.exec("INSERT INTO suspensions VALUES(?,?)",recipient,now+Number(arg)*60000);
       if(op==="block"||op==="ban")sql.exec("DELETE FROM relay_presence WHERE owner=?",recipient);
-      sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,data,now);
+      logAction(def?"assign:"+def.title+" • "+role+" • L"+level:data);
     }
     const log=sql.exec("SELECT names.username AS actor,change,stamp FROM staff_log JOIN names ON names.fingerprint=staff_log.actor WHERE target=? ORDER BY staff_log.rowid DESC LIMIT 10",recipient).toArray();
-    return result({...target,...personnel(recipient),until:until(recipient),actor:actor.role,log});
+    return result({...target,...personnel(recipient),...badge(sql,recipient),until:until(recipient),actor:actor.role,log});
   }
   if(recipient && removed(recipient))return result({error:"removed",subject:recipient},403);
   if(["send","invite","accept"].includes(action)&&personnel(recipient).blocked)return result({error:"blocked",subject:recipient,until:until(recipient)},403);

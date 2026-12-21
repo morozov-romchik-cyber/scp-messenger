@@ -118,6 +118,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                 }
                 else {
                     TextButton(onClick={select(name)}){Text("@"+name)}
+                    if(op=="roster" && row.optString("badge").isNotBlank())RolePlate(row.optString("role"),row.optString("badge"))
                     if(op=="roster")Text(row.optString("role").uppercase()+" • L"+row.optInt("level"))
                     else {
                         Text(row.optString("detail"))
@@ -139,6 +140,9 @@ private val metricNames=mapOf("packets" to "Доставленные пакет�
 internal fun auditLabel(code:String):String {
     val arg=code.substringAfter(":","")
     return when(val op=code.substringBefore(":")){
+        "newbadge"->"Создана должность • "+arg
+        "dropbadge"->"Удалена должность • "+arg
+        "assign"->"Назначена должность • "+arg
         "alert"->"Объявление для всех"
         "admin","moderator","helper","user"->"Назначена роль "+mapOf("admin" to "администратора","moderator" to "модератора","helper" to "помощника","user" to "пользователя")[op]+" · L"+arg
         "reset"->"Сброс статистики · "+(metricNames[arg]?:"все счётчики")
@@ -193,6 +197,7 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
                 val row=info
                 if(row==null)Text(if(error=="")"Получение статистики…" else error)
                 else {
+                    if(row.optString("badge").isNotBlank())RolePlate(row.optString("role"),row.optString("badge"))
                     Text(row.getString("role").uppercase()+"  •  Допуск L"+row.optInt("clearance"))
                     Text(if(row.optInt("blocked")==1)banLabel(row.optLong("until")) else if(row.optInt("online")==1)"В сети" else "Вне сети")
                     Text("Пакеты "+period(row.optLong("since")))

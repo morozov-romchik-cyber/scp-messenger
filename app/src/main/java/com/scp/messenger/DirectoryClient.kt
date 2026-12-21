@@ -7,7 +7,7 @@ import java.util.Locale
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-internal data class DirectoryEntry(val username: String, val fingerprint: String, val role:String? = null, val clearance:Int = 1)
+internal data class DirectoryEntry(val username: String, val fingerprint: String, val role:String? = null, val clearance:Int = 1,val badge:String="")
 internal class RemovedAccount:IllegalStateException("Сетевой аккаунт удалён")
 internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTORY_ORIGIN) {
     private companion object {
@@ -89,7 +89,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         val fingerprint = PeerIdentity.fingerprint(bytes)
         require(fingerprint == body.getString("fingerprint")) { "Некорректный отпечаток ключа" }
         val role = body.optString("role").takeIf { it in setOf("sysadmin","admin","moderator","helper","user") }
-        return DirectoryEntry(name, fingerprint, role,body.optInt("clearance",1).coerceIn(1,5))
+        return DirectoryEntry(name, fingerprint, role,body.optInt("clearance",1).coerceIn(1,5),body.optString("badge").take(24))
     }
 
     fun lookup(username: String): DirectoryEntry? {

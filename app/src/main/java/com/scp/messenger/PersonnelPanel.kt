@@ -40,8 +40,8 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
             "owner_unconfigured" -> "На сервере не задан корректный ADMIN_FINGERPRINT."
             else -> "Сервер не подтвердил права этого ключа."
         }
-        400 -> "Обновите Worker android-directory для этой функции"
-        409 -> if(result.optString("error")=="feed_limit")"Достигнут лимит в 30 каналов" else "Пользователь уже в канале"
+        400 -> if(result.optString("error")=="badge_name")"Выберите другое название должности" else "Обновите Worker android-directory для этой функции"
+        409 -> if(result.optString("error")=="badge_used")"Сначала снимите должность у всех пользователей" else if(result.optString("error")=="badge_limit")"Название занято или достигнут лимит в 50 должностей" else if(result.optString("error")=="feed_limit")"Достигнут лимит в 30 каналов" else "Пользователь уже в канале"
         429 -> if(action=="rotate")"Код можно менять раз в 24 часа" else "Достигнут лимит запросов или открытых обращений"
         404 -> if(action.substringBefore(":") in listOf("join","offer","take","skip"))"Код недействителен или истёк" else "Пользователь не найден"
         else -> "Реестр недоступен или требует обновления ($status)"
@@ -141,6 +141,30 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
     var level by remember { mutableStateOf(1) }
     var error by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var badges by remember{mutableStateOf(emptyList<JSONObject>())}
+    var badgeId by remember{mutableStateOf("")}
+    var badgeBusy by remember{mutableStateOf(false)}
+    var badgeStatus by remember{mutableStateOf("")}
+    fun loadBadges(op:String){
+        if(badgeBusy)return
+        badgeBusy=true
+        badgeStatus=""
+        scope.launch{
+            runCatching{withContext(Dispatchers.IO){
+                val items=personnel(id,null,op).getJSONArray("items")
+                List(items.length()){items.getJSONObject(it)}
+            }}.onSuccess{
+                badges=it
+                badgeStatus=when(op.substringBefore(":")){
+                    "newbadge"->"Должность создана"
+                    "dropbadge"->"Должность удалена"
+                    else->""
+                }
+            }.onFailure{badgeStatus=it.message.orEmpty()}
+            badgeBusy=false
+        }
+    }
+    LaunchedEffect(id,actor){if(actor!="moderator")loadBadges("badges")}
     fun runAction(action:String) {
         if(busy) return
         val selected=target
@@ -156,13 +180,14 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 if(action=="erase"){target=null;card=null;search="";error="Сетевой аккаунт удалён";return@onSuccess}
                 target=entry
                 card=row
+                badgeId=row.optString("badgeId")
                 role=row.optString("role","user")
                 level=row.optInt("clearance",1)
             }.onFailure { error=it.message ?: "Не удалось обновить данные" }
             busy=false
         }
     }
-    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения")
+    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения","Должности")
     var section by remember {mutableIntStateOf(0)}
     Dialog(onDismissRequest={if(!busy)closePanel()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         MaterialTheme(colorScheme=darkColorScheme(primary=Color.White,onPrimary=Color.Black,secondary=Color.White,
@@ -176,7 +201,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Color(0xff151515)).horizontalScroll(rememberScrollState())){
                 sections.forEachIndexed { i,name ->
-                    if(actor!="moderator" || i !in listOf(4,9)) {
+                    if(actor!="moderator" || i !in listOf(4,9,10)) {
                         val selected=i==section
                         Text(name,Modifier.background(if(selected)Color.White else Color.Transparent)
                             .clickable(enabled=!busy){section=i}.padding(horizontal=15.dp,vertical=14.dp),
@@ -188,7 +213,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
                 HorizontalDivider(color=Color.DarkGray)
-                if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7;if(it.isNotBlank())runAction("inspect")}
+                if(section==10){
+                    if(badgeStatus.isNotBlank())Text(badgeStatus)
+                    if(badgeBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    TextButton(enabled=!badgeBusy,onClick={loadBadges("badges")}){Text("Обновить")}
+                    BadgeManager(actor,badges,badgeBusy,::loadBadges)
+                }else if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7;if(it.isNotBlank())runAction("inspect")}
                 else {
             if(!busy && card==null)People(id,null,0){search=it;target=null;runAction("inspect")}
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
@@ -199,21 +229,28 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             card?.let { row ->
                 val blocked=row.optInt("blocked")==1
                 Text("@"+row.getString("username")+"  •  L"+row.getInt("clearance"))
-                RolePlate(row.getString("role"))
+                RolePlate(row.getString("role"),row.optString("badge"))
+                Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
                     if(actor!="moderator") {
                         Text("Должность")
                         ranks.take(ranks.indexOf(actor)).forEach { option ->
-                            FilterChip(selected=role==option,onClick={role=option},label={Text(option.uppercase())})
+                            FilterChip(selected=badgeId.isEmpty() && role==option,onClick={role=option;badgeId=""},label={Text(option.uppercase())})
+                        }
+                        if(badges.isNotEmpty())Text("Свои должности")
+                        badges.forEach{item->
+                            val base=item.getString("base")
+                            FilterChip(selected=badgeId==item.getString("id"),onClick={badgeId=item.getString("id");role=base},
+                                label={Text(item.getString("title")+" • "+badgeRights(base))})
                         }
                         Text("Уровень допуска L"+level)
                         Row {
                             TextButton(onClick={level--},enabled=level>1){Text("−")}
                             TextButton(onClick={level++},enabled=level<(self.optInt("clearance",1))){Text("+")}
                         }
-                        Button(enabled=!busy,onClick={confirm=role+":"+level}) {Text("Сохранить права")}
+                        Button(enabled=!busy,onClick={confirm=if(badgeId.isEmpty())role+":"+level else "assign:$badgeId:$level"}) {Text("Сохранить права")}
                     }
                     var minutes by remember(target){mutableStateOf("")}
                     OutlinedTextField(minutes,{minutes=it.take(8)},label={Text("Минуты или −1 навсегда")},singleLine=true)
@@ -252,7 +289,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             "ban:-1" -> "Заблокировать навсегда?"
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
-            else -> if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else role.uppercase()+" • L"+level
+            else -> if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
         })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
 }

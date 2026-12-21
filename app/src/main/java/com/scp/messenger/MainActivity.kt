@@ -1187,6 +1187,7 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
     val profileContext = LocalContext.current
     val profileStore = remember(user.getString("id")) { ProfileAppearance(profileContext.applicationContext,user.getString("id")) }
     val profileScope = rememberCoroutineScope()
+    var badgeInfo by remember(profileStore){mutableStateOf<org.json.JSONObject?>(null)}
     var displayName by remember(profileStore) { mutableStateOf(profileStore.name(user.optString("username"))) }
     var avatar by remember(profileStore) { mutableStateOf<ImageBitmap?>(null) }
     var editName by remember { mutableStateOf(false) }
@@ -1226,10 +1227,12 @@ private fun SettingsPanel(points:Long?,user: org.json.JSONObject, weather: Strin
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
-                    RolePlate(user.optString("role","user"))
+                    RolePlate(badgeInfo?.optString("role") ?: user.optString("role","user"),badgeInfo?.optString("badge").orEmpty())
+                    if(badgeInfo?.optBoolean("hidden")==true)Text("Должность скрыта",color=Muted,fontSize=11.sp)
                     Text("ЛОКАЛЬНЫЙ ДОПУСК L" + user.optInt("clearance_level", 1), color = Muted, fontSize = 10.sp)
                 }
             }
+            BadgePrivacy(user.getString("id"),badgeInfo){badgeInfo=it}
             points?.let { ExperienceCard(it,user) }
             AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
