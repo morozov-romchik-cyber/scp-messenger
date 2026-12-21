@@ -72,14 +72,15 @@ import org.json.JSONObject
     }
     if(!open && externalClose==null)return
     val name=user.optString("username")
-    val commands=listOf("/start","/help","/profile","/clearance","/info","/clear")
+    val commands=listOf("/info","/gift","/help","/profile","/clearance","/start","/clear")
     val rank=rankTitles[level-1]
     fun answer(cmd:String)=when(cmd.substringBefore(" ").lowercase()){
         "/start"->"Добро пожаловать в Фонд, @$name. Я SCP-Helper, служебный бот. Здесь появляются приглашения и ответы по обращениям. Введите /help или выберите команду."
-        "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — справка терминала\n/clear — очистить чат бота\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
+        "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — опыт, витрина, каналы и чаты\n/gift — как получать и отправлять подарки\n/clear — очистить чат бота\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
         "/profile"->"@$name\n"+user.optString("role","user").uppercase()+" · L$level · $xp XP\n$rank"
         "/clearance"->"L$level · $rank\nОпыт · $xp XP\nДопуск профиля · L"+user.optInt("clearance_level",1)+(milestones.getOrNull(level)?.let{"\nДо порога L"+(level+1)+" по опыту · "+(it-xp)+" XP"}?:"\nМаксимальный уровень")
-        "/info"->"SCP FOUNDATION  //  ANDROID\nL$level · $rank · $xp XP\n\nЗа доставку сообщения или файла +5 XP. Первая доставка дня даёт ещё 10 XP. Групповая отправка считается один раз. До 300 XP за день по UTC.\n\n"+milestones.mapIndexed{i,n->"L"+(i+1)+" · "+rankTitles[i]+" · $n XP\n"+rewards(i+1).replace("каналов¹","каналов (серверный L4)")}.joinToString("\n")+"\n\nПрава персонала выдаются отдельно. Никому не передавайте пароль или коды восстановления."
+        "/gift"->giftGuide
+        "/info"->xpGuide(level,xp)
         else->"Команда не найдена. Нажмите /help."
     }
     val lines=remember(uid){mutableStateListOf("" to answer("/start"))}
@@ -145,7 +146,10 @@ import org.json.JSONObject
                 if(busy)LinearProgressIndicator()
                 if(status!="")Text(status)
                 LazyColumn(Modifier.weight(1f),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    if(lines.isNotEmpty())item{MessageText(lines.last().second,Modifier.padding(vertical=10.dp))}
+                    if(lines.isNotEmpty())item{
+                        if(lines.last().first.substringBefore(" ").equals("/info",true))FoundationGuide(level,xp)
+                        else MessageText(lines.last().second,Modifier.padding(vertical=10.dp))
+                    }
                     if(alert!="")item{MessageText("Оповещение Фонда\n"+alert)}
                     items(mail.size){i->
                         val m=mail[i]
@@ -217,6 +221,69 @@ import org.json.JSONObject
         val safe=WindowInsets.safeDrawing.union(WindowInsets.ime).union(WindowInsets(bottom=overlap))
         Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(safe).padding(bottom=12.dp)){
             content()
+        }
+    }
+}
+
+private val quickTopics=listOf("Стикеры","Спойлеры","Папки","Закрепить","Черновики","Таймер")
+private val shortcuts=listOf(
+    "В личном чате нажмите «+» с пустым полем ввода. Выберите один из 12 эмодзи и отправьте. Если уже набран текст, эмодзи добавится к нему.",
+    "Текст · нажмите «+» → «Спойлер».\nФото · нажмите скрепку, выберите фото и отметьте «Скрыть вложение под спойлером». Нажмите на спойлер, чтобы открыть его.",
+    "Чаты → ⋮ рядом с собеседником → «Папка». Введите название и сохраните. Одно название объединяет несколько диалогов. Очистите название, чтобы убрать чат из папки.",
+    "В списке чатов откройте ⋮ → «Закрепить». Повторное нажатие снимает закрепление. Для отдельного сообщения откройте в чате «Поиск · Закрепить · Фон» и нажмите 📌. Такое закрепление видно только вам.",
+    "Введите текст и выйдите из личного чата или Избранного. Черновик автоматически сохраняется на устройстве в зашифрованном виде. Вернитесь в чат, чтобы продолжить. Чтобы удалить черновик, очистите поле.",
+    "В личном чате нажмите «+» и выберите 1 минуту, 1 час или 24 часа. Отсчёт начинается при отправке текста. Таймер не удаляет копии и скриншоты. Для таймера и спойлеров обеим сторонам нужна версия 0.2.1.6 или новее."
+)
+private const val giftGuide="Подарки Фонда\n\nЧтобы получить подарок, попросите собеседника открыть ваш профиль нажатием на имя в личном чате. Там он может нажать «Отправить подарок», выбрать один из шести подарков и подтвердить отправку. Это бесплатно.\n\nПодарок придёт в чат. Коллекция находится в разделе «Профиль → Подарки». Если удалить сообщение с подарком, он исчезнет из коллекции.\n\nЧтобы подарить что-то другу, откройте его профиль тем же способом. Уровень и XP не требуются."
+private val channelsGuide=listOf(
+    "Профиль и галочка" to "Нажмите на название канала. SYSADMIN может подтвердить канал или снять отметку ✪. Создатель без этих прав сам галочку не выдаёт.",
+    "Статистика" to "Создатель → профиль канала → «Статистика канала». Новые вступления считаются за последние 7 дней. Просмотры, реакции, комментарии и голоса суммируются по опубликованным постам.",
+    "Доступ и заявки" to "Создатель → «Доступ и комментарии». Выберите вход по приглашению, публичный доступ или вход по заявке. Сохраните настройки. Входящие заявки можно принять или отклонить в профиле канала.",
+    "Короткая ссылка" to "В публичном канале или канале с заявками задайте адрес из 3–32 символов. Начните с латинской буквы. Разрешены цифры, дефис и подчёркивание. Сохраните и нажмите «Скопировать ссылку». Пример — scp://channel/@scp-news",
+    "Комментарии" to "В «Доступ и комментарии» можно включить фильтр мата и выбрать паузу между комментариями — 10, 30, 60 или 300 секунд. Нажмите «Сохранить настройки».",
+    "Помощники" to "Создатель → профиль канала → «Подписчики» → выберите человека и задайте прозвище. В разделе «Помощники канала» отдельно включайте права на посты и закрепление.",
+    "Розыгрыш" to "В поле публикации нажмите ⋮ → «Розыгрыш». Укажите приз и условия в посте. Подписчики нажимают «Участвовать». Создатель нажимает «Выбрать победителя». Сервер выбирает одного участника случайно. Повторный выбор невозможен.",
+    "Совместный пост" to "В параметрах публикации ⋮ укажите @адрес второго канала. Вам нужны права публикации в обоих каналах. Опросы и розыгрыши в двух копиях поста идут независимо."
+)
+private fun xpGuide(level:Int,xp:Long):String=buildString{
+    append("L$level · "+rankTitles[level-1]+" · $xp XP\n")
+    val next=milestones.firstOrNull{it>xp}
+    append(if(next==null)"Все пороги XP достигнуты." else "До порога $next XP осталось ${next-xp} XP.")
+    append("\n\nЗа доставку сообщения или файла начисляется 5 XP. Первая доставка дня даёт ещё 10 XP. Групповая отправка считается один раз. Избранное не учитывается. Максимум — 300 XP за сутки UTC.\n\n")
+    append(milestones.mapIndexed{i,n->"L${i+1} · ${rankTitles[i]} · $n XP\n"+rewards(i+1).replace("каналов¹","каналов")}.joinToString("\n\n"))
+    append("\n\nУровень определяется по опыту или по более высокому допуску. Пауза действует между текстовыми сообщениями. Для создания каналов нужен серверный допуск L4. Звание не выдаёт прав администратора.")
+}
+private fun showcaseGuide(xp:Long)="Профиль → Оформление и статус → Показывать достижения контактам.\n\nВитрина заполняется автоматически по XP. Откройте профиль собеседника нажатием на имя в чате, чтобы увидеть его открытые достижения.\n\n"+awards.joinToString("\n"){(n,title)->(if(xp>=n)"★ " else "☆ ")+title+" · $n XP"+if(xp<n)" · ещё ${n-xp}" else ""}
+
+@Composable internal fun FoundationGuide(level:Int,xp:Long){
+    var page by remember{mutableIntStateOf(0)}
+    var topic by remember{mutableIntStateOf(0)}
+    val tabs=listOf("Опыт","Витрина","Подарки","Каналы","Чаты")
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        tabs.indices.chunked(3).forEach{row->
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                row.forEach{i->FilterChip(page==i,{page=i},{Text(tabs[i],style=MaterialTheme.typography.labelSmall)},modifier=Modifier.weight(1f))}
+            }
+        }
+        when(page){
+            0->Text(xpGuide(level,xp))
+            1->Text(showcaseGuide(xp))
+            2->Text(giftGuide)
+            3->{
+                var selected by remember{mutableIntStateOf(0)}
+                channelsGuide.forEachIndexed{i,entry->
+                    OutlinedButton(onClick={selected=i},modifier=Modifier.fillMaxWidth()){Text(entry.first)}
+                    if(selected==i)Text(entry.second)
+                }
+            }
+            else->{
+                quickTopics.indices.chunked(2).forEach{row->
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                        row.forEach{i->FilterChip(topic==i,{topic=i},{Text(quickTopics[i],style=MaterialTheme.typography.labelSmall)},modifier=Modifier.weight(1f))}
+                    }
+                }
+                Text(shortcuts[topic])
+            }
         }
     }
 }

@@ -498,6 +498,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var folder by remember(session.uid){mutableStateOf("")}
     var layoutRevision by remember{mutableIntStateOf(0)}
     var organizing by remember{mutableStateOf("")}
+    var stickerPanel by remember(activeChatId){mutableStateOf(false)}
     var tools by remember(activeChatId){mutableStateOf(false)}
     var mask by remember(activeChatId){mutableStateOf(false)}
     var sticker by remember(activeChatId){mutableStateOf(false)}
@@ -541,8 +542,12 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         var name by remember(peer){mutableStateOf(shelves.getString("folder-$peer","").orEmpty())}
         var pinned by remember(peer){mutableStateOf(shelves.getBoolean("pin-$peer",false))}
         AlertDialog(onDismissRequest={organizing=""},title={Text("Организация чата")},text={Column{
-            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pinned,{pinned=it});Text("Закрепить наверху")}
-            OutlinedTextField(name,{name=it.take(24)},singleLine=true,label={Text("Название папки")})
+            FilterChip(pinned,{pinned=!pinned},{Text(if(pinned)"Закреплено" else "Закрепить")})
+            OutlinedTextField(name,{name=it.take(24)},singleLine=true,label={Text("Папка")})
+            val existing=trusted.mapNotNull{shelves.getString("folder-"+it.id,null)}.filter{it.isNotBlank()}.distinct()
+            if(existing.isNotEmpty())androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                items(existing){f->FilterChip(name==f,{name=if(name==f)"" else f},{Text(f)})}
+            }
             Text("Одинаковые названия объединяют чаты. Очистите поле, чтобы убрать чат из папки.",fontSize=12.sp)
         }},confirmButton={TextButton(onClick={
             shelves.edit().putBoolean("pin-$peer",pinned).putString("folder-$peer",name.trim()).apply()
@@ -704,7 +709,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        if(tab==3 && badgeVisible)LevelInfo(earnedLevel,points?:0L)
+                        if(tab==3)LevelInfo(earnedLevel,points?:0L)
                     }
                     if(tab!=3 || badgeVisible)Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
@@ -987,8 +992,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(mask || lifetime>0 || sticker)Text(if(mask)"🙈" else if(sticker)"★" else "⏳") else Icon(Icons.Default.Add,"Стикеры, спойлер и таймер")
                         }
                         if(tools)AlertDialog(onDismissRequest={draft(chat.id,message);tools=false},title={Text("Сообщение")},text={Column(Modifier.verticalScroll(rememberScrollState())){
-                            Text("Стикеры SCP · выберите при пустом поле")
-                            scpStickers.chunked(4).forEach{line->
+                            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                FilterChip(stickerPanel,{stickerPanel=!stickerPanel},{Text("Стикеры")})
+                                FilterChip(mask,{mask=!mask;sticker=false},{Text("Спойлер")})
+                            }
+                            if(stickerPanel)scpStickers.chunked(4).forEach{line->
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                                     line.forEach{symbol->Text(symbol,Modifier.clickable{
                                         if(message.isBlank()){message=symbol;sticker=true;mask=false}
@@ -997,13 +1005,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }.padding(6.dp),fontSize=29.sp)}
                                 }
                             }
-                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(mask,{mask=it;sticker=false});Text("Скрыть текст под спойлером")}
-                            Text("Исчезновение после отправки")
-                            listOf(0L to "Выключено",60000L to "1 минута",3600000L to "1 час",86400000L to "24 часа").forEach{(ms,label)->
-                                Row(Modifier.fillMaxWidth().clickable{lifetime=ms},verticalAlignment=Alignment.CenterVertically){
-                                    RadioButton(lifetime==ms,{lifetime=ms});Text(label)
+                            Text("Таймер после отправки",style=MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
+                                listOf(0L to "Выкл",60000L to "1 м",3600000L to "1 ч",86400000L to "24 ч").forEach{(ms,label)->
+                                    TextButton(onClick={lifetime=ms},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(lifetime==ms)White else Panel,contentColor=if(lifetime==ms)Color.Black else White)){Text(label,fontSize=12.sp)}
                                 }
                             }
+                            if(message.isNotEmpty())TextButton(onClick={message="";mask=false;sticker=false;lifetime=0L;draft(chat.id,"")}){Text("Очистить черновик")}
                             Text("Для таймера и спойлеров обоим нужна версия 0.2.1.6 или новее.",fontSize=12.sp)
                         }},confirmButton={TextButton(onClick={draft(chat.id,message);tools=false}){Text("Готово")}})
                     }
@@ -1112,7 +1120,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
-                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(photoMask,{photoMask=it});Text("Скрыть вложение под спойлером")}
+                FilterChip(photoMask,{photoMask=!photoMask},{Text("Скрыть вложение под спойлером")})
                 Text(tr("Получатель скачает файл только по желанию."),color=Muted,fontSize=11.sp)
             }
         },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
@@ -1369,6 +1377,10 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 }
             }
             ShowcaseBody(card)
+            if((points?:0L)>=5L){
+                Text("ВИТРИНА ДОСТИЖЕНИЙ",color=Muted,fontSize=12.sp)
+                awards.forEach{(xp,badge)->if((points?:0L)>=xp)RolePlate("user","★ $badge · $xp XP")}
+            }
             Studio(profileStore,extra){extra=it}
             Text("ПОДАРКИ  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
@@ -1549,10 +1561,6 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
-        if(points>=5L){
-            Text("Достижения за активность",color=Muted,fontSize=12.sp)
-            awards.forEach{(xp,badge)->if(points>=xp)RolePlate("user","★ $badge · $xp XP")}
-        }
         Text(rewards(level).replace("каналов¹","каналов (серверный L4)"),color=Color.LightGray,fontSize=13.sp)
         Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {

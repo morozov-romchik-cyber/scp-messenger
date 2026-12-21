@@ -25,20 +25,10 @@ internal fun rewards(level:Int):String {
 }
 @Composable internal fun LevelInfo(level:Int,xp:Long){
     var open by remember {mutableStateOf(false)}
-    IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Награды уровней")}
-    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Звания Фонда")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            TerminalCode("L$level   //   $xp XP")
-            Text("Ваше звание — "+rankTitles[level-1]+". Учитывается больший из двух уровней, по опыту или по допуску.")
-            rankTitles.forEachIndexed { i,title ->
-                HorizontalDivider()
-                Text("L"+(i+1)+"  •  "+title,style=MaterialTheme.typography.titleMedium)
-                TerminalCode(milestones[i].toString()+" XP  //  "+when{level==i+1->"ВАШ УРОВЕНЬ";level>i+1->"ОТКРЫТО";else->"ЕЩЁ "+(milestones[i]-xp)+" XP"})
-                Text(rewards(i+1))
-            }
-            HorizontalDivider()
-            Text("Пауза действует между текстовыми сообщениями в личных чатах и группах. ¹ Для канала сервер отдельно проверяет допуск L4. Звание не даёт прав администратора.")
-            Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Звания не дают прав управления.")
+    IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Справка Фонда",tint=androidx.compose.ui.graphics.Color.White)}
+    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Справка Фонда")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            FoundationGuide(level,xp)
         }
     },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
 }
