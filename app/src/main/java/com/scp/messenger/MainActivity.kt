@@ -1388,7 +1388,6 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
             BadgeVisibility(user.getString("id")){badgeInfo=it}
             points?.let { ExperienceCard(it,user) }
-            else points?.let{Text("Активность • $it XP",color=Muted)}
             AgentCode(user.getString("id"))
             OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
