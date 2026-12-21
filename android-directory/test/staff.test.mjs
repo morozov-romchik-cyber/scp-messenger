@@ -36,7 +36,7 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
-  assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:"",online:false});
+  assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:""});
   assert.equal((await call(b,"poll")).status,200);
   assert.deepEqual((await staff(c,b,"member")).body,{role:"user",clearance:1,badge:"",online:true});
   now+=45001;
@@ -248,5 +248,29 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(a,a,"hidebadge:1")).body.hidden,true);
   assert.deepEqual(publicBadge(sql,a.id,a.id),{});
   assert.equal((await staff(a,a,"inspect")).body.role,"sysadmin");
+  const visit=d=>handleRelay(sql,tx,envelope(d,"poll"),now,a.id,"192.0.2.8");
+  await visit(a);await visit(c);
+  assert.equal(sql.exec("SELECT * FROM last_visit WHERE owner=?",a.id).toArray().length,0);
+  assert.equal((await staff(y,a,"dossier:0")).status,403);
+  assert.equal((await staff(a,a,"dossier:0")).status,403);
+  assert.equal((await staff(a,a,"metrics")).status,403);
+  assert.equal((await staff(a,a,"ban:-1")).status,403);
+  assert.equal((await staff(z,c,"dossier:0")).status,403);
+  assert.equal((await staff(z,z,"reports")).status,403);
+  assert.equal((await staff(y,c,send("report"))).status,200);
+  const targetReport=(await staff(a,a,"reports")).body.items.find(r=>r.subject==="ccc");
+  assert.ok(targetReport);
+  assert.equal((await staff(a,a,"close:"+targetReport.id)).status,200);
+  const dossier=(await staff(a,c,"dossier:0")).body;
+  assert.equal(dossier.ip,"192.0.2.8");
+  assert.equal(dossier.lastSeen,now);
+  assert.equal(dossier.items[0].closed,1);
+  assert.equal((await staff(a,y,"admin:4")).status,200);
+  assert.equal((await staff(y,c,"dossier:0")).body.ip,"192.0.2.8");
+  assert.equal((await staff(y,a,"ban:-1")).status,403);
+  assert.equal((await staff(y,a,"dossier:0")).status,403);
+  assert.equal((await staff(a,y,"helper:1")).status,200);
+  assert.equal((await staff(y,c,"dossier:0")).status,403);
+  assert.equal((await staff(y,c,"member")).body.ip,undefined);
   db.close();
 });

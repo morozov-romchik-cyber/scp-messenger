@@ -119,11 +119,11 @@ internal fun RolePlate(role: String,custom:String="") {
 
 
 // Display only. Never use these cached fields to authorize actions.
-private data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long)
+private data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false)
 private val cards=android.util.LruCache<String,MemberCard>(128)
 
 @Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
-    note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null) {
+    note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null,header:Boolean=false,profileView:Boolean=false) {
     val key="$uid/$peerId"
     var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<45000})}
     LaunchedEffect(key,badgeRefresh){
@@ -136,7 +136,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
                     val value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                         runCatching{
                             val r=personnel(uid,peerId,"member")
-                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),r.getBoolean("online"),android.os.SystemClock.elapsedRealtime())
+                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),if(r.has("online"))r.getBoolean("online") else null,android.os.SystemClock.elapsedRealtime(),r.optBoolean("review"))
                         }.getOrNull() ?: runCatching {
                             val entry=initial?:DirectoryClient().lookup(username)
                             entry?.takeIf{it.fingerprint==peerId && (it.role!=null || it.badge.isNotBlank())}?.let{
@@ -163,9 +163,11 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
             Text((title.ifBlank{badgeRights(role)})+"  ·  L"+level,color=Color.LightGray,fontSize=11.sp,maxLines=2)
         }else{
             RolePlate(role,title)
-            Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+            if(!header)Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         }
     }
+    if(role=="sysadmin")return
+    if(profileView && member?.review==true)ProfileReview(uid,peerId)
     val online=near || member?.online==true
     Text(note?:when{online->"В сети";member?.online==false->"Не в сети";else->"Статус неизвестен"},
         color=if(online)Color.White else Color.LightGray,fontSize=12.sp)

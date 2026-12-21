@@ -211,7 +211,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Color(0xff151515)).horizontalScroll(rememberScrollState())){
                 sections.forEachIndexed { i,name ->
-                    if(actor!="moderator" || i !in listOf(4,9,10)) {
+                    if(actor!="moderator" || i !in listOf(3,4,9,10)) {
                         val selected=i==section
                         Text(name,Modifier.background(if(selected)Color.White else Color.Transparent)
                             .clickable(enabled=!busy){section=i}.padding(horizontal=15.dp,vertical=14.dp),

@@ -719,7 +719,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         Box(Modifier.fillMaxSize().background(Card, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                                             Text(peer.username.take(2).uppercase(), color = White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                         }
-                                        Box(Modifier.align(Alignment.BottomEnd).size(12.dp).background(Panel, CircleShape).padding(2.dp).background(if (online) White else Line, CircleShape))
+
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
@@ -808,11 +808,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val profile = publicProfiles[chat.id]
                         if(chat.id != FAVORITES_ID) { ProfileAvatar(profile?.bitmap, Modifier.size(44.dp)); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: "@" + chat.name, fontWeight = FontWeight.SemiBold)
-                        if(profile != null && chat.id != FAVORITES_ID) Text("@" + chat.name, color = Muted, fontSize = 11.sp)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: chat.name, fontWeight = FontWeight.SemiBold)
                         if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
-                            bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null)
+                            bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
                         }
                     }
                     if (selectionIds.isEmpty() && chat.id != FAVORITES_ID) {
@@ -995,13 +994,14 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
                 Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Text("@"+target.name,color=Muted)
-                MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)})
+                MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)},profileView=true)
                 TextButton(onClick={
                     val clipboard=context.getSystemService(android.content.ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SCP","@"+target.name))
                     android.widget.Toast.makeText(context,"Никнейм скопирован",android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text("Скопировать никнейм") }
                 if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
+                ProfileReport(session.uid,target.id,target.name)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
         },confirmButton={TextButton(onClick={profileTarget=null}){Text(tr("Закрыть"))}})

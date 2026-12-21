@@ -39,6 +39,9 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS posts (feed TEXT, body TEXT, stamp INTEGER, byline TEXT)");
  if(!sql.exec("PRAGMA table_info(posts)").toArray().some(c=>c.name==="byline"))sql.exec("ALTER TABLE posts ADD COLUMN byline TEXT");
  sql.exec("CREATE TABLE IF NOT EXISTS suspensions (owner TEXT PRIMARY KEY, until_ms INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS last_visit(owner TEXT PRIMARY KEY,stamp INTEGER NOT NULL,ip TEXT)");
+ sql.exec("CREATE TABLE IF NOT EXISTS profile_reports(id TEXT PRIMARY KEY,target TEXT,actor TEXT,detail TEXT,stamp INTEGER,closed INTEGER DEFAULT 0)");
+ sql.exec("CREATE INDEX IF NOT EXISTS reports_by_target ON profile_reports(target,stamp)");
  sql.exec("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, actor TEXT, kind TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS bulletin (slot INTEGER PRIMARY KEY, id TEXT, detail TEXT, stamp INTEGER)");
  sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
@@ -54,7 +57,7 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS relay_nonces (owner TEXT NOT NULL, nonce TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(owner,nonce))");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_owner_time ON relay_nonces(owner,expires)");
  // Keep each expiry sweep proportional to the expired subset.
- for(const [table,column] of [["relay_receipts","expires"],["relay_items","expires"],["relay_links","expires"],["relay_presence","expires"],["helper_mail","stamp"],["tickets","stamp"],["access_codes","expires"],["suspensions","until_ms"]]){
+ for(const [table,column] of [["last_visit","stamp"],["profile_reports","stamp"],["relay_receipts","expires"],["relay_items","expires"],["relay_links","expires"],["relay_presence","expires"],["helper_mail","stamp"],["tickets","stamp"],["access_codes","expires"],["suspensions","until_ms"]]){
    sql.exec("CREATE INDEX IF NOT EXISTS "+table+"_expiry ON "+table+"("+column+")");
  }
  sql.exec("CREATE INDEX IF NOT EXISTS subscriber_owner ON subscribers(owner,feed)");
@@ -65,6 +68,8 @@ export function purgeRelay(sql,now,nonceOwner=null){
  sql.exec("DELETE FROM access_codes WHERE expires<=?",now);
  sql.exec("UPDATE personnel SET blocked=0 WHERE fingerprint IN (SELECT owner FROM suspensions WHERE until_ms<=?)",now);
  sql.exec("DELETE FROM suspensions WHERE until_ms<=?",now);
+ sql.exec("DELETE FROM last_visit WHERE stamp<?",now-30*86400000);
+ sql.exec("DELETE FROM profile_reports WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM tickets WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
@@ -78,7 +83,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:inspect|status|member|mybadge|hidebadge:[01]|badges|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:inspect|status|member|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|post:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -87,7 +92,7 @@ export function relayPayload(b){
  else if(recipient||id||data)throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
-export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
+export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,clientIp=null){
  root=ownerFingerprint(root);
  let owner,payload;
  try{
@@ -133,8 +138,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       if(!rows("SELECT 1 FROM names WHERE fingerprint=?",recipient).length || removed(recipient))return result({error:"not_found"},404);
       const person=personnel(recipient);
       const title=badge(sql,recipient).badge;
+      if(recipient===root)return result({role:"sysadmin",clearance:5,badge:title});
       const online=!person.blocked && rows("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",recipient,now).length>0;
-      return result({role:person.role,clearance:person.clearance,badge:title,online});
+      return result({role:person.role,clearance:person.clearance,badge:title,online,...(root && rank[actor.role]>=4?{review:true}:{})});
     }
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
@@ -301,7 +307,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         posts:count("SELECT COUNT(*) n FROM posts WHERE feed=?",arg)},items:rows("SELECT body,stamp,byline FROM posts WHERE feed=? ORDER BY rowid DESC LIMIT 30",arg)});
     }
     if(["report","o5","alert"].includes(op)){
-      if(sender!==recipient || (op==="alert" && rank[actor.role]<4))return deny();
+      if((sender!==recipient && op!=="report") || (op==="alert" && rank[actor.role]<4))return deny();
       let detail;
       try { detail=new TextDecoder("utf-8",{fatal:true}).decode(bytes(arg.replaceAll("-","+").replaceAll("_","/"))).trim(); }
       catch{return result({error:"invalid"},400)}
@@ -311,11 +317,26 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         logAction("alert");
       }else{
         if(count("SELECT count(*) n FROM tickets WHERE actor=?",sender)>=5)return result({error:"ticket_limit"},429);
+        if(op==="report"){
+          const name=detail.match(/^@([a-z0-9_]{3,32})\b/i)?.[1]?.toLowerCase();
+          const target=recipient!==sender ? recipient : name ? rows("SELECT fingerprint FROM names WHERE username=?",name)[0]?.fingerprint : null;
+          if(target){
+            if(!rows("SELECT 1 FROM names WHERE fingerprint=?",target).length)return result({error:"not_found"},404);
+            sql.exec("INSERT INTO profile_reports VALUES(?,?,?,?,?,0)",nonce,target,sender,detail,now);
+          }
+        }
         sql.exec("INSERT INTO tickets VALUES(?,?,?,?,?)",nonce,sender,op,detail,now);
       }
       return result({ok:true});
     }
     if(rank[actor.role]<3)return result({error:!root && recipient===sender && data==="inspect"?"owner_unconfigured":"forbidden"},403);
+    if(op==="dossier"){
+      if(!root || !["admin","sysadmin"].includes(actor.role) || recipient===root)return deny();
+      if(!rows("SELECT 1 FROM names WHERE fingerprint=?",recipient).length)return result({error:"not_found"},404);
+      const visit=rows("SELECT ip,stamp AS lastSeen FROM last_visit WHERE owner=?",recipient)[0];
+      const list=rows("SELECT p.rowid AS cursor,p.detail,p.stamp,p.closed,n.username FROM profile_reports p LEFT JOIN names n ON n.fingerprint=p.actor WHERE p.target=? AND p.rowid<? ORDER BY p.rowid DESC LIMIT 21",recipient,Number(arg)||Number.MAX_SAFE_INTEGER);
+      return result({...visit,items:list.slice(0,20),next:list.length>20?list[19].cursor:0});
+    }
     if(op==="reset"){
       if(sender!==root || recipient!==sender)return deny();
       for(const key of arg==="all"?["packets","top","people"]:[arg])
@@ -330,6 +351,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
       return result({items:items.slice(0,50),more:items.length>50});
     }
     if(op==="metrics"){
+      if(recipient===root)return deny();
       const profile=rows("SELECT username FROM names WHERE fingerprint=?",recipient)[0];
       if(!profile)return result({error:"not_found"},404);
       const person=personnel(recipient),after=cutoff("people");
@@ -342,16 +364,17 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         channels:count("SELECT count(*) n FROM feeds WHERE owner=?",recipient),
         subscriptions:count("SELECT count(*) n FROM subscribers WHERE owner=?",recipient),since:start("people")});
     }
-    if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packetStart:start("packets"),topStart:start("top"),packets:count("SELECT count(*) n FROM relay_receipts WHERE expires>?",cutoff("packets")),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender WHERE expires>? GROUP BY sender ORDER BY n DESC LIMIT 5",cutoff("top"))});
+    if(op==="stats")return result({users:count("SELECT count(*) n FROM names"),online:count("SELECT count(*) n FROM relay_presence WHERE expires>?",now),pending:count("SELECT count(*) n FROM relay_items"),blocked:count("SELECT count(*) n FROM personnel WHERE blocked=1"),packetStart:start("packets"),topStart:start("top"),packets:count("SELECT count(*) n FROM relay_receipts WHERE expires>?",cutoff("packets")),top:rows("SELECT username,count(*) n FROM relay_receipts JOIN names ON fingerprint=sender WHERE expires>? AND sender IS NOT ? GROUP BY sender ORDER BY n DESC LIMIT 5",cutoff("top"),root)});
     if(op==="audit")return result({items:rows("SELECT a.username actor,t.username target,change,stamp FROM staff_log LEFT JOIN names a ON a.fingerprint=actor LEFT JOIN names t ON t.fingerprint=target ORDER BY staff_log.rowid DESC LIMIT 40")});
     if(op==="roster")return result({items:rows("SELECT username,COALESCE(t.title,'') badge,CASE WHEN n.fingerprint=? THEN 'sysadmin' ELSE role END role,CASE WHEN n.fingerprint=? THEN 5 ELSE clearance END level FROM names n LEFT JOIN personnel p ON p.fingerprint=n.fingerprint LEFT JOIN badge_assignments a ON a.owner=n.fingerprint LEFT JOIN badge_titles t ON t.id=a.title_id WHERE n.fingerprint=? OR role!='user' OR t.id IS NOT NULL ORDER BY username LIMIT 100",root,root,root)});
     if(op==="reports"||op==="council"){
-      if(op==="council" && rank[actor.role]<4)return deny();
-      return result({items:rows("SELECT id,username,detail,stamp FROM tickets JOIN names ON fingerprint=actor WHERE kind=? ORDER BY stamp LIMIT 12",op==="reports"?"report":"o5")});
+      if(rank[actor.role]<4)return deny();
+      return result({items:rows("SELECT t.id,n.username,t.detail,t.stamp,u.username AS subject FROM tickets t JOIN names n ON n.fingerprint=t.actor LEFT JOIN profile_reports p ON p.id=t.id LEFT JOIN names u ON u.fingerprint=p.target WHERE t.kind=? ORDER BY t.stamp LIMIT 12",op==="reports"?"report":"o5")});
     }
     if(op==="close"){
       const item=rows("SELECT kind,actor FROM tickets WHERE id=?",arg)[0];
-      if(!item || (item.kind==="o5" && rank[actor.role]<4))return deny();
+      if(!item || rank[actor.role]<4)return deny();
+      sql.exec("UPDATE profile_reports SET closed=1 WHERE id=?",arg);
       sql.exec("INSERT INTO helper_mail VALUES(?,?,NULL,?,?)",nonce,item.actor,item.kind==="o5"?"Обращение в Совет O5 закрыто":"Ваша жалоба закрыта администрацией",now);
       sql.exec("DELETE FROM tickets WHERE id=?",arg);
       logAction(data);return result({ok:true});
@@ -388,6 +411,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
         sql.exec("DELETE FROM badge_assignments WHERE owner=?",recipient);
         sql.exec("DELETE FROM badge_hidden WHERE owner=?",recipient);
         sql.exec("DELETE FROM personnel WHERE fingerprint=?",recipient);
+        sql.exec("DELETE FROM tickets WHERE id IN (SELECT id FROM profile_reports WHERE target=?)",recipient);
+        sql.exec("DELETE FROM profile_reports WHERE target=? OR actor=?",recipient,recipient);
+        sql.exec("DELETE FROM last_visit WHERE owner=?",recipient);
         sql.exec("DELETE FROM tickets WHERE actor=?",recipient);
         sql.exec("DELETE FROM names WHERE fingerprint=?",recipient);
         logAction("erase");return result({ok:true});
@@ -465,11 +491,17 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null){
   }
   if(action==="poll" || action==="quiet"){
    reconcileInvites(sender);
-   if(action==="poll") sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
+   if(action==="poll" && sender!==root){
+    if(root){
+      const ip=typeof clientIp==="string" && /^[0-9a-f:.]{2,45}$/i.test(clientIp)?clientIp:null;
+      sql.exec("INSERT INTO last_visit VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,ip=excluded.ip WHERE last_visit.stamp<=excluded.stamp-10000 OR last_visit.ip IS NOT excluded.ip",sender,now,ip);
+    }
+    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
+   }
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
-   const online=accepted.filter(peer=>sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
+   const online=accepted.filter(peer=>peer!==root && sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
    const bans={};
    for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;

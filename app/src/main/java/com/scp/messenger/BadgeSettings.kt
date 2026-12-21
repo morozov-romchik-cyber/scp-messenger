@@ -30,7 +30,7 @@ internal fun badgeRights(role:String)=when(role){
         busy=false
     }
     LaunchedEffect(uid,badgeRefresh){sync("mybadge")}
-    Text("Статус сети, должность и допуск видны всем пользователям мессенджера.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
+    Text("Должность и допуск видны всем. Статус SYSADMIN скрыт. Администраторы видят последнее подключение и IP остальных пользователей до 30 дней.",style=MaterialTheme.typography.bodySmall,color=Color.LightGray)
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(error.isNotBlank()){
         Text(error,color=Color.White)

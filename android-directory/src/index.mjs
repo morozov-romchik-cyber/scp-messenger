@@ -26,6 +26,11 @@ export class Registry extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS personnel (fingerprint TEXT PRIMARY KEY, role TEXT NOT NULL, clearance INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)");
     initSignals(this.sql);
     initRelay(this.sql);
+    const root=ownerFingerprint(env.ADMIN_FINGERPRINT);
+    if(root){
+      this.sql.exec("DELETE FROM last_visit WHERE owner=?",root);
+      this.sql.exec("DELETE FROM relay_presence WHERE owner=?",root);
+    }
   }
   async fetch(request) {
     const url=new URL(request.url);
@@ -40,7 +45,7 @@ export class Registry extends DurableObject {
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;
       try {body=await smallJson(request,190000);} catch {return json({error:"invalid_request"},400);}
-      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),ownerFingerprint(this.env.ADMIN_FINGERPRINT));
+      const response=await handleRelay(this.sql,fn=>this.state.storage.transactionSync(fn),body,Date.now(),ownerFingerprint(this.env.ADMIN_FINGERPRINT),request.headers.get("CF-Connecting-IP"));
       if(await this.state.storage.getAlarm()===null) await this.state.storage.setAlarm(Date.now()+120000);
       if(response.body?.rtcAllowed===true && body.action==="staff" && body.data==="rtcconfig"){
         const {TURN_KEY_ID,TURN_API_TOKEN}=this.env;

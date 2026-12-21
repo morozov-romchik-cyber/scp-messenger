@@ -20,14 +20,14 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text("Закрыть")}})
 }
 
-@Composable private fun DispatchForm(uid:String,op:String){
+@Composable private fun DispatchForm(uid:String,op:String,target:String?=null){
     var body by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     val broadcast=op=="alert"
-    Text(if(broadcast)"Все пользователи при подключении за следующие 24 часа увидят последнее объявление." else "Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней.")
+    Text(if(target!=null)"Укажите причину. Администрация увидит ваше имя и текст жалобы. Хранение до 30 дней." else if(broadcast)"Все пользователи при подключении за следующие 24 часа увидят последнее объявление." else "Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней.")
     OutlinedTextField(body,{body=it.take(200).filterNot { c->c.isISOControl() }},enabled=!busy,label={Text("Текст · "+body.length+"/200")})
     Button(enabled=!busy && body.isNotBlank(),onClick={confirm=true}){Text(if(broadcast)"Отправить всем" else "Отправить")}
     Text(status)
@@ -35,7 +35,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         Button(onClick={
             confirm=false;busy=true
             scope.launch {
-                runCatching {withContext(Dispatchers.IO){personnel(uid,null,packet(op,body))}}
+                runCatching {withContext(Dispatchers.IO){personnel(uid,target,packet(op,body))}}
                     .onSuccess{body="";status="Отправлено"}.onFailure{status=it.message.orEmpty()}
                 busy=false
             }
@@ -121,6 +121,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                     if(op=="roster" && row.optString("badge").isNotBlank())RolePlate(row.optString("role"),row.optString("badge"))
                     if(op=="roster")Text(row.optString("role").uppercase()+" • L"+row.optInt("level"))
                     else {
+                        if(!row.isNull("subject"))Text("На @"+row.getString("subject"))
                         Text(row.optString("detail"))
                         TextButton(onClick={close=row.getString("id")}){Text("Закрыть обращение")}
                     }
@@ -236,4 +237,64 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             busy=false
         }
     }){Text("Обнулить")}},dismissButton={TextButton(onClick={mode=""}){Text("Отмена")}})
+}
+
+@Composable internal fun ProfileReport(uid:String,peer:String,name:String){
+    var show by remember(peer){mutableStateOf(false)}
+    TextButton(onClick={show=true}){Text("Пожаловаться")}
+    if(show)AlertDialog(onDismissRequest={show=false},title={Text("Жалоба на @$name")},
+        text={Column{DispatchForm(uid,"report",peer)}},
+        confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
+}
+
+@Composable internal fun ProfileReview(uid:String,peer:String){
+    var cursor by remember(uid,peer){mutableLongStateOf(0L)}
+    var page by remember(uid,peer){mutableStateOf<JSONObject?>(null)}
+    var expanded by remember(uid,peer){mutableStateOf(false)}
+    var attempt by remember(uid,peer){mutableIntStateOf(0)}
+    var failed by remember(uid,peer){mutableStateOf(false)}
+    LaunchedEffect(uid,peer,expanded,cursor,attempt){
+        page=null
+        failed=false
+        if(expanded){
+            try{
+                page=withContext(Dispatchers.IO){personnel(uid,peer,"dossier:$cursor")}
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){failed=true}
+        }
+    }
+    TextButton(onClick={page=null;expanded=!expanded;cursor=0L}){
+        Text(if(expanded)"Скрыть служебные данные" else "Подключение и жалобы")
+    }
+    if(!expanded)return
+    if(failed){
+        Text("Данные недоступны. Проверьте права и подключение.")
+        TextButton(onClick={attempt++}){Text("Повторить")}
+        return
+    }
+    val data=page
+    if(data==null){LinearProgressIndicator(Modifier.fillMaxWidth());return}
+    val fmt=remember{java.text.DateFormat.getDateTimeInstance()}
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Последний раз в сети",style=MaterialTheme.typography.labelMedium)
+        Text(if(data.has("lastSeen"))fmt.format(java.util.Date(data.getLong("lastSeen"))) else "Нет данных")
+        Text("IP  ·  "+if(data.isNull("ip"))"Нет данных" else data.getString("ip"))
+        HorizontalDivider()
+        Text("Жалобы за 30 дней",style=MaterialTheme.typography.titleMedium)
+        val rows=data.getJSONArray("items")
+        if(rows.length()==0)Text("Жалоб нет")
+        for(i in 0 until rows.length()){
+            val item=rows.getJSONObject(i)
+            OutlinedCard(Modifier.fillMaxWidth()){
+                Column(Modifier.padding(10.dp)){
+                    Text("@"+item.optString("username","—")+"  ·  "+if(item.optInt("closed")==1)"Закрыта" else "Открыта")
+                    Text(fmt.format(java.util.Date(item.getLong("stamp"))),style=MaterialTheme.typography.bodySmall)
+                    Text(item.optString("detail"))
+                }
+            }
+        }
+        val next=data.optLong("next")
+        if(next>0)TextButton(onClick={page=null;cursor=next}){Text("Следующие жалобы")}
+        if(cursor!=0L)TextButton(onClick={page=null;cursor=0L}){Text("К последним жалобам")}
+    }
 }
