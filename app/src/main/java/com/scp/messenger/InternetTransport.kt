@@ -247,6 +247,8 @@ internal class InternetTransport(
     }
     fun reconnect() {
         nextPoll=0L
+        idlePolls=0
+        directPending.clear()
         retryAfter.clear()
         receiptRetry.clear()
     }

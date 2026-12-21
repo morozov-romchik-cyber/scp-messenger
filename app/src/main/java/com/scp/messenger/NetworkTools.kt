@@ -72,6 +72,8 @@ internal fun banLabel(until:Long)=when(until){
     var deadline by remember(feed){mutableLongStateOf(0L)}
     var problem by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
+    var reading by remember{mutableStateOf(false)}
+    var generation by remember{mutableIntStateOf(0)}
     var refresh by remember{mutableIntStateOf(0)}
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
@@ -82,10 +84,15 @@ internal fun banLabel(until:Long)=when(until){
     fun request(action:String){
         if(busy)return
         val submitted=field
-        busy=true;problem=""
-        if(action=="feeds")canCreate=null
+        val readOnly=action=="feeds" || action.startsWith("read:")
+        val ticket=++generation
+        reading=readOnly
+        busy=!readOnly
+        problem=""
         scope.launch {
-            runCatching {withContext(Dispatchers.IO){personnel(uid,null,action)}}.onSuccess { result->
+            try {
+                val result=withContext(Dispatchers.IO){personnel(uid,null,action)}
+                if(ticket!=generation)return@launch
                 if(action.startsWith("create:") && result.optString("id").isNotBlank()){
                     feed=JSONObject().put("id",result.optString("id")).put("title",title.trim()).put("mine",1)
                     title="";field=""
@@ -100,17 +107,52 @@ internal fun banLabel(until:Long)=when(until){
                     }
                     profile=result.optJSONObject("profile")
                     profile?.let{deadline=android.os.SystemClock.elapsedRealtime()+(it.optLong("expires")-it.optLong("serverTime")).coerceAtLeast(0)}
-                    val list=result.getJSONArray("items")
-                    entries=List(list.length()){list.getJSONObject(it)}
+                    if(!result.optBoolean("listUnavailable")){
+                        val list=result.getJSONArray("items")
+                        entries=List(list.length()){list.getJSONObject(it)}
+                    }
                 }
                 else {if(action.startsWith("post:"))buttons=emptyList();if(field==submitted)field="";title="";refresh++}
-            }.onFailure {problem=if(action=="feeds")"Список каналов не загружен. "+it.message.orEmpty() else if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
-            busy=false
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                if(ticket==generation){
+                    val detail=e.message ?: "Нет ответа от сервера"
+                    problem=if(readOnly)"Не удалось обновить данные. $detail" else detail
+                }
+            } finally {
+                if(ticket==generation){busy=false;reading=false}
+            }
         }
     }
     fun encoded(value:String=field)=Base64.getUrlEncoder().withoutPadding().encodeToString(value.trim().toByteArray())
-    fun back(){if(feed==null || linkedId!=null)exit() else if(!busy){feed=null;field=""}}
+    fun back(){
+        generation++
+        busy=false
+        reading=false
+        if(feed==null || linkedId!=null)exit() else {feed=null;field="";problem=""}
+    }
     LaunchedEffect(id,refresh){request(if(id==null)"feeds" else "read:"+id)}
+    val route by DirectoryRoute.changes.collectAsState()
+    val initialRoute=remember{route}
+    LaunchedEffect(route){
+        if(route!=initialRoute){
+            delay(850)
+            snapshotFlow{busy}.first{!it}
+            if(!DirectoryRoute.offline)refresh++
+        }
+    }
+    // DNS resolution may outlive a socket timeout. Discard late reads.
+    LaunchedEffect(generation){
+        if(reading || busy){
+            delay(if(reading)9000L else 18000L)
+            if(reading || busy){
+                generation++
+                reading=false
+                problem=if(busy)"Сервер не подтвердил действие. Обновите данные перед повторной отправкой." else "Сервер не ответил. Проверьте сеть и нажмите «Обновить»."
+                busy=false
+            }
+        }
+    }
     LaunchedEffect(id,deadline){
         if(id!=null && deadline>0){
             delay((deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
@@ -122,7 +164,7 @@ internal fun banLabel(until:Long)=when(until){
     LaunchedEffect(id){
         if(id!=null)while(isActive){
             delay(45000)
-            if(MessageAlerts.resumed && !busy && !show && problem.isEmpty())refresh++
+            if(MessageAlerts.resumed && !busy && !reading && !show && problem.isEmpty())refresh++
         }
     }
     ChatWindow({back()}){
@@ -140,9 +182,9 @@ internal fun banLabel(until:Long)=when(until){
                             Text(profile?.optString("title") ?: feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
                         }
-                        IconButton(enabled=!busy,onClick={refresh++}){Icon(Icons.Default.Refresh,"Обновить",tint=Color.White)}
+                        IconButton(enabled=!busy && !reading,onClick={refresh++}){Icon(Icons.Default.Refresh,"Обновить",tint=Color.White)}
                     }
-                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
                     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)){
                         Icon(
@@ -198,14 +240,14 @@ internal fun banLabel(until:Long)=when(until){
                                 Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }
-                    }else Text(if(profile!=null)"Только чтение" else if(busy)"Загрузка…" else "Обновите канал",
+                    }else Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
                         Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
                 if(show)AlertDialog(onDismissRequest={show=false},title={Text(profile?.optString("title") ?: feed?.optString("title").orEmpty())},text={
                     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         TerminalCode("SCP FOUNDATION  //  CHANNEL")
                         val p=profile
-                        if(p==null)Text(if(busy)"Загрузка…" else "Обновите канал и сервер")
+                        if(p==null)Text(if(busy || reading)"Загрузка…" else "Обновите канал и сервер")
                         else{
                             if(owner)CommunityEditor(p.optString("avatar"),null,!busy){_,image->
                                 request("avatar:$id:"+image.ifEmpty{"-"})
@@ -256,10 +298,10 @@ internal fun banLabel(until:Long)=when(until){
                 Column(Modifier.fillMaxSize().padding(12.dp)){
                     Row {
                         TextButton(onClick={back()}){Text("Назад")}
-                        TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
+                        TextButton(enabled=!busy && !reading,onClick={refresh++}){Text("Обновить")}
                     }
                     Text("Каналы",style=MaterialTheme.typography.titleLarge)
-                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem)
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
@@ -268,7 +310,7 @@ internal fun banLabel(until:Long)=when(until){
                                 OutlinedTextField(field,{if(it.length<=48)field=it},enabled=!busy,label={Text("Код канала")})
                                 Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
                                 if(canCreate!=false){
-                                    if(canCreate==null && !busy)Text("Допуск проверит сервер при создании канала.")
+                                    if(canCreate==null && !busy && !reading)Text("Допуск проверит сервер при создании канала.")
                                     if(canCreate==true && clearance>0)Text("Серверный допуск L$clearance")
                                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                                     OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
@@ -278,7 +320,7 @@ internal fun banLabel(until:Long)=when(until){
                         }
                         items(visibleRows.size){ i->
                             val row=visibleRows[i]
-                            OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={field="";feed=row}){Text(row.optString("title"))}
+                            OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={generation++;reading=false;field="";feed=row}){Text(row.optString("title"))}
                         }
                     }
                 }

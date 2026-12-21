@@ -65,13 +65,26 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         val reconnect=java.util.concurrent.atomic.AtomicBoolean(false)
         val callback=object: android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network:android.net.Network) {
+                DirectoryRoute.update(network)
                 reconnect.set(true)
                 wake.trySend(Unit)
             }
+            override fun onLost(network:android.net.Network){
+                DirectoryRoute.update(null,network)
+                wake.trySend(Unit)
+            }
         }
-        runCatching { networks?.registerDefaultNetworkCallback(callback) }
+        val watching=runCatching {
+            networks?.registerDefaultNetworkCallback(callback)
+            networks!=null
+        }.getOrDefault(false)
         try {
             while (currentCoroutineContext().isActive && expelled.value==0L) {
+                if(watching && DirectoryRoute.offline){
+                    view.value=view.value.copy(status="Нет сети. Ожидаем подключения.",online=emptySet())
+                    withTimeoutOrNull(5000L){wake.receive()}
+                    continue
+                }
                 val pause = try {
                     val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
                     if (reconnect.getAndSet(false)) relay.reconnect()

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 
 internal fun personnel(id:String,target:String?,action:String):JSONObject {
     return try { staffRequest(id,target,action) } catch(e:IllegalStateException){
-        if(e.cause !is java.net.SocketTimeoutException || action !in setOf("inspect","mybadge","badges"))throw e
+        if(e.cause !is java.io.InterruptedIOException || action !in setOf("inspect","mybadge","badges"))throw e
         staffRequest(id,target,action)
     }
 }
