@@ -365,6 +365,7 @@ internal fun banLabel(until:Long)=when(until){
                             }
                             Text("Публикации · "+p.optInt("posts"))
                             ChannelSettings218(id,p,owner,busy,totals,::request)
+                            if(owner)BotBinding(uid,id)
                             HorizontalDivider()
                             Button(modifier=Modifier.fillMaxWidth(),onClick={
                                 if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++

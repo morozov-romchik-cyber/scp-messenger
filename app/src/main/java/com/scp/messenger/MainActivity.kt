@@ -729,6 +729,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (tab == 0) {
                             GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
                             HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
+                            BotFather(session.uid)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))

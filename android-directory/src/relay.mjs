@@ -1,3 +1,4 @@
+import {initBots,botStaff,welcomeBot,moderated} from "./bots.mjs";
 import { derToRaw } from "./protocol.mjs";
 const fp=/^[0-9a-f]{64}$/;
 export function ownerFingerprint(value) {
@@ -29,6 +30,7 @@ export function publicBadge(sql,owner,root){
  return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
 }
 export function initRelay(sql){
+ initBots(sql);
  sql.exec("CREATE TABLE IF NOT EXISTS policies(owner TEXT PRIMARY KEY,mask INTEGER,expires INTEGER,prior TEXT,level INTEGER,label TEXT,previousMask INTEGER)");
  sql.exec("CREATE INDEX IF NOT EXISTS policy_expiry ON policies(expires)");
  sql.exec("CREATE TABLE IF NOT EXISTS controls(id INTEGER PRIMARY KEY,paused INTEGER,threshold INTEGER,minutes INTEGER)");
@@ -114,6 +116,7 @@ export function purgeRelay(sql,now,nonceOwner=null){
    if(p.previousMask===null)sql.exec("DELETE FROM policies WHERE owner=?",p.owner);
    else sql.exec("UPDATE policies SET mask=?,expires=NULL WHERE owner=?",p.previousMask,p.owner);
  }
+ if(!nonceOwner)sql.exec("DELETE FROM bot_events WHERE stamp<=?",now-86400000);
  if(!nonceOwner)sql.exec("DELETE FROM traces WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM helper_mail WHERE stamp<=?",now-86400000);
  sql.exec("DELETE FROM access_codes WHERE expires<=?",now);
@@ -134,7 +137,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -217,6 +220,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
     const deny=()=>result({error:"forbidden"},403);
+    if(op==="bot")return sender===recipient?botStaff(sql,sender,arg,now):deny();
     if(op==="alias" && sender===recipient){
       const note=decodeNote(arg);
       if(!note||note.length>64)return result({error:"invalid"},400);
@@ -315,6 +319,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     const flags=f=>owns(f)?3:rows("SELECT coalesce(flags,3) bits FROM editors LEFT JOIN privileges USING(feed,person) JOIN subscribers s ON s.feed=editors.feed AND s.owner=person WHERE editors.feed=? AND person=?",f,sender)[0]?.bits??0;
     const rules=f=>rows("SELECT * FROM channel_rules WHERE feed=?",f)[0]??{mode:"private",slow:0,filtering:0,verified:0};
     function subscribe(f,person){
+      if(!rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",f,person).length)welcomeBot(sql,f,person,now);
       sql.exec("INSERT OR IGNORE INTO subscribers VALUES(?,?)",f,person);
       sql.exec("INSERT OR IGNORE INTO arrivals VALUES(?,?,?)",f,person,now);
       sql.exec("DELETE FROM applicants WHERE feed=? AND person=?",f,person);
@@ -386,6 +391,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           let body;
           try{body=new TextDecoder("utf-8",{fatal:true}).decode(bytes(act.slice(7).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{}
           if(!body||body.length>200)return result({error:"invalid"},400);
+          if(moderated(sql,arg,body))return result({error:"bot_filter"},400);
           const policy=rules(arg);
           if(policy.filtering && /(?:^|[^а-яё])(?:ху[йеяию]|пизд|бля[дт]|еб[ауё]|ёб|сука|мудак)/iu.test(body))return result({error:"language"},400);
           if(policy.slow && rows("SELECT 1 FROM last_reply WHERE feed=? AND person=? AND stamp>?",arg,sender,now-policy.slow*1000).length)return result({error:"slow"},429);
@@ -681,6 +687,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(sender===recipient||recipient===root||rank[actor.role]<=rank[old.role])return result({error:"forbidden"},403);
       if(op==="erase"){
         if(sender!==root)return deny();
+        sql.exec("DELETE FROM bot_events WHERE person=? OR handle IN (SELECT handle FROM bots WHERE owner=?)",recipient,recipient);
+        sql.exec("DELETE FROM bot_channels WHERE handle IN (SELECT handle FROM bots WHERE owner=?)",recipient);
+        sql.exec("UPDATE bots SET secret=NULL WHERE owner=?",recipient);
         for(const table of ["policies","traces","appeals"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("INSERT OR IGNORE INTO removed_accounts VALUES(?)",recipient);
         for(const table of ["relay_items","relay_receipts","relay_links"])sql.exec("DELETE FROM "+table+" WHERE sender=? OR recipient=?",recipient,recipient);

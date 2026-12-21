@@ -1,3 +1,4 @@
+import {digest,botApi} from "./bots.mjs";
 import { metered } from "./meter.mjs";
 import updates from "../../app/src/main/assets/update_history.json";
 import { DurableObject } from "cloudflare:workers";
@@ -44,6 +45,15 @@ export class Registry extends DurableObject {
       if (!row) return json({error:"not_found"},404);
       purgeRelay(this.sql,Date.now());
       return json({...row,...publicBadge(this.sql,row.fingerprint,ownerFingerprint(this.env.ADMIN_FINGERPRINT))});
+    }
+    if(request.method==="POST" && url.pathname==="/v1/bot"){
+      const token=request.headers.get("Authorization")?.match(/^Bearer (scpb_[a-f0-9]{64})$/)?.[1];
+      if(!token)return json({error:"unauthorized"},401);
+      let body;
+      try{body=await smallJson(request,16384)}catch{return json({error:"invalid_request"},400)}
+      const hash=await digest(token);
+      const response=this.state.storage.transactionSync(()=>botApi(this.sql,hash,body,Date.now()));
+      return json(response.body,response.status);
     }
     if(request.method==="POST" && url.pathname==="/v1/relay") {
       let body;
@@ -123,7 +133,7 @@ export default {
     if(request.method==="GET" && url.pathname==="/v1/updates"){
       return json({items:[...updates].sort((a,b)=>b.code-a.code).slice(0,6)});
     }
-    if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&["/v1/claim","/v1/signal","/v1/relay"].includes(url.pathname)))) return json({error:"not_found"},404);
+    if(!((request.method==="GET"&&url.pathname==="/v1/lookup")||(request.method==="POST"&&["/v1/claim","/v1/signal","/v1/relay","/v1/bot"].includes(url.pathname)))) return json({error:"not_found"},404);
     try{
       return await env.REGISTRY.get(env.REGISTRY.idFromName("scp-global-v1")).fetch(request);
     }catch(error){
