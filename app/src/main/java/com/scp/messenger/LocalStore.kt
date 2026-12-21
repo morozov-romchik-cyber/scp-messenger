@@ -100,6 +100,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
         if(!db.isReadOnly){
+            db.execSQL("CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,deadline INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS deadlines ON timers(deadline)")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_timer AFTER DELETE ON messages BEGIN DELETE FROM timers WHERE id=OLD.id; END")
+            db.execSQL("CREATE TABLE IF NOT EXISTS drafts(peer TEXT PRIMARY KEY,content TEXT NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS seen_media(id TEXT PRIMARY KEY)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_media AFTER DELETE ON messages WHEN OLD.kind='file' BEGIN DELETE FROM seen_media WHERE id=OLD.id; END")
         }
@@ -206,7 +210,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val timed=peer!="local-favorites" && !forwarded
         if(timed)checkInterval()
         require(peer.isNotBlank() && body.isNotBlank() && (reply == null || reply.peer == peer))
-        val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", replyTo = reply?.id, replyPreview = reply?.body?.take(160), forwarded = forwarded)
+        val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), forwarded = forwarded)
         check(insert(message)) { "Не удалось сохранить сообщение" }
         if(timed)lastText=android.os.SystemClock.elapsedRealtime()
         return message
@@ -238,7 +242,19 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             blob?.let { put("blob_ref",it.first); put("blob_peer",it.second) }
             if (source != null) put("source", source)
         }
-        val inserted = writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        val deadline=if(message.kind=="text")message.style6().until else 0L
+        val db=writableDatabase
+        if(deadline>0)db.beginTransaction()
+        val inserted=try{
+            val ok=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1L
+            if(deadline>0){
+                if(ok)db.execSQL("INSERT INTO timers VALUES(?,?)",arrayOf<Any>(message.id,deadline))
+                if(ok && deadline<=System.currentTimeMillis())hide(message.copy(body=""),"hidden")
+                db.setTransactionSuccessful()
+            }
+            ok
+        }finally{if(deadline>0)db.endTransaction()}
+        if(deadline>0 && deadline<=System.currentTimeMillis())return inserted
         if (inserted && !message.outgoing && message.kind in setOf("text","file") && message.state != "revoked") {
             alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,message.peer) } }
         }
@@ -301,7 +317,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         val (hash, size) = scanOriginal(uri,peer!="local-favorites")
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
-            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.body?.take(160), caption = caption)
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())
         check(insert(message, encrypted)) { "Не удалось сохранить ссылку на файл" }
@@ -761,9 +777,31 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body)).display) } }
     }
     internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
-    fun history(peer: String): List<LocalMessage> = read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer))
+    fun draft(peer:String):String=readableDatabase.rawQuery("SELECT content FROM drafts WHERE peer=?",arrayOf(peer)).use{
+        if(it.moveToFirst())cipher.decrypt("draft",peer,it.getString(0)) else ""
+    }
+    fun saveDraft(peer:String,value:String){
+        if(value.isEmpty())writableDatabase.delete("drafts","peer=?",arrayOf(peer))
+        else writableDatabase.execSQL("INSERT OR REPLACE INTO drafts VALUES(?,?)",arrayOf(peer,cipher.encrypt("draft",peer,value)))
+    }
+    @Synchronized fun expireNotes():Boolean{
+        val db=writableDatabase
+        val now=System.currentTimeMillis()
+        val due=db.rawQuery("SELECT id FROM timers WHERE deadline<=?",arrayOf(now.toString())).use{it.moveToFirst()}
+        if(!due)return false
+        db.beginTransaction()
+        try{
+            db.rawQuery("SELECT m.id,m.peer FROM messages m JOIN timers t ON m.id=t.id WHERE t.deadline<=? AND m.kind='text'",arrayOf(now.toString())).use{
+                while(it.moveToNext())hide(LocalMessage(it.getString(0),it.getString(1),"",false,0L,"hidden"),"hidden")
+            }
+            db.delete("timers","deadline<=?",arrayOf(now.toString()))
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+        return true
+    }
+    fun history(peer: String): List<LocalMessage> { expireNotes();return read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer)) }
 
-    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer))
+    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer)).filter{it.kind!="text" || it.style6().until.let{t->t==0L || t>System.currentTimeMillis()}}
 
     fun receiveText(item: LocalMessage): Boolean {
         require(!item.outgoing && item.kind == "text")
@@ -810,7 +848,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     private fun hide(item: LocalMessage, state: String) {
-        if(item.kind=="text" && item.body.isNotBlank() && alertAccount?.let { MessageAlerts.prefs(app,it).getBoolean("trash",false) }==true){
+        if(item.kind=="text" && item.body.isNotBlank() && item.style6().until==0L && alertAccount?.let { MessageAlerts.prefs(app,it).getBoolean("trash",false) }==true){
             trashTable(writableDatabase)
             writableDatabase.execSQL("INSERT OR IGNORE INTO local_trash VALUES(?,?,?,?)",arrayOf<Any>(item.id,item.peer,cipher.encrypt("trash-"+item.id,item.peer,item.body),System.currentTimeMillis()))
         }
@@ -941,3 +979,29 @@ internal const val VIDEO_BLOCK = 88000
 internal fun LocalMessage.isRoundClip() = kind == "file" && !linked && size in 1L..32000000L &&
     body.matches(Regex("round-[0-9]+[.]mp4"))
 
+
+internal val scpStickers=listOf("☣️","👁️","🛸","👽","🧪","🕵️","🚨","🗿","💀","🖤","🔥","👻")
+internal data class NoteStyle(val text:String,val hidden:Boolean=false,val sticker:Boolean=false,val until:Long=0){
+    fun wire():String{
+        val value=if(hidden||sticker||until>0||text.startsWith("[scp6:"))
+            "[scp6:"+(if(hidden)"h" else if(sticker)"s" else "t")+":"+until+"]"+text else text
+        require(value.toByteArray().size<=LanTransport.MAX_BYTES){"Слишком длинное сообщение"}
+        return value
+    }
+}
+private val noteHeader=Regex("^\\[scp6:([hst]):([0-9]{1,14})\\]")
+internal fun noteStyle(raw:String):NoteStyle {
+    val h=noteHeader.find(raw)?:return NoteStyle(raw)
+    val text=raw.substring(h.value.length)
+    return NoteStyle(text,h.groupValues[1]=="h",h.groupValues[1]=="s" && text in scpStickers,h.groupValues[2].toLong())
+}
+internal fun LocalMessage.style6()=noteStyle(if(kind=="file")caption else body)
+internal fun LocalMessage.summary6():String{
+    val m=style6()
+    return when{
+        m.hidden->"Спойлер"
+        m.until>0->"Исчезающее сообщение"
+        kind=="file"->m.text.ifBlank{body}
+        else->m.text
+    }
+}

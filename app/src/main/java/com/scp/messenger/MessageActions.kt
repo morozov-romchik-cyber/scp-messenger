@@ -30,7 +30,7 @@ internal fun MessageActionsDialog(item: LocalMessage, onClose: ()->Unit, onReply
                     LocalStore.REACTIONS.drop(4).forEach { emoji -> ReactionButton(emoji,item.reaction==emoji) { onReact(emoji) } }
                 }
                 HorizontalDivider(color = Color.DarkGray)
-                val copyText=if(item.kind=="file")item.caption.ifBlank{item.body} else item.body
+                val copyText=item.style6().text.ifBlank{if(item.kind=="file")item.body else ""}
                 if(item.state !in setOf("hidden","revoked") && item.kind in setOf("text","file") && copyText.isNotBlank())
                     ActionRow(Icons.Default.ContentCopy,"Копировать"){copyMessage(clipboardContext,copyText);onClose()}
                 ActionRow(Icons.Default.Reply,tr("Ответить"),onReply)

@@ -491,6 +491,61 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     val activeChatId = selectedChat?.id
+    val shelves=remember(session.uid){context.getSharedPreferences("folders-"+session.uid,0)}
+    var folder by remember(session.uid){mutableStateOf("")}
+    var layoutRevision by remember{mutableIntStateOf(0)}
+    var organizing by remember{mutableStateOf("")}
+    var tools by remember(activeChatId){mutableStateOf(false)}
+    var mask by remember(activeChatId){mutableStateOf(false)}
+    var sticker by remember(activeChatId){mutableStateOf(false)}
+    var lifetime by remember(activeChatId){mutableLongStateOf(0L)}
+    var photoMask by remember(pendingAttachment){mutableStateOf(false)}
+    val drafts=remember(store){mutableStateMapOf<String,String>()}
+    val writes=remember(store){kotlinx.coroutines.channels.Channel<Pair<String,String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)}
+    LaunchedEffect(store){
+        for((peer,text) in writes){
+            if(drafts[peer]!=text)continue
+            delay(110L)
+            if(drafts[peer]!=text)continue
+            val saved=withContext(Dispatchers.IO){runCatching{store.saveDraft(peer,text)}}
+            if(saved.isFailure)storageError="Черновик не сохранён"
+        }
+    }
+    fun draft(peer:String,text:String){
+        if(selectedChat?.id==peer)shelves.edit().putBoolean("hide-$peer",text.isNotEmpty() && mask).putBoolean("sticker-$peer",text.isNotEmpty() && sticker).putLong("ttl-$peer",if(text.isEmpty())0L else lifetime).apply()
+        drafts[peer]=text
+        writes.trySend(peer to text)
+    }
+    LaunchedEffect(activeChatId){
+        val peer=activeChatId?:return@LaunchedEffect
+        mask=shelves.getBoolean("hide-$peer",false)
+        sticker=shelves.getBoolean("sticker-$peer",false)
+        lifetime=shelves.getLong("ttl-$peer",0L)
+        val restored=drafts[peer]?:withContext(Dispatchers.IO){runCatching{store.draft(peer)}.getOrDefault("")}
+        if(selectedChat?.id==peer && editingItem==null && message.isEmpty()){
+            message=drafts[peer]?:restored
+            if(message.isEmpty()){mask=false;sticker=false;lifetime=0L}
+        }
+    }
+    LaunchedEffect(store){
+        while(true){
+            if(withContext(Dispatchers.IO){runCatching{store.expireNotes()}.getOrDefault(false)})historyRevision++
+            delay(1000L)
+        }
+    }
+    if(organizing.isNotEmpty()){
+        val peer=organizing
+        var name by remember(peer){mutableStateOf(shelves.getString("folder-$peer","").orEmpty())}
+        var pinned by remember(peer){mutableStateOf(shelves.getBoolean("pin-$peer",false))}
+        AlertDialog(onDismissRequest={organizing=""},title={Text("Организация чата")},text={Column{
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(pinned,{pinned=it});Text("Закрепить наверху")}
+            OutlinedTextField(name,{name=it.take(24)},singleLine=true,label={Text("Название папки")})
+            Text("Одинаковые названия объединяют чаты. Очистите поле, чтобы убрать чат из папки.",fontSize=12.sp)
+        }},confirmButton={TextButton(onClick={
+            shelves.edit().putBoolean("pin-$peer",pinned).putString("folder-$peer",name.trim()).apply()
+            layoutRevision++;folder="";organizing=""
+        }){Text("Сохранить")}},dismissButton={TextButton(onClick={organizing=""}){Text("Отмена")}})
+    }
     LaunchedEffect(activeChatId) {
         if (activeChatId != null && activeChatId != FAVORITES_ID) session.profile(activeChatId)
     }
@@ -640,7 +695,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 ) { tab ->
                 val search = if (tab == 1) query.trim().removePrefix("@") else ""
                 val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
-                val shownTrusted = trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) }
+                val folders=remember(trusted,layoutRevision){trusted.associate{it.id to shelves.getString("folder-"+it.id,"").orEmpty()}}
+                val shownTrusted = trusted.filter { (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -706,6 +762,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в интернете или в сети Wi-Fi" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if(tab==0 && (folder.isNotEmpty() || folders.values.any{it.isNotBlank()})){
+                            androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                items((listOf("")+folders.values).distinct()){f->FilterChip(selected=f==folder,onClick={folder=f},label={Text(f.ifBlank{"Все"})})}
+                            }
+                        }
                         LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(shownTrusted, key = { "trusted-" + it.id }) { peer ->
                                 val online = nearby.any { it.id == peer.id } || peer.id in globalOnline
@@ -721,6 +782,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         MemberStatus(session.uid,peer.username,peer.id,online,
                                             bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
+                                    }
+                                    if(tab==0)IconButton(onClick={organizing=peer.id}){
+                                        if(shelves.getBoolean("pin-"+peer.id,false))Text("📌") else Icon(Icons.Default.MoreVert,"Папка и закрепление")
                                     }
                                     if (tab == 1) IconButton(onClick = { removing = peer }) {
                                         Icon(Icons.Default.DeleteOutline, contentDescription = tr("Удалить доверие"), tint = Muted)
@@ -885,7 +949,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Row(Modifier.fillMaxWidth().background(Card).padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                         Icon(Icons.Default.Edit,null,tint=White)
                         Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) { Text(tr("Редактировать"),fontWeight=FontWeight.Bold,color=White); Text(if(item.kind=="file") item.caption else item.body,maxLines=1,color=Muted,fontSize=12.sp) }
+                        Column(Modifier.weight(1f)) { Text(tr("Редактировать"),fontWeight=FontWeight.Bold,color=White); Text(item.summary6(),maxLines=1,color=Muted,fontSize=12.sp) }
                         IconButton(enabled=!sending,onClick={cancelEditing()}) { Icon(Icons.Default.Close,tr("Отмена")) }
                     }
                 }
@@ -895,7 +959,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(tr("Ответ на сообщение"), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text(if(reply.body.matches(Regex("round-[0-9]+[.]mp4")))"Видеосообщение" else reply.body, color = Muted, maxLines = 2, fontSize = 12.sp)
+                            Text(if(reply.body.matches(Regex("round-[0-9]+[.]mp4")))"Видеосообщение" else reply.summary6(), color = Muted, maxLines = 2, fontSize = 12.sp)
                         }
                         IconButton(onClick = { replyItem = null }) { Icon(Icons.Default.Close,tr("Отменить ответ"), tint = White) }
                     }
@@ -915,9 +979,35 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     TextButton(onClick = { voice.cancel(); voicePeer = null }) { Text(tr("Отмена")) }
                     IconButton(onClick = { finishVoice() }) { Icon(Icons.Default.Send, tr("Отправить")) }
                 } else Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if(editingItem==null){
+                        IconButton(enabled=!sending,onClick={tools=true}){
+                            if(mask || lifetime>0 || sticker)Text(if(mask)"🙈" else if(sticker)"★" else "⏳") else Icon(Icons.Default.Add,"Стикеры, спойлер и таймер")
+                        }
+                        if(tools)AlertDialog(onDismissRequest={draft(chat.id,message);tools=false},title={Text("Сообщение")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+                            Text("Стикеры SCP · выберите при пустом поле")
+                            scpStickers.chunked(4).forEach{line->
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                                    line.forEach{symbol->Text(symbol,Modifier.clickable{
+                                        if(message.isBlank()){message=symbol;sticker=true;mask=false}
+                                        else if((message+symbol).toByteArray().size<=LanTransport.MAX_BYTES){message+=symbol;sticker=false}
+                                        draft(chat.id,message);tools=false
+                                    }.padding(6.dp),fontSize=29.sp)}
+                                }
+                            }
+                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(mask,{mask=it;sticker=false});Text("Скрыть текст под спойлером")}
+                            Text("Исчезновение после отправки")
+                            listOf(0L to "Выключено",60000L to "1 минута",3600000L to "1 час",86400000L to "24 часа").forEach{(ms,label)->
+                                Row(Modifier.fillMaxWidth().clickable{lifetime=ms},verticalAlignment=Alignment.CenterVertically){
+                                    RadioButton(lifetime==ms,{lifetime=ms});Text(label)
+                                }
+                            }
+                            Text("Для таймера и спойлеров обоим нужна версия 0.2.1.6 или новее.",fontSize=12.sp)
+                        }},confirmButton={TextButton(onClick={draft(chat.id,message);tools=false}){Text("Готово")}})
+                    }
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     OutlinedTextField(value = message, onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
                         message = it
+                        if(editingItem==null){sticker=false;draft(chat.id,it)}
                         if (it.isNotBlank() && chat.id != FAVORITES_ID && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
                     } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, maxLines = 5, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
@@ -947,10 +1037,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val body = message
                         val reply = replyItem
                         val edit = editingItem
+                        val style=edit?.style6()?.copy(text=body)?:NoteStyle(body,mask,sticker,if(lifetime>0)System.currentTimeMillis()+lifetime else 0L)
                         sending = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { if(edit != null) store.editMessage(edit,body) else store.enqueue(chat.id, body, reply) } }
-                            result.onSuccess { wakeRelay.trySend(Unit); if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null } }; storageError = ""; historyRevision++ }.onFailure {
+                            val result = withContext(Dispatchers.IO) { runCatching { if(edit != null) store.editMessage(edit,style.wire()) else store.enqueue(chat.id, style.wire(), reply) } }
+                            result.onSuccess { wakeRelay.trySend(Unit); if(edit==null && (drafts[chat.id]?:body)==body)draft(chat.id,""); if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null;mask=false;sticker=false;lifetime=0L } }; storageError = ""; historyRevision++ }.onFailure {
                                 storageError = (it as? RankLimit)?.message ?: "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
                             }
                             sending = false
@@ -971,7 +1062,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     actionItem?.let { item ->
         MessageActionsDialog(item, onClose = { actionItem = null },
             onReply = { replyItem = item; actionItem = null },
-            onEdit = { if(editingItem == null) savedDraft = message; editingItem = item; message = if(item.kind=="file") item.caption else item.body; replyItem = null; actionItem = null },
+            onEdit = { if(editingItem == null) savedDraft = message; editingItem = item; message = item.style6().text; replyItem = null; actionItem = null },
             onForward = { forwardItems = listOf(item); actionItem = null },
             onSelect = { selectionIds = setOf(item.id); actionItem = null },
             onDelete = { everyone -> deleteEveryone = everyone; deleteItems = listOf(item); actionItem = null },
@@ -1008,18 +1099,19 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
+                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(photoMask,{photoMask=it});Text("Скрыть вложение под спойлером")}
                 Text(tr("Получатель скачает файл только по желанию."),color=Muted,fontSize=11.sp)
             }
         },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
             val destination=peer ?: return@TextButton
-            val caption=attachmentCaption
+            val caption=NoteStyle(attachmentCaption,photoMask)
             val name=pendingAttachmentName
             val reply=replyItem?.takeIf{it.peer==destination}
             sending=true
             scope.launch {
-                val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption,reply)}}
+                val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption.wire(),reply)}}
                 sending=false
-                result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
+                result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;if(selectedChat?.id==destination){draft(destination,"");message="";replyItem=null};historyRevision++;storageError=""}
                     .onFailure{android.widget.Toast.makeText(context,(it as? RankLimit)?.message ?: "Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
             }
         }){Text(if(sending)tr("Отправка…") else tr("Отправить"))}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text(tr("Отмена"))}})
@@ -1128,7 +1220,13 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
                     Text(message.replyPreview.orEmpty(), color = if(mine) Color.Black else White, fontSize = 11.sp, maxLines = 2)
                 }
             }
-            if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
+            val note=remember(message){message.style6()}
+            var revealed by remember(message.id,message.revision){mutableStateOf(false)}
+            if(note.until>0)Text("⏳ до "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(note.until)),fontSize=11.sp,color=if(mine)Color.DarkGray else Muted)
+            if(note.hidden && !revealed){
+                Text("░░░   Показать спойлер   ░░░",Modifier.background(Color.DarkGray,RoundedCornerShape(8.dp)).clickable{revealed=true}.padding(14.dp),color=Color.White,fontSize=13.sp)
+            }else if(note.sticker && message.kind=="text")Text(note.text,fontSize=68.sp,lineHeight=80.sp)
+            else if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
                 val ink = if (mine) Color.Black else White
                 val unavailable = message.state in setOf("file_deleted", "file_delete_pending")
                 val needsDownload = message.state in setOf("offered", "download_requested", "download_unavailable")
@@ -1146,18 +1244,18 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
                 }
             } else if(message.visual() && !selecting){
                 ChatMedia(store,message,onExport)
-                if(message.caption.isNotBlank())MessageText(message.caption,color=if(mine)Color.Black else White)
+                if(note.text.isNotBlank())MessageText(note.text,color=if(mine)Color.Black else White)
             } else if (message.kind == "file") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.AttachFile, null, tint = if (mine) Color.Black else White)
                     Text(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
                 }
-                if(message.caption.isNotBlank()) MessageText(message.caption,color=if(mine) Color.Black else White,fontSize=14.sp)
+                if(note.text.isNotBlank()) MessageText(note.text,color=if(mine) Color.Black else White,fontSize=14.sp)
                 if (message.size >= 0) Text(android.text.format.Formatter.formatFileSize(LocalContext.current,message.size), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 if (message.state in setOf("file_deleted", "file_delete_pending")) {
                     Text(tr("Удалён с устройства"), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
-            } else MessageText(message.body, color = if (mine) Color.Black else White, fontSize = 14.sp)
+            } else MessageText(note.text, color = if (mine) Color.Black else White, fontSize = 14.sp)
             if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }

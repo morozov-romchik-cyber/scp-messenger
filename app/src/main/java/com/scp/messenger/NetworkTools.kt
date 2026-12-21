@@ -610,7 +610,7 @@ internal fun banLabel(until:Long)=when(until){
             else android.widget.Toast.makeText(context,"Не удалось открыть фон",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    fun body(m:LocalMessage)=if(m.state in setOf("hidden","revoked"))"" else if(group)org.json.JSONObject(m.body).optString("text") else m.caption.ifBlank{m.body}
+    fun body(m:LocalMessage)=if(m.state in setOf("hidden","revoked"))"" else if(group)org.json.JSONObject(m.body).optString("text") else m.summary6()
     val index=rows.indexOfFirst{it.id==pin}
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
         if(index>=0)Text("📌 "+body(rows[index]),Modifier.weight(1f).clickable{jump(index+1)},maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
