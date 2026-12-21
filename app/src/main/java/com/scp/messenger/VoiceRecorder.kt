@@ -47,6 +47,7 @@ internal class VoiceRecorder(private val context: Context) {
 }
 internal class VoicePlayer {
     private var player: MediaPlayer? = null
+    fun route(device:android.media.AudioDeviceInfo?){runCatching{player?.setPreferredDevice(device)}}
     fun togglePause(): Boolean {
         val p = player ?: return false
         return if (p.isPlaying) { p.pause(); true } else { p.start(); false }

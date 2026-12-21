@@ -16,11 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.roundToInt
 
 internal val inkChoices=listOf(Color.White,Color(0xffb8dafe),Color(0xffb2eed7),Color(0xffffc6da),Color(0xffdcc9ff),Color(0xffffdc96))
-internal data class ChatLook(val font:Int=14,val corners:Int=12,val bubble:Int=0,val name:Int=0,val light:Boolean=false,val motion:Boolean=true,val stickers:Boolean=true,val edges:Boolean=true)
+internal data class ChatLook(val font:Int=14,val corners:Int=12,val bubble:Int=0,val name:Int=0,val light:Boolean=false,val motion:Boolean=true,val stickers:Boolean=true,val edges:Boolean=true,val adult:Boolean=false)
 internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
 @Composable internal fun lookupLook(revision:Int,p:SharedPreferences):ChatLook{
     val day=when(p.getInt("day",0)){1->true;2->!isSystemInDarkTheme();else->false}
-    return ChatLook(p.getInt("font",14),p.getInt("corners",12),p.getInt("bubble",0),p.getInt("name",0),day,p.getBoolean("motion",true),p.getBoolean("stickers",true),p.getBoolean("edges",true))
+    return ChatLook(p.getInt("font",14),p.getInt("corners",12),p.getInt("bubble",0),p.getInt("name",0),day,p.getBoolean("motion",true),p.getBoolean("stickers",true),p.getBoolean("edges",true),p.getBoolean("adult",false))
 }
 @Composable internal fun ChatOptions(revision:Int,page:Int,p:SharedPreferences,look:ChatLook,edit:(SharedPreferences.Editor)->Unit,wall:()->Unit,close:()->Unit){
     val accent=Color(0xffa8c6df)
@@ -75,6 +75,14 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     val all=listOf("Все","Контакты","Никто")
                     select("photos","Фото и обложка",contacts)
                     select("bio","О себе",contacts)
+                    val birth=p.getString("birth","").orEmpty()
+                    line("День рождения",birth.ifBlank{"Указать"}) {
+                        android.app.DatePickerDialog(context,{_,_,m,d->edit(p.edit().putString("birth","%02d.%02d".format(java.util.Locale.ROOT,d,m+1)))},2000,0,1).show()
+                    }
+                    if(birth.isNotBlank()){
+                        select("birthVisible","Кто видит дату",contacts,1)
+                        TextButton(onClick={edit(p.edit().remove("birth").remove("birthVisible"))}){Text("Удалить дату")}
+                    }
                     select("calls","Звонки",contacts)
                     select("messages","Личные сообщения",all)
                     select("audio","Голосовые сообщения",all)
@@ -99,10 +107,15 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     range("corners","Скругление сообщений",look.corners,0,28)
                     select("lines","Список чатов",listOf("Две строки","Три строки"))
                     select("swipe","Смахивание влево",listOf("Сменить папку","Закрепить","Удалить чат"))
+                    IconPicker()
+                    toggle("browser","Встроенный браузер")
                     toggle("motion","Анимации переходов")
                     toggle("stickers","Анимация стикеров")
                     section("Медиафайлы и звук")
                     toggle("edges","Листать медиа нажатием у края")
+                    toggle("ear","Поднести и слушать",false)
+                    toggle("speak","Поднести и говорить",false)
+                    hint("Нужен датчик приближения. В открытом диалоге запись начнётся через 0,8 с, если микрофон уже разрешён. Отправка вручную.")
                     toggle("recordFocus","Пауза музыки при записи")
                     toggle("playFocus","Пауза музыки при прослушивании",false)
                     val manager=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
@@ -111,7 +124,13 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     var show by remember{mutableStateOf(false)}
                     line("Микрофон для голосовых",names[1+devices.indexOfFirst{it.id==p.getInt("mic",-1)}]){show=true}
                     if(show)AlertDialog(onDismissRequest={show=false},title={Text("Микрофон")},text={Column{names.forEachIndexed{i,n->TextButton(onClick={edit(p.edit().putInt("mic",devices.getOrNull(i-1)?.id?:-1));show=false}){Text(n)}}}},confirmButton={})
+                    toggle("adult","Показывать медиа 18+",false)
+                    hint("В переписке учитывается отметка #18+ в подписи к фото или видео. Без отметки содержимое не проверяется.")
                     section("Клавиатура")
+                    if(android.os.Build.VERSION.SDK_INT>=29){
+                        toggle("share","Direct Share",false)
+                        hint("Показывать до четырёх недавних собеседников в меню «Поделиться» для текста.")
+                    }
                     toggle("enter","Отправка по Enter",false)
                 }
             }

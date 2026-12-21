@@ -65,7 +65,18 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
                 text={Text(url,Modifier.verticalScroll(rememberScrollState()))},
                 confirmButton={TextButton(onClick={
                     preview=null
-                    runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE))}
+                    runCatching{
+                        val intent=Intent(Intent.ACTION_VIEW,Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE)
+                        if(context.getSharedPreferences("scp_presence_"+uid,0).getBoolean("browser",true)){
+                            val tab=Intent("android.support.customtabs.action.CustomTabsService")
+                            val provider=context.packageManager.queryIntentServices(tab,0).firstOrNull()?.serviceInfo?.packageName
+                            if(provider!=null){
+                                intent.setPackage(provider)
+                                intent.putExtras(android.os.Bundle().apply{putBinder("android.support.customtabs.extra.SESSION",null)})
+                            }
+                        }
+                        context.startActivity(intent)
+                    }
                         .onFailure{android.widget.Toast.makeText(context,"Не удалось открыть ссылку",android.widget.Toast.LENGTH_SHORT).show()}
                 }){Text("Открыть")}},dismissButton={TextButton(onClick={preview=null}){Text("Отмена")}})
         }

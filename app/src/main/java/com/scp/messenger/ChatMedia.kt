@@ -100,7 +100,13 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
     return if(rotation==0)bmp else Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,android.graphics.Matrix().apply{postRotate(rotation.toFloat())},true)
 }
 
+internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("#18+")
 @Composable internal fun ChatMedia(store:LocalStore,item:LocalMessage,download:()->Unit){
+    val adult=LocalChatLook.current.adult
+    if(!adult && item.markedAdult()){
+        Text("Медиа 18+ скрыто",Modifier.background(androidx.compose.ui.graphics.Color.Black).padding(16.dp),color=androidx.compose.ui.graphics.Color.White)
+        return
+    }
     val initialId=item.id
     val ctx=LocalContext.current
     val video=item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
@@ -134,7 +140,7 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
     if(full)ChatWindow({full=false}){
         val edges=LocalChatLook.current.edges
         val gallery by produceState(listOf(item),item.id,edges){
-            if(edges)value=withContext(Dispatchers.IO){runCatching{store.history(item.peer).filter{it.visual() && !it.style6().hidden && it.state !in setOf("offered","download_unavailable","download_requested")}}.getOrDefault(listOf(item))}
+            if(edges)value=withContext(Dispatchers.IO){runCatching{store.history(item.peer).filter{it.visual() && (adult || !it.markedAdult()) && !it.style6().hidden && it.state !in setOf("offered","download_unavailable","download_requested")}}.getOrDefault(listOf(item))}
         }
         key(current.id){
         val item=current

@@ -996,9 +996,15 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         readableDatabase.rawQuery("SELECT rowid FROM messages WHERE rowid>? AND kind IN ('text','group') AND state NOT IN ('hidden','revoked') ORDER BY rowid LIMIT 100",arrayOf(after.toString())).use { c -> while(c.moveToNext())keys.add(c.getLong(0)) }
         return keys.mapNotNull { k -> read("rowid=?",arrayOf(k.toString())).firstOrNull()?.let { k to it } }
     }
-    private fun read(selection: String, args: Array<String>): List<LocalMessage> {
+    internal fun latestPreview(peer:String):String {
+        val last=read("peer=? AND kind IN ('text','file','call') AND state NOT IN ('hidden','revoked','file_deleted')",arrayOf(peer),true).firstOrNull()?:return ""
+        val style=last.style6()
+        if(style.until>0 && style.until<=System.currentTimeMillis())return ""
+        return if(style.hidden)"Спойлер" else if(last.markedAdult())"Медиа 18+" else last.summary6().take(140)
+    }
+    private fun read(selection: String, args: Array<String>, latest:Boolean=false): List<LocalMessage> {
         val result = mutableListOf<LocalMessage>()
-        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size", "reply_to", "reply_preview", "reaction", "peer_reaction", "forwarded", "caption", "revision"), selection, args, null, null, "created_at ASC, id ASC").use { cursor ->
+        readableDatabase.query("messages", arrayOf("id", "peer", "body", "outgoing", "created_at", "state", "kind", "source", "file_size", "reply_to", "reply_preview", "reaction", "peer_reaction", "forwarded", "caption", "revision"), selection, args, null, null, if(latest)"created_at DESC, id DESC" else "created_at ASC, id ASC", if(latest)"1" else null).use { cursor ->
             while (cursor.moveToNext()) {
                 result.add(LocalMessage(cursor.getString(0), cursor.getString(1), cipher.decrypt(cursor.getString(0), cursor.getString(1), cursor.getString(2)), cursor.getInt(3) != 0, cursor.getLong(4), cursor.getString(5), cursor.getString(6), !cursor.isNull(7), cursor.getLong(8), cursor.getString(9), if(cursor.isNull(10)) null else cipher.decrypt(cursor.getString(0)+"-reply",cursor.getString(1),cursor.getString(10)), cursor.getString(11)?.takeIf { it.isNotEmpty() }, cursor.getString(12)?.takeIf { it.isNotEmpty() }, cursor.getInt(13)!=0, if(cursor.isNull(14)) "" else cipher.decrypt(cursor.getString(0)+"-caption",cursor.getString(1),cursor.getString(14)), cursor.getLong(15)))
             }

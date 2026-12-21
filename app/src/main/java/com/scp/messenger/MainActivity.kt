@@ -75,11 +75,13 @@ private val Cyan = Color.White
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        ShareText.read(intent)
         MessageAlerts.tapped.value = intent.getStringExtra("peer")
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         if (savedInstanceState == null) MessageAlerts.tapped.value = intent.getStringExtra("peer")
         super.onCreate(savedInstanceState)
+        if(savedInstanceState==null)ShareText.read(intent)
         enableEdgeToEdge()
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         UiLanguage.load(applicationContext)
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         if(kicked!=0L){
                             limit=kicked
                             runCatching {auth.logout()}
+                            ShareText.publish(applicationContext,emptyList());ShareText.incoming=null
                             LiveCall.logout()
                             MessageAlerts.stop(applicationContext)
                             getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
                     if(kicked==0L)LinkHost(session.uid,user,store){ScpApp(store, session, user, weather, changeWeather) {
                         runCatching { auth.logout() }.onSuccess {
                             store.alertAccount = null
+                            ShareText.publish(applicationContext,emptyList());ShareText.incoming=null
                             LiveCall.logout()
                             RelaySession.clear()
                             MessageAlerts.stop(applicationContext)
@@ -243,6 +247,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         })
     }
     val voice = remember { VoiceRecorder(context.applicationContext) }
+    var raised by remember{mutableStateOf(false)}
     var voicePeer by remember { mutableStateOf<String?>(null) }
     var voiceSeconds by remember { mutableStateOf(0) }
     var liveWave by remember { mutableStateOf(List(32) { 0f }) }
@@ -273,6 +278,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     DisposableEffect(voice, player) { onDispose { voice.cancel(); player.stop() } }
     fun beginVoice() {
+        raised=false
         val peer = selectedChat?.id ?: return
         runCatching { voice.start(context.getSharedPreferences("scp_presence_"+session.uid,0).getInt("mic",-1)) }.onSuccess { voicePeer = peer; voiceSeconds = 0 }.onFailure { storageError = "Не удалось начать запись" }
     }
@@ -282,6 +288,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     fun finishVoice() {
         val peer = voicePeer ?: return
         voicePeer = null
+        raised=false
         val file = runCatching { voice.finish() }.getOrElse { storageError = "Запись слишком короткая"; return }
         sending = true
         scope.launch {
@@ -294,7 +301,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         while (voicePeer != null) {
             delay(1000)
             voiceSeconds++
-            if (voiceSeconds >= 300) finishVoice()
+            if (voiceSeconds >= 300){if(raised){voice.cancel();voicePeer=null;raised=false}else finishVoice()}
         }
     }
     LaunchedEffect(selectedChat?.id) {
@@ -659,15 +666,55 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
 
     var options by remember{mutableIntStateOf(0)}
     var revisionLook by remember{mutableIntStateOf(0)}
+    val sharing=remember(revisionLook){presencePrefs.getBoolean("share",false)}
+    LaunchedEffect(activeChatId,trusted,sharing){
+        val ids=presencePrefs.getString("recentShare","").orEmpty().split(",")
+        val recent=(listOfNotNull(activeChatId)+ids).distinct().mapNotNull{id->trusted.find{it.id==id}}.take(4)
+        val packed=recent.joinToString(","){it.id}
+        if(packed!=ids.joinToString(","))presencePrefs.edit().putString("recentShare",packed).apply()
+        withContext(Dispatchers.IO){ShareText.publish(context,if(sharing)recent.map{it.id to it.username}else emptyList())}
+    }
+    ShareText.incoming?.let{(shortcut,shared)->
+        val contacts=trusted.filter{shortcut.isEmpty() || it.id==shortcut}
+        val fits=shared.toByteArray().size<=LanTransport.MAX_BYTES
+        AlertDialog(onDismissRequest={ShareText.incoming=null},title={Text("Поделиться текстом")},text={
+            Column(Modifier.verticalScroll(rememberScrollState())){
+                Text(shared.take(500)+(if(shared.length>500)"…" else ""))
+                if(!fits)Text("Слишком длинное сообщение")
+                if(contacts.isEmpty())Text("Нет доступных контактов")
+                contacts.forEach{recipient->
+                    TextButton(enabled=fits && !sending,onClick={
+                        ShareText.incoming=null
+                        scope.launch{
+                            val result=withContext(Dispatchers.IO){runCatching{store.enqueue(recipient.id,shared)}}
+                            result.onSuccess{wakeRelay.trySend(Unit);historyRevision++;MessageAlerts.tapped.value=recipient.id}
+                                .onFailure{android.widget.Toast.makeText(context,"Не удалось отправить",0).show()}
+                        }
+                    }){Text("Отправить @"+recipient.username)}
+                }
+            }
+        },confirmButton={TextButton(onClick={ShareText.incoming=null}){Text("Отмена")}})
+    }
     val look=lookupLook(revisionLook,presencePrefs)
     if(options!=0)ChatOptions(revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
-    val focus=(voicePeer!=null && presencePrefs.getBoolean("recordFocus",true)) ||
+    val focus=((voicePeer!=null || videoPeer!=null) && presencePrefs.getBoolean("recordFocus",true)) ||
         ((playingVoice!=null && !voicePaused || roundBytes!=null) && presencePrefs.getBoolean("playFocus",false))
     DisposableEffect(focus){
         val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         val listener=android.media.AudioManager.OnAudioFocusChangeListener{}
         if(focus)audio.requestAudioFocus(listener,3,2)
         onDispose{if(focus)audio.abandonAudioFocus(listener)}
+    }
+    if(activeChatId!=null && LiveCall.stage.isEmpty()){
+        androidx.compose.runtime.key(activeChatId,revisionLook){
+            EarControl(player,presencePrefs.getBoolean("ear",false),presencePrefs.getBoolean("speak",false),playingVoice,{
+                if(voicePeer==null && videoPeer==null && playingVoice==null && editingItem==null && message.isBlank() && !sending && !tools && profileTarget==null){
+                    beginVoice();raised=voicePeer!=null
+                }
+            },{
+                if(raised){voice.cancel();voicePeer=null;raised=false}
+            })
+        }
     }
     var swipeDelete by remember{mutableStateOf("")}
     LaunchedEffect(activeChatId,swipeDelete){
@@ -839,7 +886,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username, color = inkChoices[look.name], fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         if(tab==0 && presencePrefs.getInt("lines",0)==1){
                                             val last by produceState("",peer.id,historyRevision){
-                                                value=withContext(Dispatchers.IO){runCatching{store.history(peer.id).lastOrNull()?.let{if(it.style6().hidden)"Спойлер" else it.summary6()}.orEmpty()}.getOrDefault("")}
+                                                value=withContext(Dispatchers.IO){runCatching{store.latestPreview(peer.id)}.getOrDefault("")}
                                             }
                                             Text(last.ifBlank{"Нет сообщений"},color=Muted,maxLines=1,fontSize=13.sp)
                                         }
