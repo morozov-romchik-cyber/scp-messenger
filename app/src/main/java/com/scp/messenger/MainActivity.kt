@@ -300,7 +300,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         if (voicePeer != null && voicePeer != selectedChat?.id) { voice.cancel(); voicePeer = null }
         player.stop(); playingVoice = null
     }
-    val ownAppearance = remember(user.getString("id")) { ProfileAppearance(context.applicationContext,user.getString("id")) }
+    LaunchedEffect(store){
+        val date=user.optLong("createdAt")
+        if(date in 1000000000000L..System.currentTimeMillis())ProfileAppearance(context,session.uid).registered(date)
+    }
     val wallpaper = remember { ChatWallpaper(context.applicationContext) }
     var customWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
     var wallpaperError by remember { mutableStateOf("") }
@@ -427,7 +430,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             MessageAlerts.start(context,user.getString("id"))
             trusted = trust.list()
             historyRevision++
-            if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { ownAppearance.publicProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
+            if (transport == null) transport = LanTransport(user.getString("id"), trust, store, { store.myProfile(user.getString("username")) }) { mainHandler.post { historyRevision++ } }.also { it.start() }
             if (discovery == null) discovery = NearbyDiscovery(context, user.getString("id"), user.getString("username"),
                 { nearby = it }, { networkStatus = it }, { true }).also { it.start() }
         }
@@ -832,7 +835,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                 }
                             }
-                            else -> SettingsPanel(ownBadge,points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
+                            else -> SettingsPanel(store,historyRevision,ownBadge,points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
                                     if (!wallpaperBusy) {
                                         wallpaperBusy = true
@@ -865,7 +868,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if(selectedItems.isNotEmpty() && selectedItems.all { it.outgoing && it.peer != FAVORITES_ID }) IconButton(enabled = !actionBusy, onClick = { deleteEveryone = true; deleteItems = selectedItems }) { Icon(Icons.Default.DeleteForever, tr("Удалить у всех"), tint = White) }
                     } else Row(Modifier.weight(1f).clickable(enabled = chat.id != FAVORITES_ID) { profileTarget = chat }, verticalAlignment = Alignment.CenterVertically) {
                         val profile = publicProfiles[chat.id]
-                        if(chat.id != FAVORITES_ID) { ProfileAvatar(profile?.bitmap, Modifier.size(44.dp)); Spacer(Modifier.width(10.dp)) }
+                        if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else profile?.name ?: chat.name, fontWeight = FontWeight.SemiBold)
                         if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
@@ -1078,7 +1081,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         AlertDialog(onDismissRequest={profileTarget=null},title={Text(tr("Профиль"))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ProfileAvatar(profile?.bitmap,Modifier.size(100.dp))
+                profile?.let{Cover217(it.showcase)}
+                Portrait(profile?.bitmap,profile?.showcase,100)
                 Text(profile?.name ?: target.name,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Text("@"+target.name,color=Muted)
                 MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)},profileView=true)
@@ -1088,6 +1092,15 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     android.widget.Toast.makeText(context,"Никнейм скопирован",android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text("Скопировать никнейм") }
                 if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
+                profile?.let{ShowcaseBody(it.showcase)}
+                SendGift{which->
+                    profileTarget=null
+                    scope.launch{
+                        val result=withContext(Dispatchers.IO){runCatching{store.enqueue(target.id,giftText(which))}}
+                        result.onSuccess{wakeRelay.trySend(Unit);historyRevision++}
+                            .onFailure{storageError=it.message?:"Подарок не отправлен"}
+                    }
+                }
                 ProfileReport(session.uid,target.id,target.name)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
@@ -1225,6 +1238,11 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
             if(note.until>0)Text("⏳ до "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(note.until)),fontSize=11.sp,color=if(mine)Color.DarkGray else Muted)
             if(note.hidden && !revealed){
                 Text("░░░   Показать спойлер   ░░░",Modifier.background(Color.DarkGray,RoundedCornerShape(8.dp)).clickable{revealed=true}.padding(14.dp),color=Color.White,fontSize=13.sp)
+            }else if(message.kind=="text" && giftNumber(message.body)!=null){
+                val gift=gifts[giftNumber(message.body)!!]
+                Text(gift.substringBefore(" "),fontSize=62.sp,lineHeight=76.sp)
+                Text(gift.substringAfter(" "),color=if(mine)Color.Black else White,fontWeight=FontWeight.Bold)
+                Text("Подарок Фонда",color=if(mine)Color.DarkGray else Muted,fontSize=12.sp)
             }else if(note.sticker && message.kind=="text")Text(note.text,fontSize=68.sp,lineHeight=80.sp)
             else if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
                 val ink = if (mine) Color.Black else White
@@ -1289,13 +1307,20 @@ private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
+private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<org.json.JSONObject?>,points:Long?,user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit,
 
                           customWallpaper: Boolean, wallpaperBusy: Boolean, wallpaperError: String,
                           onChooseWallpaper: () -> Unit, onResetWallpaper: () -> Unit) {
     val profileContext = LocalContext.current
     val profileStore = remember(user.getString("id")) { ProfileAppearance(profileContext.applicationContext,user.getString("id")) }
     val profileScope = rememberCoroutineScope()
+    var extra by remember(profileStore){mutableStateOf(profileStore.extras())}
+    val card by produceState(Showcase(),extra){
+        value=withContext(Dispatchers.Default){Showcase.parse(extra)}
+    }
+    val presents by produceState(emptyList<Pair<Int,Int>>(),revision,store){
+        value=withContext(Dispatchers.IO){store.receivedGifts()}
+    }
     var badgeInfo by ownBadge
     var displayName by remember(profileStore) { mutableStateOf(profileStore.name(user.optString("username"))) }
     var avatar by remember(profileStore) { mutableStateOf<ImageBitmap?>(null) }
@@ -1325,9 +1350,10 @@ private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Lon
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("FOUNDATION // PERSONNEL FILE", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
             HorizontalDivider(color = Line)
+            Cover217(card)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(76.dp).clickable(enabled = !profileBusy) { avatarPicker.launch(arrayOf("image/*")) }, contentAlignment = Alignment.Center) {
-                    ProfileAvatar(avatar, Modifier.size(72.dp))
+                    Portrait(avatar,card,76)
                     Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(Color.Black,CircleShape).border(1.dp,White,CircleShape),contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Edit,tr("Изменить аватар"),tint = White,modifier = Modifier.size(14.dp))
                     }
@@ -1342,6 +1368,10 @@ private fun SettingsPanel(ownBadge:MutableState<org.json.JSONObject?>,points:Lon
                     }
                 }
             }
+            ShowcaseBody(card)
+            Studio(profileStore,extra){extra=it}
+            Text("ПОДАРКИ  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
+            presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
             BadgeVisibility(user.getString("id")){badgeInfo=it}
             if(badgeInfo!=null)points?.let { ExperienceCard(it,user) }
             else points?.let{Text("Активность • $it XP",color=Muted)}
@@ -1521,7 +1551,7 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
         if(points>=5L){
             Text("Достижения за активность",color=Muted,fontSize=12.sp)
-            listOf(5L to "Первая связь",100L to "Связист",500L to "Куратор сети",2000L to "Ветеран Фонда").forEach{(xp,badge)->if(points>=xp)RolePlate("user","★ $badge · $xp XP")}
+            awards.forEach{(xp,badge)->if(points>=xp)RolePlate("user","★ $badge · $xp XP")}
         }
         Text(rewards(level).replace("каналов¹","каналов (серверный L4)"),color=Color.LightGray,fontSize=13.sp)
         Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)

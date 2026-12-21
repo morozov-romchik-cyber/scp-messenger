@@ -82,7 +82,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         alertAccount?.let { LiveCall.receive(app,it,peer,body) }
     }
     internal fun myProfile(username:String):JSONObject =
-        ProfileAppearance(app,requireNotNull(alertAccount)).publicProfile(username)
+        ProfileAppearance(app,requireNotNull(alertAccount)).publicProfile(username,experience())
     internal fun cacheProfile(peer:String,json:JSONObject) {
         cards.edit().putString(peer,cipher.encrypt("public-profile",peer,json.toString())).apply()
     }
@@ -100,6 +100,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
         if(!db.isReadOnly){
+            db.execSQL("CREATE TABLE IF NOT EXISTS gift_shelf(id TEXT PRIMARY KEY,design INTEGER NOT NULL)")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_gift AFTER DELETE ON messages BEGIN DELETE FROM gift_shelf WHERE id=OLD.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,deadline INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS deadlines ON timers(deadline)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_timer AFTER DELETE ON messages BEGIN DELETE FROM timers WHERE id=OLD.id; END")
@@ -254,6 +256,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             }
             ok
         }finally{if(deadline>0)db.endTransaction()}
+        if(inserted && !message.outgoing && message.kind=="text" && !message.forwarded && message.state!="revoked"){
+            giftNumber(message.body)?.let{design->db.execSQL("INSERT OR IGNORE INTO gift_shelf VALUES(?,?)",arrayOf<Any>(message.id,design))}
+        }
         if(deadline>0 && deadline<=System.currentTimeMillis())return inserted
         if (inserted && !message.outgoing && message.kind in setOf("text","file") && message.state != "revoked") {
             alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,message.peer) } }
@@ -777,6 +782,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body)).display) } }
     }
     internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
+    fun receivedGifts():List<Pair<Int,Int>>{
+        val collection=mutableListOf<Pair<Int,Int>>()
+        readableDatabase.rawQuery("SELECT design,count(*) FROM gift_shelf JOIN messages USING(id) WHERE state NOT IN ('hidden','revoked') GROUP BY design",null).use{
+            while(it.moveToNext())collection.add(it.getInt(0) to it.getInt(1))
+        }
+        return collection
+    }
     fun draft(peer:String):String=readableDatabase.rawQuery("SELECT content FROM drafts WHERE peer=?",arrayOf(peer)).use{
         if(it.moveToFirst())cipher.decrypt("draft",peer,it.getString(0)) else ""
     }

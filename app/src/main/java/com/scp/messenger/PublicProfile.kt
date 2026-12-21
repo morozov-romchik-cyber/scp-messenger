@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import org.json.JSONObject
 
-internal data class PublicProfile(val name:String,val description:String,val bitmap:ImageBitmap?) {
+internal data class PublicProfile(val name:String,val description:String,val bitmap:ImageBitmap?,val showcase:Showcase=Showcase()) {
     companion object {
         fun parse(json:JSONObject,expectedUsername:String):PublicProfile {
             require(json.getString("username").equals(expectedUsername,true))
@@ -22,7 +22,8 @@ internal data class PublicProfile(val name:String,val description:String,val bit
                 require(options.outWidth in 1..192 && options.outHeight in 1..192)
                 BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
             }
-            return PublicProfile(name,description,bitmap)
+            return PublicProfile(name,description,bitmap,Showcase.parse(json.optJSONObject("showcase")?:JSONObject()))
         }
     }
 }
+

@@ -131,7 +131,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
                     val auth = withContext(Dispatchers.IO) {
                         when {
                             resetting -> localAuth.recover(name, code, secret)
-                            creating -> localAuth.register(name, secret, acceptedVersion)
+                            creating -> localAuth.register(name, secret, acceptedVersion).also { ProfileAppearance(context,it.user.getString("id")).registered(System.currentTimeMillis()) }
                             else -> localAuth.login(name, secret)
                         }
                     }
@@ -198,3 +198,4 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
         )
     }
 }
+

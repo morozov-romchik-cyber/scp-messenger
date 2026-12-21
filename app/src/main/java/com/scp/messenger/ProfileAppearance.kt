@@ -45,12 +45,20 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
 
     fun description(): String = prefs.getString("description","").orEmpty()
     fun saveDescription(value:String) { require(value.length<=300 && value.none{it.isISOControl() && it!='\n'});check(prefs.edit().putString("description",value).commit()) }
-    fun publicProfile(username:String): org.json.JSONObject {
+    fun extras()=org.json.JSONObject(prefs.getString("extras","{}")?:"{}")
+    fun saveExtras(j:org.json.JSONObject){prefs.edit().putString("extras",j.toString()).apply()}
+    fun registered(time:Long){
+        if(time>0 && !extras().has("joined"))saveExtras(extras().put("joined",time))
+    }
+    fun publicProfile(username:String,points:Long=0): org.json.JSONObject {
+        val extra=extras()
+        if(extra.optBoolean("display",true))extra.put("earned",awards.count{it.first<=points})
+        extra.remove("display")
         val image=loadAvatar()?.let { bmp ->
             val scaled=Bitmap.createScaledBitmap(bmp,192,192,true)
             ByteArrayOutputStream().use { out -> check(scaled.compress(Bitmap.CompressFormat.JPEG,75,out)); android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP) }
         }.orEmpty()
-        return org.json.JSONObject().put("username",username).put("name",name(username)).put("description",description()).put("avatar",image)
+        return org.json.JSONObject().put("username",username).put("name",name(username)).put("description",description()).put("avatar",image).put("showcase",extra)
     }
     fun loadAvatar(): Bitmap? = if(avatar.baseFile.exists()) avatar.openRead().use{BitmapFactory.decodeStream(it)} else null
 
@@ -128,7 +136,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
         if(live==null)session.avatar(peer.id)
     }
     val photo=(live?:cached)?.bitmap
-    if(photo!=null)ProfileAvatar(photo,Modifier.size(size.dp))
+    if(photo!=null || (live?:cached)?.showcase?.second!=null)Portrait(photo,(live?:cached)?.showcase,size)
     else Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0xff282828)),contentAlignment=Alignment.Center){
         Text(peer.username.take(2).uppercase(),fontWeight=FontWeight.Bold,color=Color.White,fontSize=(size/3).sp)
     }
