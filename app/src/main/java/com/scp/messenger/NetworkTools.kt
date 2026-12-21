@@ -1,5 +1,15 @@
 package com.scp.messenger
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,6 +79,7 @@ internal fun banLabel(until:Long)=when(until){
     val id=feed?.optString("id")
     fun request(action:String){
         if(busy)return
+        val submitted=field
         busy=true;problem=""
         if(action=="feeds")canCreate=null
         scope.launch {
@@ -89,7 +100,7 @@ internal fun banLabel(until:Long)=when(until){
                     val list=result.getJSONArray("items")
                     entries=List(list.length()){list.getJSONObject(it)}
                 }
-                else {field="";title="";refresh++}
+                else {if(field==submitted)field="";title="";refresh++}
             }.onFailure {problem=if(action=="feeds")"Список каналов не загружен. "+it.message.orEmpty() else if(action.startsWith("editor:"))"Проверьте @ник подписчика, прозвище и версию сервера" else it.message.orEmpty()}
             busy=false
         }
@@ -105,16 +116,73 @@ internal fun banLabel(until:Long)=when(until){
             if(id==feed?.optString("id"))refresh++
         }
     }
+    LaunchedEffect(id){
+        if(id!=null)while(isActive){
+            delay(45000)
+            if(MessageAlerts.resumed && !busy && !show && problem.isEmpty())refresh++
+        }
+    }
     ChatWindow({back()}){
         Surface(Modifier.fillMaxSize()){
-            Column(Modifier.fillMaxSize().padding(12.dp)){
-                Row {
-                    TextButton(onClick={back()}){Text("Назад")}
-                    TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
+            val visibleRows=entries
+            if(id!=null){
+                val owner=profile?.optInt("mine")==1
+                val alias=profile?.optString("editor").orEmpty()
+                val panel=Color(0xFF141414)
+                Column(Modifier.fillMaxSize().background(panel)){
+                    Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                        IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
+                        Column(Modifier.weight(1f).clickable{show=true}.padding(6.dp)){
+                            Text(feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
+                        }
+                        IconButton(enabled=!busy,onClick={refresh++}){Icon(Icons.Default.Refresh,"Обновить",tint=Color.White)}
+                    }
+                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
+                    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)){
+                        Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
+                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.4f)))
+                        if(visibleRows.isEmpty() && profile!=null && !busy)
+                            Text("Публикаций пока нет",Modifier.align(Alignment.Center).background(panel,RoundedCornerShape(18.dp)).padding(12.dp),color=Color.White)
+                        val date=remember{java.text.SimpleDateFormat("dd MMM yyyy",java.util.Locale.getDefault())}
+                        val time=remember{java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault())}
+                        LazyColumn(Modifier.fillMaxSize(),reverseLayout=true,contentPadding=PaddingValues(12.dp)){
+                            items(visibleRows.size){i->
+                                val row=visibleRows[i]
+                                val stamp=java.util.Date(row.optLong("stamp"))
+                                val day=date.format(stamp)
+                                val name=if(row.isNull("byline"))"Создатель" else row.optString("byline")
+                                val body=row.optString("body")
+                                val mine=owner && name=="Создатель"
+                                val shape=RoundedCornerShape(16.dp,16.dp,if(mine)3.dp else 16.dp,if(mine)16.dp else 3.dp)
+                                Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
+                                    if(i==visibleRows.lastIndex || date.format(java.util.Date(visibleRows[i+1].optLong("stamp")))!=day)
+                                        Text(day,Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp).background(panel,RoundedCornerShape(14.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
+                                    Column(Modifier.align(if(mine)Alignment.End else Alignment.Start).widthIn(max=290.dp)
+                                        .pointerInput(body){detectTapGestures(onLongPress={copyMessage(context,body)})}
+                                        .background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)){
+                                        val ink=if(mine)Color.Black else Color.White
+                                        Text(name,color=ink,style=MaterialTheme.typography.labelLarge)
+                                        Text(body,Modifier.padding(vertical=4.dp),color=ink)
+                                        Text(time.format(stamp),Modifier.align(Alignment.End),color=ink.copy(alpha=0.68f),style=MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if(owner || alias.isNotBlank()){
+                        Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                            OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
+                                shape=RoundedCornerShape(25.dp),placeholder={Text("Публикация…")})
+                            IconButton(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){
+                                Icon(Icons.Default.Send,"Опубликовать",tint=if(busy || field.isBlank())Color.Gray else Color.White)
+                            }
+                        }
+                    }else Text(if(profile!=null)"Только чтение" else if(busy)"Загрузка…" else "Обновите канал",
+                        Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
-                Text(feed?.optString("title") ?: "Каналы",modifier=Modifier.clickable(enabled=id!=null){show=true},style=MaterialTheme.typography.titleLarge)
-                if(id!=null)TextButton(onClick={show=true}){Text("Профиль канала  ›")}
-                if(show && id!=null)AlertDialog(onDismissRequest={show=false},title={Text(feed?.optString("title").orEmpty())},text={
+                if(show)AlertDialog(onDismissRequest={show=false},title={Text(feed?.optString("title").orEmpty())},text={
                     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         TerminalCode("SCP FOUNDATION  //  CHANNEL")
                         val p=profile
@@ -130,34 +198,9 @@ internal fun banLabel(until:Long)=when(until){
                             Text("Следующая смена · "+fmt.format(java.util.Date(p.optLong("expires"))))
                             Text("По этому коду можно вступить без подтверждения.")
                             OutlinedButton(onClick={if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,p.optString("code")) else refresh++}){Text("Скопировать код")}
-                        }
-                    }
-                },confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
-                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(problem.isNotEmpty())Text(problem)
-                val visibleRows=entries
-                val owner=feed?.optInt("mine")==1
-                val alias=profile?.optString("editor").orEmpty()
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
-                    if(id==null || owner || alias.isNotBlank())item {
-                        Column {
-                            OutlinedTextField(field,{if(it.length<=(if(id==null)48 else 400))field=it},enabled=!busy,
-                                label={Text(if(id!=null)"Публикация" else "Код канала")})
-                            if(id==null){
-                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
-                                if(canCreate!=false){
-                                    if(canCreate==null && !busy)Text("Допуск проверит сервер при создании канала.")
-                                    if(canCreate==true && clearance>0)Text("Серверный допуск L$clearance")
-                                    HorizontalDivider(Modifier.padding(vertical=10.dp))
-                                    OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
-                                    OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
-                                }else if(!busy)Text("Для создания нужен серверный допуск L3."+if(clearance>0)" Ваш допуск L$clearance." else "")
-                            }else{
-                                Button(enabled=!busy && field.isNotBlank(),onClick={request("post:"+id+":"+encoded())}){Text("Опубликовать")}
-                                HorizontalDivider(Modifier.padding(vertical=10.dp))
-                                if(!owner)Text("Ваша подпись · Помощник · "+alias)
-                                if(owner){
+                            if(!owner && alias.isNotBlank())Text("Ваша подпись · Помощник · "+alias)
+                            if(owner){
+                                HorizontalDivider()
                                 Text("Пригласить в канал «"+feed?.optString("title")+"»")
                                 Text("Введите код SCP- из профиля получателя. В SCP-Helper он сможет принять или отклонить приглашение в течение 24 часов.")
                                 OutlinedTextField(agent,{agent=it.trim().uppercase().take(20)},enabled=!busy,singleLine=true,label={Text("Личный код получателя")})
@@ -179,20 +222,40 @@ internal fun banLabel(until:Long)=when(until){
                                         }
                                     }
                                 }
-                                }
-
                             }
                         }
                     }
-                    items(visibleRows.size){ i->
-                        val row=visibleRows[i]
-                        if(id==null)OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={field="";feed=row}){Text(row.optString("title"))}
-                        else OutlinedCard(Modifier.fillMaxWidth()){
-                            Column(Modifier.padding(12.dp)){
-                                if(row.optLong("stamp")>0)TerminalCode(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.optLong("stamp"))))
-                                if(!row.isNull("byline"))Text(row.optString("byline"),style=MaterialTheme.typography.labelLarge)
-                                Text(row.optString("body"))
+                },confirmButton={Column{
+                    if(problem.isNotEmpty())Text(problem)
+                    TextButton(onClick={show=false}){Text("Закрыть")}
+                }})
+            }else{
+                Column(Modifier.fillMaxSize().padding(12.dp)){
+                    Row {
+                        TextButton(onClick={back()}){Text("Назад")}
+                        TextButton(enabled=!busy,onClick={refresh++}){Text("Обновить")}
+                    }
+                    Text("Каналы",style=MaterialTheme.typography.titleLarge)
+                    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(problem.isNotEmpty())Text(problem)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        item {Text("Публикации хранятся на сервере. Доступ по приглашению. Отображаются последние 30 записей.")}
+                        item {
+                            Column {
+                                OutlinedTextField(field,{if(it.length<=48)field=it},enabled=!busy,label={Text("Код канала")})
+                                Button(enabled=!busy && field.trim().length==36,onClick={request("join:"+field.trim().lowercase())}){Text("Вступить по коду")}
+                                if(canCreate!=false){
+                                    if(canCreate==null && !busy)Text("Допуск проверит сервер при создании канала.")
+                                    if(canCreate==true && clearance>0)Text("Серверный допуск L$clearance")
+                                    HorizontalDivider(Modifier.padding(vertical=10.dp))
+                                    OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
+                                    OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
+                                }else if(!busy)Text("Для создания нужен серверный допуск L3."+if(clearance>0)" Ваш допуск L$clearance." else "")
                             }
+                        }
+                        items(visibleRows.size){ i->
+                            val row=visibleRows[i]
+                            OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={field="";feed=row}){Text(row.optString("title"))}
                         }
                     }
                 }
