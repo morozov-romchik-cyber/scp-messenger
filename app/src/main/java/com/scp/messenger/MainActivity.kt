@@ -187,6 +187,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val wakeRelay = session.wake
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var points by remember(session.uid){ mutableStateOf<Long?>(null) }
+    val earnedLevel=profileLevel(points?:0L,user)
+    SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
     LaunchedEffect(store,historyRevision) {
         runCatching { withContext(Dispatchers.IO){store.experience()} }.onSuccess { points=it }
@@ -638,13 +640,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(22.dp))
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ФАЙЛЫ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        if(tab==3)LevelInfo()
+                        if(tab==3)LevelInfo(earnedLevel,points?:0L)
                     }
                     Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport)
+                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel)
                             HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
@@ -933,7 +935,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { if(edit != null) store.editMessage(edit,body) else store.enqueue(chat.id, body, reply) } }
                             result.onSuccess { wakeRelay.trySend(Unit); if (selectedChat?.id == chat.id && message == body) { if(edit != null) cancelEditing() else { message = ""; replyItem = null } }; storageError = ""; historyRevision++ }.onFailure {
-                                storageError = "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
+                                storageError = (it as? RankLimit)?.message ?: "Не удалось сохранить сообщение (" + it.javaClass.simpleName + ")"
                             }
                             sending = false
                         }
@@ -998,7 +1000,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption,reply)}}
                 sending=false
                 result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;message="";replyItem=null;historyRevision++;storageError=""}
-                    .onFailure{android.widget.Toast.makeText(context,"Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
+                    .onFailure{android.widget.Toast.makeText(context,(it as? RankLimit)?.message ?: "Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
             }
         }){Text(if(sending)tr("Отправка…") else tr("Отправить"))}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text(tr("Отмена"))}})
     }
@@ -1386,7 +1388,7 @@ private fun NavItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label
 }
 
 
-internal val milestones=longArrayOf(0,500,5_000,25_000,50_000)
+internal val milestones=longArrayOf(0,500,2_000,10_000,50_000)
 private fun activityLevel(points:Long)=milestones.count { points>=it }.coerceAtLeast(1)
 
 internal fun profileLevel(points:Long,user:org.json.JSONObject)=
@@ -1403,6 +1405,7 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
+        Text(rewards(level).replace("каналов¹","каналов (серверный L4)"),color=Color.LightGray,fontSize=13.sp)
         Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text("Уровень L"+level,color=White,fontWeight=FontWeight.Bold)

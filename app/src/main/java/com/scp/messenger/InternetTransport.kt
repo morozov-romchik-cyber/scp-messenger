@@ -349,7 +349,8 @@ internal class InternetTransport(
                 val data=JSONObject(payload.getString("body"))
                 val room=Room.parse(data)
                 if (identity.fingerprint in room.members && sender in room.members && data.getString("sender")==sender) {
-                    store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"))
+                    if(data.optBoolean("roomUpdate"))store.applyRoomProfile(room,sender)
+                    else store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"))
                     historyChanged=true
                     queueReceipt(sender,id)
                 }

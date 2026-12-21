@@ -16,14 +16,28 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 
 internal fun hasLocalPost(user:org.json.JSONObject)=user.optString("role").lowercase() in setOf("sysadmin","system_admin","admin","moderator","mod")
-internal val rankTitles=listOf("СОТРУДНИК КЛАССА D","ПОЛЕВОЙ АГЕНТ","ОПЕРАТИВНИК МОГ","ДИРЕКТОР ЗОНЫ","ЧЛЕН СОВЕТА O5")
-@Composable internal fun LevelInfo(){
+internal val rankTitles=listOf("Класс-D","Научный сотрудник","Старший исследователь","Руководитель Зоны","Совет О5")
+internal val fileLimits=listOf("10 МБ","50 МБ","200 МБ","1 ГБ","10 ГБ")
+internal val fileCaps=longArrayOf(10,50,200,1024,10240).map{it*1048576L}
+internal fun rewards(level:Int):String {
+    val wait=if(level==5)"без паузы" else "пауза "+(5-level)+" с"
+    return "Файлы до "+fileLimits[level-1]+" • "+wait+if(level>=4)"\nСоздание групп и каналов¹" else ""
+}
+@Composable internal fun LevelInfo(level:Int,xp:Long){
     var open by remember {mutableStateOf(false)}
     IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Награды уровней")}
     if(open)AlertDialog(onDismissRequest={open=false},title={Text("Звания Фонда")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Уровень определяется по опыту или по локальному допуску, если он выше.")
-            rankTitles.forEachIndexed { i,title -> Text("L"+(i+1)+"  •  "+milestones[i]+" XP  /  "+title) }
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            TerminalCode("L$level   //   $xp XP")
+            Text("Ваше звание — "+rankTitles[level-1]+". Учитывается больший из двух уровней, по опыту или по допуску.")
+            rankTitles.forEachIndexed { i,title ->
+                HorizontalDivider()
+                Text("L"+(i+1)+"  •  "+title,style=MaterialTheme.typography.titleMedium)
+                TerminalCode(milestones[i].toString()+" XP  //  "+when{level==i+1->"ВАШ УРОВЕНЬ";level>i+1->"ОТКРЫТО";else->"ЕЩЁ "+(milestones[i]-xp)+" XP"})
+                Text(rewards(i+1))
+            }
+            HorizontalDivider()
+            Text("Пауза действует между текстовыми сообщениями в личных чатах и группах. ¹ Для канала сервер отдельно проверяет допуск L4. Звание не даёт прав администратора.")
             Text("До 300 XP за сутки UTC. По 5 XP за доставку и 10 XP за первую доставку дня. Звания не дают прав управления.")
         }
     },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})

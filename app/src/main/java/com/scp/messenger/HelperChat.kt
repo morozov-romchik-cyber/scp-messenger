@@ -79,7 +79,7 @@ import org.json.JSONObject
         "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — справка терминала\n/clear — очистить чат бота\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
         "/profile"->"@$name\n"+user.optString("role","user").uppercase()+" · L$level · $xp XP\n$rank"
         "/clearance"->"L$level · $rank\nОпыт · $xp XP\nДопуск профиля · L"+user.optInt("clearance_level",1)+(milestones.getOrNull(level)?.let{"\nДо порога L"+(level+1)+" по опыту · "+(it-xp)+" XP"}?:"\nМаксимальный уровень")
-        "/info"->"SCP FOUNDATION  //  ANDROID\nL$level · $rank · $xp XP\n\nЗа доставку сообщения или файла +5 XP. Первая доставка дня даёт ещё 10 XP. Групповая отправка считается один раз. До 300 XP за день по UTC.\n\n"+milestones.mapIndexed{i,n->"L"+(i+1)+" · "+rankTitles[i]+" · $n XP"}.joinToString("\n")+"\n\nПрава персонала выдаются отдельно. Никому не передавайте пароль или коды восстановления."
+        "/info"->"SCP FOUNDATION  //  ANDROID\nL$level · $rank · $xp XP\n\nЗа доставку сообщения или файла +5 XP. Первая доставка дня даёт ещё 10 XP. Групповая отправка считается один раз. До 300 XP за день по UTC.\n\n"+milestones.mapIndexed{i,n->"L"+(i+1)+" · "+rankTitles[i]+" · $n XP\n"+rewards(i+1).replace("каналов¹","каналов (серверный L4)")}.joinToString("\n")+"\n\nПрава персонала выдаются отдельно. Никому не передавайте пароль или коды восстановления."
         else->"Команда не найдена. Нажмите /help."
     }
     val lines=remember(uid){mutableStateListOf("" to answer("/start"))}

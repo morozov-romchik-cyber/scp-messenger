@@ -146,8 +146,10 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(b,b,"feeds")).body.canCreate,false);
   assert.equal((await staff(b,b,"create:"+encode("L2"))).status,403);
   await staff(a,b,"user:3");
+  assert.equal((await staff(b,b,"create:"+encode("L3"))).status,403);
+  await staff(a,b,"user:4");
   assert.equal((await staff(b,b,"feeds")).body.canCreate,true);
-  const extra=(await staff(b,b,"create:"+encode("L3"))).body.id;
+  const extra=(await staff(b,b,"create:"+encode("L4"))).body.id;
   assert.ok(extra);
   assert.equal((await staff(c,c,"code:"+extra)).status,403);
   const own=(await staff(b,b,"read:"+extra)).body.profile;
@@ -170,6 +172,11 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(b,b,"post:"+feed+":"+encode("test"))).status,403);
   await staff(a,a,"post:"+feed+":"+encode("test"));
   assert.equal((await staff(b,b,"read:"+feed)).body.items[0].body,"test");
+  assert.equal((await staff(b,b,"avatar:"+feed+":_9j_")).status,403);
+  assert.equal((await staff(a,a,"avatar:"+feed+":_9j_")).status,200);
+  assert.equal((await staff(b,b,"read:"+feed)).body.profile.avatar,"_9j_");
+  assert.equal((await staff(a,a,"avatar:"+feed+":-")).status,200);
+  assert.equal((await staff(b,b,"read:"+feed)).body.profile.avatar,"");
   const editor="editor:"+feed+":bbb:";
   assert.equal((await staff(c,c,editor+encode("Агент"))).status,403);
   assert.equal((await staff(a,a,editor+encode("Агент"))).status,200);

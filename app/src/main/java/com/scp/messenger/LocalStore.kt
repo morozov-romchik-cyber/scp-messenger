@@ -17,6 +17,7 @@ import java.security.MessageDigest
 
 data class LocalMessage(val id: String, val peer: String, val body: String, val outgoing: Boolean, val createdAt: Long, val state: String, val kind: String = "text", val linked: Boolean = false, val size: Long = -1L, val replyTo: String? = null, val replyPreview: String? = null, val reaction: String? = null, val peerReaction: String? = null, val forwarded: Boolean = false, val caption: String = "", val revision: Long = 0L)
 
+internal class RankLimit(reason:String):IllegalStateException(reason)
 class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(context.applicationContext, "scp_" + accountKey + ".db", null, 9) {
     private val app = context.applicationContext
     @Volatile var alertAccount: String? = null
@@ -183,10 +184,23 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return result
     }
 
-    fun enqueue(peer: String, body: String, reply: LocalMessage? = null, forwarded: Boolean = false): LocalMessage {
+    @Volatile internal var activeRank=1
+    private var lastText=-10000L
+    private fun checkInterval(){
+        val remaining=(5-activeRank)*1000L-(android.os.SystemClock.elapsedRealtime()-lastText)
+        if(remaining>0)throw RankLimit("Повторите через "+((remaining+999)/1000)+" с")
+    }
+    private fun checkSize(size:Long){
+        val rank=activeRank
+        if(size>fileCaps[rank-1])throw RankLimit("Лимит файла для L$rank — "+fileLimits[rank-1])
+    }
+    @Synchronized fun enqueue(peer: String, body: String, reply: LocalMessage? = null, forwarded: Boolean = false): LocalMessage {
+        val timed=peer!="local-favorites" && !forwarded
+        if(timed)checkInterval()
         require(peer.isNotBlank() && body.isNotBlank() && (reply == null || reply.peer == peer))
         val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", replyTo = reply?.id, replyPreview = reply?.body?.take(160), forwarded = forwarded)
         check(insert(message)) { "Не удалось сохранить сообщение" }
+        if(timed)lastText=android.os.SystemClock.elapsedRealtime()
         return message
     }
 
@@ -254,14 +268,14 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     } catch (e: java.io.IOException) { throw SourceUnavailable() }
       catch (e: SecurityException) { throw SourceUnavailable() }
 
-    private fun scanOriginal(uri: Uri): Pair<ByteArray, Long> = openOriginal(uri).use { input ->
+    private fun scanOriginal(uri: Uri,limited:Boolean=false): Pair<ByteArray, Long> = openOriginal(uri).use { input ->
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(65536)
         var size = 0L
         while (true) {
             val n = readOriginal(input, buffer)
             if (n < 0) break
-            if (n > 0) { digest.update(buffer, 0, n); size += n }
+            if (n > 0) { digest.update(buffer, 0, n); size += n; if(limited)checkSize(size) }
         }
         digest.digest() to size
     }
@@ -277,7 +291,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } catch (_: SecurityException) {
             error("Выберите файл из постоянного хранилища телефона")
         }
-        val (hash, size) = scanOriginal(uri)
+        val (hash, size) = scanOriginal(uri,peer!="local-favorites")
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.body?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
@@ -578,6 +592,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         if(current.kind=="text") { enqueue(destination,current.body,forwarded=true); return }
         require(current.kind=="file")
+        if(destination!="local-favorites")checkSize(current.size)
         val fresh = current.copy(id=UUID.randomUUID().toString(),peer=destination,outgoing=true,
             createdAt=System.currentTimeMillis(),state=if(destination=="local-favorites") "saved" else "pending",
             replyTo=null,replyPreview=null,reaction=null,peerReaction=null,forwarded=true,revision=0L)
@@ -656,13 +671,41 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     internal fun saveRoom(room:Room,time:Long) {
         if (message("rooms",room.id)==null) check(insert(LocalMessage(room.id,"rooms",room.encode().toString(),false,time,"saved","room")))
     }
+    // Keep room-v1 identity independent of profile changes. Only signed profile events update it.
+    @Synchronized internal fun updateRoom(room:Room,me:String,name:String,image:String){
+        val stored=Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body))
+        val next=stored.copy(display=name,avatar=image,editor=me,stamp=stored.stamp+1)
+        applyRoomProfile(next,me,true)
+    }
+    @Synchronized internal fun applyRoomProfile(change:Room,sender:String,local:Boolean=false){
+        require(sender in change.members && sender==change.editor && change.stamp in 1..1000000000L)
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val now=System.currentTimeMillis()
+            saveRoom(change,now)
+            val old=Room.parse(JSONObject(checkNotNull(message("rooms",change.id)).body))
+            if(change.stamp>old.stamp || (change.stamp==old.stamp && sender>old.editor)){
+                val next=old.copy(display=change.display,avatar=change.avatar,stamp=change.stamp,editor=sender)
+                val values=ContentValues().apply{put("body",cipher.encrypt(next.id,"rooms",next.details().toString()))}
+                check(db.update("messages",values,"peer=? AND id=?",arrayOf("rooms",next.id))==1)
+                if(local){
+                    val packet=next.details().put("roomUpdate",true).put("sender",sender).put("text","Изменён профиль группы • "+next.display).toString()
+                    next.members.filter{it!=sender}.forEach{
+                        check(insert(LocalMessage(UUID.randomUUID().toString(),it,packet,true,now,"pending","fanout")))
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {db.endTransaction()}
+    }
     internal fun groupFile(room:Room,me:String,uri:Uri) {
         require(me in room.members && uri.scheme=="content")
         resolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val name=resolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
             if(it.moveToFirst())it.getString(0) else null
         }?.let{safeFileName(it)}?.take(120) ?: "file.bin"
-        val (hash,size)=scanOriginal(uri)
+        val (hash,size)=scanOriginal(uri,true)
         val metadata=JSONObject().put("uri",uri.toString()).put("sha256",Base64.encodeToString(hash,Base64.NO_WRAP)).toString()
         val time=System.currentTimeMillis()
         val db=writableDatabase
@@ -670,7 +713,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         try {
             val payload=room.encode().put("text","📎 "+name).put("sender",me)
             room.members.filter{it!=me}.forEachIndexed { i,member ->
-                val file=LocalMessage(UUID.randomUUID().toString(),member,name,true,time,"pending","file",true,size,caption="Группа • "+room.title)
+                val file=LocalMessage(UUID.randomUUID().toString(),member,name,true,time,"pending","file",true,size,caption="Группа • "+room.display)
                 check(insert(file,cipher.encrypt(file.id+"-source",member,metadata)))
                 payload.put("attachment",file.id)
                 check(insert(LocalMessage(UUID.randomUUID().toString(),member,payload.toString(),true,time+1,"pending","fanout")))
@@ -680,6 +723,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally {db.endTransaction()}
     }
     @Synchronized internal fun sendGroup(room:Room,me:String,text:String) {
+        checkInterval()
         require(me in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
         val time=System.currentTimeMillis()
         val db=writableDatabase
@@ -693,6 +737,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        lastText=android.os.SystemClock.elapsedRealtime()
     }
     @Synchronized internal fun receiveGroup(room:Room,sender:String,id:String,time:Long,text:String,attachment:String="") {
         require(sender in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
@@ -705,7 +750,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.setTransactionSuccessful()
             saved
         } finally { db.endTransaction() }
-        if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,room.title) } }
+        if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body)).display) } }
     }
     internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
     fun history(peer: String): List<LocalMessage> = read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer))

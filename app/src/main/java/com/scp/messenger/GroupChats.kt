@@ -32,8 +32,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 
 /** Membership is immutable. A different roster is a different conversation. */
-internal data class Room(val title:String,val seed:String,val members:List<String>,val created:Long=0,val firstSeen:Long=0) {
+internal data class Room(val title:String,val seed:String,val members:List<String>,val created:Long=0,val firstSeen:Long=0,
+    val display:String=title,val avatar:String="",val stamp:Long=0,val editor:String="") {
     init {
+        require(display.isNotBlank() && display.length<=48 && display.none{it.isISOControl()})
+        require(avatar.length<=8000 && avatar.matches(Regex("[a-zA-Z0-9_-]*")))
         require(title.length in 1..48 && title.none { it.isISOControl() })
         require(UUID.fromString(seed).toString()==seed)
         require(members.size in 3..16 && members==members.distinct().sorted())
@@ -42,14 +45,16 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
     val id="room-"+MessageDigest.getInstance("SHA-256").digest(
         ("room-v1\n"+seed+"\n"+title+"\n"+members.joinToString(",")).toByteArray()
     ).joinToString("") { "%02x".format(it.toInt() and 255) }
+    fun details()=encode().put("display",display).put("avatar",avatar).put("stamp",stamp).put("editor",editor)
     fun encode()=JSONObject().put("title",title).put("created",created).put("seed",seed).put("members",members.joinToString(","))
     companion object {
-        fun parse(json:JSONObject)=Room(json.getString("title"),json.getString("seed"),json.getString("members").split(","),json.optLong("created"))
+        fun parse(json:JSONObject)=Room(json.getString("title"),json.getString("seed"),json.getString("members").split(","),json.optLong("created"),
+            display=json.optString("display",json.getString("title")),avatar=json.optString("avatar"),stamp=json.optLong("stamp"),editor=json.optString("editor"))
     }
 }
 
 @Composable
-internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String,openFile:(LocalMessage)->Unit) {
+internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<TrustedPeer>,revision:Int,wallpaper:ImageBitmap?,weather:String,openFile:(LocalMessage)->Unit,level:Int) {
     var open by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
@@ -68,7 +73,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     LaunchedEffect(revision,room,refresh,open) {
         val current=room
         val data=withContext(Dispatchers.IO) { runCatching { store.rooms() to (current?.let { store.history(it.id) } ?: emptyList()) } }
-        data.onSuccess { rooms=it.first;rows=it.second }.onFailure { failure="Не удалось прочитать группы" }
+        data.onSuccess { rooms=it.first;rows=it.second;room=rooms.find{g->g.id==room?.id} ?: room }.onFailure { failure="Не удалось прочитать группы" }
     }
     val fromNotification=MessageAlerts.groupTap.value
     LaunchedEffect(fromNotification,rooms) {
@@ -95,10 +100,13 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 LazyColumn(Modifier.width(280.dp).heightIn(max=260.dp)) {
                     if(rooms.isEmpty())item {Text("Групп пока нет")}
                     items(rooms,key={it.id}) { g ->
-                        TerminalKey("СОСТАВ / "+g.members.size,g.title,Modifier.fillMaxWidth()){rows=emptyList();room=g}
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            CommunityAvatar(g.avatar)
+                            TerminalKey("СОСТАВ / "+g.members.size,g.display,Modifier.weight(1f)){rows=emptyList();room=g}
+                        }
                     }
                 }
-            },confirmButton={Button(onClick={chosen=emptySet();title="";creating=true}){Text("Создать группу")}},
+            },confirmButton={Button(enabled=level>=4,onClick={chosen=emptySet();title="";creating=true}){Text(if(level>=4)"Создать группу" else "Создание с L4")}},
             dismissButton={TextButton(onClick={back()}){Text("Закрыть")}})
         } else {
             Dialog(onDismissRequest={back()}) {
@@ -120,7 +128,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         Text(if(peers.size<2)"Добавьте ещё контактов — "+(2-peers.size) else "Выбрано — "+selected.size,fontSize=12.sp)
                         Row {
                             TextButton(onClick={back()}){Text("Назад")}
-                            Button(enabled=me.isNotBlank() && title.isNotBlank() && selected.size in 2..15,onClick={
+                            Button(enabled=level>=4 && me.isNotBlank() && title.isNotBlank() && selected.size in 2..15,onClick={
                                 if(!busy) {
                                     val participants=(selected+me).sorted()
                                     val name=title.trim()
@@ -150,7 +158,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             scope.launch {
                 runCatching{withContext(Dispatchers.IO){store.groupFile(current,me,uri)}}
                     .onSuccess{failure="";refresh++;session.wake.trySend(Unit)}
-                    .onFailure{failure="Не удалось прикрепить файл"}
+                    .onFailure{failure=(it as? RankLimit)?.message ?: "Не удалось прикрепить файл"}
                 busy=false
             }
         }
@@ -182,9 +190,9 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             Row(Modifier.fillMaxWidth().background(panel).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={back()}) {Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
                 Row(Modifier.weight(1f).clickable {profile=true},verticalAlignment=Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.scp_logo),null,Modifier.size(42.dp))
+                    CommunityAvatar(current.avatar)
                     Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
-                        Text(current.title,color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(current.display,color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text("Участники · "+current.members.size,color=muted,fontSize=12.sp)
                     }
                 }
@@ -241,16 +249,27 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     scope.launch {
                         runCatching {withContext(Dispatchers.IO){store.sendGroup(current,me,text)}}
                             .onSuccess {if(draft==text)draft="";failure="";refresh++;session.wake.trySend(Unit)}
-                            .onFailure {failure="Не удалось сохранить сообщение"}
+                            .onFailure {failure=(it as? RankLimit)?.message ?: "Не удалось сохранить сообщение"}
                         busy=false
                     }
                 }){Icon(Icons.Default.Send,"Отправить",tint=if(draft.isBlank())Color.Gray else Color.White)}
             }
         }
     }
-    if(profile)AlertDialog(onDismissRequest={profile=false},containerColor=panel,title={Text(current.title,color=Color.White)},text={
+    if(profile)AlertDialog(onDismissRequest={profile=false},containerColor=panel,title={Text(current.display,color=Color.White)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             TerminalCode("SCP   //   ДОСЬЕ ГРУППЫ")
+            CommunityEditor(current.avatar,current.display,!busy && !missing){name,avatar->
+                busy=true
+                scope.launch{
+                    runCatching{withContext(Dispatchers.IO){store.updateRoom(current,me,name,avatar)}}
+                        .onSuccess{failure="";refresh++;session.wake.trySend(Unit);profile=false}
+                        .onFailure{failure="Не удалось обновить группу"}
+                    busy=false
+                }
+            }
+            if(missing)Text("Добавьте всех участников в контакты для изменения группы")
+            if(failure.isNotEmpty())Text(failure)
             val date=current.created.takeIf { it>0 } ?: current.firstSeen
             if(date>0)Text((if(current.created>0)"Создана " else "Первая запись ")+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date)),color=Color.White)
             Text("Сообщений на устройстве · "+rows.size,color=Color.White)

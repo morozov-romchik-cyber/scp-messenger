@@ -34,7 +34,7 @@ internal fun personnel(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     check(status==200) { when(status) {
         403 -> when(result.optString("error")) {
-            "clearance" -> "Для создания нужен допуск L3. Сервер подтвердил L"+result.optInt("clearance")
+            "clearance" -> "Для создания нужен допуск L4. Сервер подтвердил L"+result.optInt("clearance")
             "unregistered_key" -> "Ключ устройства пока не зарегистрирован. Проверьте интернет-канал."
             "blocked" -> "Сервер заблокировал этот аккаунт."
             "owner_unconfigured" -> "На сервере не задан корректный ADMIN_FINGERPRINT."

@@ -89,7 +89,8 @@ internal fun banLabel(until:Long)=when(until){
                 if(action.startsWith("create:") && result.optString("id").isNotBlank()){
                     feed=JSONObject().put("id",result.optString("id")).put("title",title.trim()).put("mine",1)
                     title="";field=""
-                }else if(action.startsWith("editor:")){handle="";nickname="";refresh++}
+                }else if(action.startsWith("avatar:")){refresh++}
+                else if(action.startsWith("editor:")){handle="";nickname="";refresh++}
                 else if(result.optBoolean("offered")){agent="";problem=if(result.optBoolean("existing"))"Приглашение уже ожидает ответа в SCP-Helper" else "Приглашение отправлено в SCP-Helper"}
                 else if(result.has("items")){
                     if(action=="feeds"){
@@ -134,6 +135,7 @@ internal fun banLabel(until:Long)=when(until){
                 Column(Modifier.fillMaxSize().background(panel)){
                     Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                         IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
+                        CommunityAvatar(profile?.optString("avatar").orEmpty())
                         Column(Modifier.weight(1f).clickable{show=true}.padding(6.dp)){
                             Text(profile?.optString("title") ?: feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
@@ -205,6 +207,9 @@ internal fun banLabel(until:Long)=when(until){
                         val p=profile
                         if(p==null)Text(if(busy)"Загрузка…" else "Обновите канал и сервер")
                         else{
+                            if(owner)CommunityEditor(p.optString("avatar"),null,!busy){_,image->
+                                request("avatar:$id:"+image.ifEmpty{"-"})
+                            } else CommunityAvatar(p.optString("avatar"),84)
                             val fmt=java.text.DateFormat.getDateTimeInstance()
                             Text("Создатель · @"+p.optString("username"))
                             Text("Создан · "+if(p.isNull("created"))"дата неизвестна" else fmt.format(java.util.Date(p.optLong("created"))))
@@ -268,7 +273,7 @@ internal fun banLabel(until:Long)=when(until){
                                     HorizontalDivider(Modifier.padding(vertical=10.dp))
                                     OutlinedTextField(title,{title=it.take(48)},singleLine=true,enabled=!busy,label={Text("Название нового канала")})
                                     OutlinedButton(enabled=!busy && title.isNotBlank(),onClick={request("create:"+encoded(title))}){Text("Создать канал")}
-                                }else if(!busy)Text("Для создания нужен серверный допуск L3."+if(clearance>0)" Ваш допуск L$clearance." else "")
+                                }else if(!busy)Text("Для создания нужен серверный допуск L4."+if(clearance>0)" Ваш допуск L$clearance." else "")
                             }
                         }
                         items(visibleRows.size){ i->
