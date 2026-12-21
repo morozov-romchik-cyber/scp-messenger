@@ -40,6 +40,15 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
         .put("issuedAt",time).put("signature",identity.signRelay(bytes))
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
+    if(status!=200)when(result.optString("error")){
+        "partner"->error("Проверьте адрес второго канала и права на публикацию")
+        "language"->error("Комментарий содержит запрещённые слова")
+        "slow"->error("В канале действует пауза между комментариями")
+        "taken"->error("Адрес уже занят")
+        "missing_channel"->error("Ссылка больше не действует")
+        "closed"->error("Розыгрыш завершён. Обновите канал.")
+        "empty_draw"->error("Участников пока нет")
+    }
     check(status==200) { when(status) {
         403 -> if(action.startsWith("appoint:"))"Назначение запрещено. Проверьте права и иерархию должностей." else when(result.optString("error")) {
             "clearance" -> "Для создания нужен допуск L4. Сервер подтвердил L"+result.optInt("clearance")

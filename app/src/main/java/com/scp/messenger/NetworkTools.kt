@@ -92,6 +92,10 @@ internal fun banLabel(until:Long)=when(until){
     var form by remember{mutableStateOf("")}
     val pictures=remember{mutableStateMapOf<String,String>()}
     val id=feed?.optString("id")
+    var preview by remember(id){mutableStateOf<JSONObject?>(null)}
+    var totals by remember(id){mutableStateOf<JSONObject?>(null)}
+    var raffle by remember(id){mutableStateOf(false)}
+    var partner by remember(id){mutableStateOf("")}
     var options by remember(id){mutableStateOf(false)}
     var delayMinutes by remember(id){mutableStateOf("")}
     var variants by remember(id){mutableStateOf("")}
@@ -124,7 +128,13 @@ internal fun banLabel(until:Long)=when(until){
             try {
                 val result=withContext(Dispatchers.IO){personnel(uid,null,action)}
                 if(ticket!=generation)return@launch
-                if(action.startsWith("join:")){
+                if(result.optBoolean("pending")){
+                    form="";field="";problem="Заявка отправлена. После одобрения откройте список каналов."
+                }else if(result.has("preview"))preview=result.getJSONObject("preview")
+                else if(result.has("totals"))totals=result.getJSONObject("totals")
+                else if(action.startsWith("resolve:") || action.startsWith("follow:")){
+                    feed=JSONObject().put("id",result.getString("feed")).put("title","Канал")
+                }else if(action.startsWith("join:")){
                     form="";field="";needsInvite=false
                     val joined=result.optString("feed").ifBlank{linkedId.orEmpty()}
                     if(joined.isNotBlank() && id==null)feed=JSONObject().put("id",joined).put("title","Канал")
@@ -152,7 +162,7 @@ internal fun banLabel(until:Long)=when(until){
                 else {if(action.startsWith("post:")){buttons=emptyList();photo=""
                     problem=if((delayMinutes.toIntOrNull()?:0)>0)"Пост запланирован через $delayMinutes мин." else ""
                     if(problem.isNotEmpty())android.widget.Toast.makeText(context,problem,android.widget.Toast.LENGTH_LONG).show()
-                    variants="";delayMinutes="";options=false;if(field==submitted)field=""};title="";refresh++}
+                    variants="";delayMinutes="";options=false;raffle=false;partner="";if(field==submitted)field=""};title="";refresh++}
             } catch(e:CancellationException){throw e}
             catch(e:Exception){
                 if(ticket==generation){
@@ -172,7 +182,7 @@ internal fun banLabel(until:Long)=when(until){
         reading=false
         if(feed==null || linkedId!=null)exit() else {feed=null;field="";problem=""}
     }
-    LaunchedEffect(id,refresh){request(if(id==null)"feeds" else "read:"+id)}
+    LaunchedEffect(id,refresh){request(if(id==null)"feeds" else if(id.startsWith("@"))"resolve:"+id.drop(1) else "read:"+id)}
     val route by DirectoryRoute.changes.collectAsState()
     val initialRoute=remember{route}
     LaunchedEffect(route){
@@ -214,13 +224,15 @@ internal fun banLabel(until:Long)=when(until){
             if(id!=null){
                 val owner=profile?.optInt("mine")==1
                 val alias=profile?.optString("editor").orEmpty()
+                val rights=profile?.optInt("rights",if(owner || alias.isNotBlank())3 else 0)?:0
+                val verified=profile?.optJSONObject("policy")?.optInt("verified")==1
                 val panel=Color(0xFF141414)
                 Column(Modifier.fillMaxSize().background(panel)){
                     Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                         IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
                         CommunityAvatar(profile?.optString("avatar").orEmpty())
                         Column(Modifier.weight(1f).clickable{show=true}.padding(6.dp)){
-                            Text(profile?.optString("title") ?: feed?.optString("title").orEmpty(),color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text((profile?.optString("title") ?: preview?.optString("title") ?: feed?.optString("title").orEmpty())+if(verified)"  ✪" else "",color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
                         }
                         IconButton(onClick={searching=!searching;query=""}){Icon(Icons.Default.Search,"Поиск постов")}
@@ -228,6 +240,11 @@ internal fun banLabel(until:Long)=when(until){
                     }
                     if(busy || reading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(problem.isNotEmpty())Text(problem,Modifier.padding(10.dp),color=Color.White)
+                    preview?.let{card->
+                        Button(enabled=!busy,onClick={request("follow:"+id.drop(1))},modifier=Modifier.fillMaxWidth().padding(12.dp)){
+                            Text(if(card.optString("mode")=="request")"Подать заявку" else "Подписаться")
+                        }
+                    }
                     if(searching)OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Поиск по последним 30 постам")})
                     val pinned=visibleRows.firstOrNull{it.optInt("pinned")==1}
                     val timeline=androidx.compose.foundation.lazy.rememberLazyListState()
@@ -274,25 +291,29 @@ internal fun banLabel(until:Long)=when(until){
                                     }
                                     PostKeyboard(post.buttons,openAddress)
                                     if(row.has("pid"))key(id,row.optLong("pid")){
-                                        InteractionBar(uid,id,row,owner||alias.isNotBlank(),{if(!busy)refresh++})
+                                        InteractionBar(uid,id,row,(rights and 2)!=0,owner,{if(!busy)refresh++})
                                     }
                                 }
                             }
                         }
                     }
-                    if(owner || alias.isNotBlank()){
+                    if((rights and 1)!=0){
                         val payload=ChannelPost(field,buttons).wire()
                         val choices=variants.lines().map{it.trim()}.filter{it.isNotEmpty()}
                         val mins=if(delayMinutes.isEmpty())0 else delayMinutes.toIntOrNull()?:-1
-                        val validOptions=mins in 0..43200 && (choices.isEmpty() || choices.size in 2..6 && choices.distinct().size==choices.size && choices.all{it.length<=40})
-                        val extra=if(mins==0 && choices.isEmpty())"" else "opts"+encoded(JSONObject().put("delay",mins).put("choices",org.json.JSONArray(choices)).toString())+":"
+                        val validOptions=(partner.isEmpty() || partner.matches(Regex("[a-z][a-z0-9_-]{2,31}"))) && mins in 0..43200 && (choices.isEmpty() || choices.size in 2..6 && choices.distinct().size==choices.size && choices.all{it.length<=40})
+                        val extra=if(mins==0 && choices.isEmpty() && !raffle && partner.isEmpty())"" else "opts"+encoded(JSONObject().put("raffle",raffle).put("partner",partner).put("delay",mins).put("choices",org.json.JSONArray(choices)).toString())+":"
                         if(options)AlertDialog(onDismissRequest={options=false},title={Text("Параметры поста")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(raffle,{raffle=it});Text("Розыгрыш")}
+                            if(raffle)Text("Укажите приз и правила в посте. Создатель завершает розыгрыш, сервер выбирает победителя.")
+                            OutlinedTextField(partner,{partner=it.trim().removePrefix("@").lowercase().take(32)},label={Text("Второй канал · @адрес")},singleLine=true)
+                            Text("Для совместного поста нужны права в обоих каналах. Голоса и розыгрыши ведутся отдельно.",fontSize=12.sp)
                             Text("Текст поста станет вопросом. Оставьте варианты пустыми для обычной публикации.")
                             OutlinedTextField(variants,{variants=it.take(260)},label={Text("2–6 вариантов, по одному в строке")},minLines=3)
                             OutlinedTextField(delayMinutes,{delayMinutes=it.filter{c->c.isDigit()}.take(5)},label={Text("Через сколько минут · 0 сразу")},singleLine=true)
-                            if(!validOptions)Text("До 40 символов на вариант, без повторов. Задержка до 43 200 минут.")
-                        }},confirmButton={TextButton(enabled=validOptions,onClick={options=false}){Text("Готово")}},dismissButton={TextButton(onClick={delayMinutes="";variants="";options=false}){Text("Сбросить")}})
-                        if(extra.isNotEmpty())Text("Варианты · "+choices.size+"   /   Задержка · "+mins+" мин.",Modifier.clickable{options=true}.padding(6.dp))
+                            if(!validOptions)Text("Проверьте адрес. До 40 символов на вариант, без повторов. Задержка до 43 200 минут.")
+                        }},confirmButton={TextButton(enabled=validOptions,onClick={options=false}){Text("Готово")}},dismissButton={TextButton(onClick={delayMinutes="";variants="";raffle=false;partner="";options=false}){Text("Сбросить")}})
+                        if(extra.isNotEmpty())Text((if(raffle)"🎁 " else "")+(if(partner.isEmpty())"" else "@$partner · ")+"Варианты · "+choices.size+"   /   Задержка · "+mins+" мин.",Modifier.clickable{options=true}.padding(6.dp))
                         val ready=validOptions && !busy && !processing && field.isNotBlank() && payload.length<=400
                         if(processing)LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(photo.isNotEmpty())Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -312,7 +333,7 @@ internal fun banLabel(until:Long)=when(until){
                                 Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }
-                    }else if(!needsInvite)Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
+                    }else if(!needsInvite && preview==null)Text(if(profile!=null)"Только чтение" else if(busy || reading)"Загрузка…" else "Обновите канал",
                         Modifier.align(Alignment.CenterHorizontally).padding(16.dp),color=Color.LightGray)
                 }
                 if(membersOpen)ChannelMembers(uid,id,owner,{who,label->membersOpen=false;request("editor:$id:$who:"+encoded(label))}){membersOpen=false}
@@ -333,6 +354,7 @@ internal fun banLabel(until:Long)=when(until){
                                 Text("›",fontSize=22.sp)
                             }
                             Text("Публикации · "+p.optInt("posts"))
+                            ChannelSettings218(id,p,owner,busy,totals,::request)
                             HorizontalDivider()
                             Button(modifier=Modifier.fillMaxWidth(),onClick={
                                 if(android.os.SystemClock.elapsedRealtime()<deadline)copyMessage(context,"scp://channel/"+id+"?invite="+p.optString("code")) else refresh++
@@ -362,6 +384,10 @@ internal fun banLabel(until:Long)=when(until){
                                         Row{
                                             TextButton(enabled=!busy,onClick={handle=name;nickname=person.optString("nickname")},modifier=Modifier.weight(1f)){Text("@"+name+" · "+person.optString("nickname"))}
                                             TextButton(enabled=!busy,onClick={request("editor:$id:$name:-")}){Text("Снять")}
+                                        }
+                                        val bits=person.optInt("rights",3)
+                                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                            for(bit in listOf(1,2))FilterChip(selected=(bits and bit)!=0,enabled=!busy&&!reading,onClick={request("rights:$id:$name:"+(bits xor bit))},label={Text(if(bit==1)"Посты" else "Закрепление")})
                                         }
                                     }
                                 }
@@ -399,7 +425,7 @@ internal fun banLabel(until:Long)=when(until){
                                 .padding(horizontal=15.dp,vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
                                 CommunityAvatar(pictures[row.optString("id")]?:row.optString("avatar"),56)
                                 Column(Modifier.weight(1f).padding(horizontal=14.dp)){
-                                    Text(row.optString("title"),fontWeight=FontWeight.Bold,fontSize=21.sp,lineHeight=26.sp,color=Color.White,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    Text(row.optString("title")+(if(row.optInt("verified")==1)"  ✪" else ""),fontWeight=FontWeight.Bold,fontSize=21.sp,lineHeight=26.sp,color=Color.White,maxLines=2,overflow=TextOverflow.Ellipsis)
                                     Spacer(Modifier.height(4.dp))
                                     Text(if(row.optInt("mine")==1)"Ваш канал" else "Подписка",fontSize=13.sp,color=Color.LightGray)
                                 }
@@ -526,7 +552,7 @@ internal fun banLabel(until:Long)=when(until){
     },confirmButton={TextButton(onClick=close){Text("Назад")}})
 }
 
-@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,refresh:()->Unit){
+@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit){
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val prefix="social:$feed:"+row.getLong("pid")+":"
@@ -556,6 +582,17 @@ internal fun banLabel(until:Long)=when(until){
             }catch(e:CancellationException){throw e}
             catch(e:Exception){android.widget.Toast.makeText(ctx,e.message?:"Ошибка сети",android.widget.Toast.LENGTH_SHORT).show()}
             finally{pending=false}
+        }
+    }
+    if(row.optInt("raffle")==1){
+        var confirm by remember{mutableStateOf(false)}
+        Text("🎁  Розыгрыш · участников "+row.optInt("participants"),Modifier.padding(8.dp),color=Color.White)
+        if(!row.isNull("winner"))Text("Победитель · @"+row.optString("winner"),color=Color.White)
+        else{
+            val entered=row.optInt("entered")==1
+            Button(enabled=!pending&&!entered,onClick={submit("enter")},modifier=Modifier.fillMaxWidth()){Text(if(entered)"Вы участвуете" else "Участвовать")}
+            if(creator)TextButton(enabled=!pending && row.optInt("participants")>0,onClick={confirm=true}){Text("Выбрать победителя")}
+            if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Завершить розыгрыш?")},text={Text("Сервер выберет одного участника случайно. Переиграть нельзя.")},confirmButton={TextButton(onClick={confirm=false;submit("draw")}){Text("Завершить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
         }
     }
     val poll=remember(row){if(row.isNull("choices"))null else org.json.JSONArray(row.getString("choices"))}
@@ -641,4 +678,60 @@ internal fun banLabel(until:Long)=when(until){
         val bytes=Base64.getUrlDecoder().decode(data)
         android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap()
     }.getOrNull()}}
+}
+
+@Composable private fun ChannelSettings218(id:String,p:JSONObject,owner:Boolean,busy:Boolean,totals:JSONObject?,request:(String)->Unit){
+    val policy=p.optJSONObject("policy")?:return
+    val context=LocalContext.current
+    val verified=policy.optInt("verified")==1
+    if(verified)Text("✪  Официальный канал Фонда",fontWeight=FontWeight.Bold)
+    if(p.optBoolean("canVerify"))TextButton(enabled=!busy,onClick={request("verify:$id:"+if(verified)"0" else "1")}){
+        Text(if(verified)"Снять подтверждение" else "Подтвердить канал")
+    }
+    val address=if(policy.isNull("slug"))"" else policy.optString("slug")
+    if(address.isNotEmpty())OutlinedButton(onClick={copyMessage(context,"scp://channel/@"+address)}){Text("Скопировать ссылку · @$address")}
+    if(!owner)return
+    var open by remember(id){mutableStateOf(false)}
+    OutlinedButton(onClick={open=!open},modifier=Modifier.fillMaxWidth()){Text(if(open)"Свернуть настройки" else "Доступ и комментарии")}
+    if(open)key(id,policy.toString()){
+        var mode by remember{mutableStateOf(policy.optString("mode"))}
+        var slug by remember{mutableStateOf(address)}
+        var slow by remember{mutableIntStateOf(policy.optInt("slow"))}
+        var filter by remember{mutableStateOf(policy.optInt("filtering")==1)}
+        listOf("private" to "По приглашению","public" to "Публичный","request" to "По заявке").forEach{(key,label)->
+            Row(Modifier.fillMaxWidth().clickable{mode=key},verticalAlignment=Alignment.CenterVertically){
+                RadioButton(mode==key,{mode=key});Text(label)
+            }
+        }
+        if(mode!="private"){
+            OutlinedTextField(slug,{slug=it.trim().removePrefix("@").lowercase().take(32)},label={Text("Адрес · scp-news")},singleLine=true)
+            Text("3–32 символа. Начните с латинской буквы. Можно использовать цифры, дефис и подчёркивание.",fontSize=12.sp)
+        }
+        Text("Пауза между комментариями")
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            for(n in listOf(0,10,30,60,300))FilterChip(slow==n,{slow=n},{Text(if(n==0)"Нет" else "$n с")})
+        }
+        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(filter,{filter=it});Text("Фильтр мата")}
+        Button(enabled=!busy && (mode=="private" || slug.matches(Regex("[a-z][a-z0-9_-]{2,31}"))),onClick={
+            request("rules:$id:$mode:"+(if(mode=="private")"-" else slug)+":$slow:"+if(filter)"1" else "0")
+        }){Text("Сохранить настройки")}
+    }
+    val queue=p.optJSONArray("applications")
+    if(queue!=null && queue.length()>0){
+        Text("Заявки · до 30 за раз")
+        for(i in 0 until queue.length()){
+            val handle=queue.getJSONObject(i).getString("username")
+            Text("@$handle")
+            Row{
+                TextButton(enabled=!busy,onClick={request("approve:$id:$handle")}){Text("Принять")}
+                TextButton(enabled=!busy,onClick={request("reject:$id:$handle")}){Text("Отклонить")}
+            }
+        }
+    }
+    OutlinedButton(enabled=!busy,onClick={request("insights:$id")},modifier=Modifier.fillMaxWidth()){Text(if(totals==null)"Статистика канала" else "Обновить статистику")}
+    totals?.let{stats->
+        listOf("week" to "Вступили за 7 дней","views" to "Просмотры","reactions" to "Реакции","replies" to "Комментарии","votes" to "Голоса").forEach{(k,label)->
+            Row(Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f));Text(stats.optInt(k).toString(),fontWeight=FontWeight.Bold)}
+        }
+    }
 }
