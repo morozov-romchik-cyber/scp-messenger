@@ -87,7 +87,6 @@ import kotlin.math.*
 }
 
 @Composable internal fun RoundPlayback(bytes:ByteArray,anchor:Rect?,scroll:androidx.compose.foundation.lazy.LazyListState?,onClose:()->Unit){
-    var speed by remember(bytes){mutableFloatStateOf(1f)}
     val player=remember{MediaPlayer()}
     var ready by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
@@ -158,13 +157,6 @@ import kotlin.math.*
             AndroidView(factory={texture},modifier=Modifier.fillMaxSize())
             Canvas(Modifier.fillMaxSize()){
                 drawArc(Color.White,-90f,360f*progress,false,style=androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
-            }
-            if(ready && side>=160.dp)Row(Modifier.align(Alignment.BottomCenter).padding(bottom=16.dp).background(Color.Black.copy(alpha=.7f),CircleShape)){
-                TextButton(onClick={runCatching{player.seekTo((player.currentPosition-5000).coerceAtLeast(0))}}){Text("−5 с",color=Color.White)}
-                TextButton(enabled=playing,onClick={
-                    val next=when(speed){1f->1.5f;1.5f->2f;else->1f}
-                    runCatching{player.playbackParams=player.playbackParams.setSpeed(next)}.onSuccess{speed=next}
-                }){Text("$speed×",color=Color.White)}
             }
             if(!playing)Icon(Icons.Default.PlayArrow,"Продолжить",tint=Color.White)
             IconButton(onClick=onClose,modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp).size(36.dp).background(Color.Black.copy(alpha=.5f),CircleShape)){

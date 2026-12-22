@@ -384,9 +384,13 @@ internal class InternetTransport(
             "rtc" -> store.incomingCall(sender,payload)
             "fanout" -> {
                 val data=JSONObject(payload.getString("body"))
-                store.incoming242(data,sender,identity.fingerprint,id,payload.getLong("time"))
-                historyChanged=true
-                queueReceipt(sender,id)
+                val room=Room.parse(data)
+                if (identity.fingerprint in room.members && sender in room.members && data.getString("sender")==sender) {
+                    if(data.optBoolean("roomUpdate"))store.applyRoomProfile(room,sender)
+                    else store.receiveGroup(room,sender,id,payload.getLong("time"),data.getString("text"),data.optString("attachment"),data.optString("quote"))
+                    historyChanged=true
+                    queueReceipt(sender,id)
+                }
             }
             "offer" -> {
                 val caption=payload.optString("caption")

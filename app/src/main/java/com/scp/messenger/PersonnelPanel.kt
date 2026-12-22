@@ -38,7 +38,7 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val request=JSONObject().put("action","staff").put("sender",identity.fingerprint)
         .put("recipient",peer).put("id","").put("data",action).put("nonce",nonce)
         .put("issuedAt",time).put("signature",identity.signRelay(bytes))
-    val (status,result)=DirectoryClient().request("/v1/relay",request,if(action.startsWith("read:"))262144 else 65536)
+    val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     if(status!=200)when(result.optString("error")){
         "missing_staff"->error("Пользователь не найден")

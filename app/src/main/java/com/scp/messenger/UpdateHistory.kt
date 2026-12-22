@@ -24,7 +24,7 @@ private data class UpdateNote(val code: Int, val version: String, val title: Str
 @Composable
 internal fun UpdateHistoryDialog(onClose: () -> Unit) {
     val context = LocalContext.current
-    val current = BuildConfig.VERSION_CODE
+    val current = BuildConfig.VERSION_NAME.replace(".","").toIntOrNull() ?: BuildConfig.VERSION_CODE
     val prefs=remember(context){context.getSharedPreferences("scp_releases",android.content.Context.MODE_PRIVATE)}
     fun parse(array:JSONArray):List<UpdateNote> = (0 until array.length()).map { i ->
         val item=array.getJSONObject(i)
@@ -32,11 +32,11 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
         UpdateNote(item.getInt("code"),item.getString("version"),item.getString("title"),
             (0 until changes.length()).map{changes.getString(it)})
     }
-    fun latest(list:List<UpdateNote>)=list.sortedByDescending{it.code}.distinctBy{it.version}.take(6)
+    fun latest(list:List<UpdateNote>)=list.filterNot{it.code==241 || it.version.endsWith("-fix")}.sortedByDescending{it.code}.distinctBy{it.version}.take(6)
     val local=remember(context){
         val bundled=runCatching{context.assets.open("update_history.json").bufferedReader().use{parse(JSONArray(it.readText()))}}.getOrDefault(emptyList())
         val cached=runCatching{parse(JSONArray(prefs.getString("latest","[]")?:"[]"))}.getOrDefault(emptyList())
-        latest(cached+bundled)
+        latest(bundled+cached)
     }
     var notes by remember{mutableStateOf(local)}
     var source by remember{mutableStateOf("Проверяем обновления…")}
@@ -52,7 +52,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
                 fresh
             }.getOrNull()
         }
-        if(fetched!=null)notes=latest(fetched+local)
+        if(fetched!=null)notes=latest(local+fetched)
         source=if(fetched==null)"Сохранённые записи · сервер недоступен" else "Последние 6 версий"
     }
     AlertDialog(

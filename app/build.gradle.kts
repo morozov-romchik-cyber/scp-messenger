@@ -7,7 +7,10 @@ plugins {
 val scpBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
     ?.toIntOrNull()?.let { (it - 28).coerceAtLeast(1) } ?: 1
 val scpVersionCode = if (scpBuildNumber >= 75) 105 + scpBuildNumber else 100 + scpBuildNumber
-val scpVersionName = scpVersionCode.toString().padStart(4, '0').map { it.toString() }.joinToString(".")
+val scpVersionName = run {
+    file("src/main/assets/update_history.json").readLines().first { it.trimStart().startsWith("\"version\"") }
+        .substringAfter(":").trim().trimEnd(',').trim('"')
+}
 
 // The legacy Supabase directory has no relay. Keep all peers on the same
 // full protocol endpoint until the operator explicitly enables that relay.
@@ -60,8 +63,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
-    implementation("androidx.media3:media3-transformer:1.5.1")
-    implementation("androidx.media3:media3-effect:1.5.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.webrtc-sdk:android:144.7559.01")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

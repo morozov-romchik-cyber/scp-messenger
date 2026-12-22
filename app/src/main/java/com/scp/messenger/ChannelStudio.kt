@@ -17,9 +17,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val types=listOf("Фото","Кнопки","Опрос","Розыгрыш","Таймер","Второй канал","Цена в SC")
-private val paint=listOf(0xff93cbff,0xff99e6db,0xffb6a5ff,0xffffc778,0xff8edbc2,0xffffa7c3,0xffffda85).map{Color(it)}
-private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.Poll,Icons.Default.CardGiftcard,Icons.Default.Schedule,Icons.Default.Forum,Icons.Default.Lock)
+private val types=listOf("Фото","Кнопки","Опрос","Розыгрыш","Таймер","Второй канал")
+private val paint=listOf(0xff93cbff,0xff99e6db,0xffb6a5ff,0xffffc778,0xff8edbc2,0xffffa7c3).map{Color(it)}
+private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.Poll,Icons.Default.CardGiftcard,Icons.Default.Schedule,Icons.Default.Forum)
 
 @Composable internal fun PostTools(active:Set<Int>,close:()->Unit,select:(Int)->Unit){
     AlertDialog(onDismissRequest=close,containerColor=Color(0xff171b23),title={Text("Добавить к посту",fontSize=19.sp)},text={
@@ -43,12 +43,10 @@ private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.
 }
 
 @Composable internal fun ConfigurePost(kind:Int,original:String,close:()->Unit,save:(String)->Unit){
-    var input by remember(kind){mutableStateOf(if(kind==3 && original.isBlank())"1" else original)}
+    var input by remember(kind){mutableStateOf(original)}
     var answers by remember(kind){mutableStateOf(if(original.isBlank())listOf("","") else original.lines())}
     val clean=answers.map{it.trim()}
     val valid=when(kind){
-        3->(input.toIntOrNull()?:0) in 1..10
-        6->(input.toIntOrNull()?:0) in 1..999
         2->clean.all{it.isNotBlank()} && clean.distinct().size==clean.size
         4->(input.toIntOrNull()?:0) in 1..43200
         5->input.matches(Regex("[a-z][a-z0-9_-]{2,31}"))
@@ -70,26 +68,10 @@ private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.
                 }
                 3->{
                     Text("Опишите приз и условия в тексте публикации. Под постом появится кнопка участия.")
-                    Text("Владелец завершает розыгрыш. Сервер выбирает разных подписчиков.",fontSize=14.sp,color=accent)
-                    OutlinedTextField(input,{input=it.filter{c->c in '0'..'9'}.take(2)},label={Text("Победителей · 1–10")})
-                }
-                6->{
-                    Text("Только для владельца. Текст и кнопки без фото, опроса, розыгрыша и второго канала. После покупки читатель сможет скопировать пост.")
-                    OutlinedTextField(input,{input=it.filter{c->c in '0'..'9'}.take(3)},label={Text("Цена · 1–999 SCP Credits")})
+                    Text("Создатель завершает розыгрыш. Сервер случайно выбирает одного победителя из участников.",fontSize=14.sp,color=accent)
                 }
                 4->{
                     Text("Отложить публикацию после отправки")
-                    val ctx=androidx.compose.ui.platform.LocalContext.current
-                    TextButton(onClick={
-                        val c=java.util.Calendar.getInstance()
-                        android.app.DatePickerDialog(ctx,{_,y,m,d->
-                            android.app.TimePickerDialog(ctx,{_,hh,mm->
-                                c.set(y,m,d,hh,mm,0)
-                                input=((c.timeInMillis-System.currentTimeMillis()+59999)/60000).coerceAtLeast(0).toString()
-                            },c.get(11),c.get(12),true).show()
-                        },c.get(1),c.get(2),c.get(5)).show()
-                    }){Text("Выбрать дату и время")}
-                    Text("Задержка отсчитывается при отправке. Проверьте время перед публикацией.",fontSize=12.sp)
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         listOf(15 to "15 мин",60 to "1 ч",180 to "3 ч",1440 to "Завтра").forEach{(m,t)->FilterChip(input==m.toString(),{input=m.toString()},{Text(t)})}
                     }
@@ -103,7 +85,7 @@ private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.
                 }
             }
             if(original.isNotBlank())TextButton(onClick={save("")}){Text("Убрать из поста",color=Color(0xffffacac))}
-        }},confirmButton={Button(enabled=valid,onClick={save(when(kind){2->clean.joinToString("\n");else->input})}){Text(if(kind==3)"Добавить" else "Готово")}},
+        }},confirmButton={Button(enabled=valid,onClick={save(when(kind){2->clean.joinToString("\n");3->"yes";else->input})}){Text(if(kind==3)"Добавить" else "Готово")}},
         dismissButton={TextButton(onClick=close){Text("Отмена")}})
 }
 
@@ -116,58 +98,5 @@ private val symbols=listOf(Icons.Default.Image,Icons.Default.Link,Icons.Default.
                 Text(label,fontSize=12.sp,color=paint[i])
             }
         }
-    }
-}
-
-@Composable internal fun Dashboard243(id:String,p:org.json.JSONObject,entries:List<org.json.JSONObject>,stats:org.json.JSONObject?,busy:Boolean,request:(String)->Unit){
-    var tab by remember(id){mutableStateOf("")}
-    val modern=p.optBoolean("channels243")
-    val date=remember{java.text.SimpleDateFormat("dd.MM HH:mm",java.util.Locale.getDefault())}
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        listOf("Просмотры","Календарь","Чёрный список").forEach{label->
-            FilterChip(tab==label,{tab=if(tab==label)"" else label},{Text(label)})
-        }
-    }
-    if(tab=="Просмотры"){
-        val arr=stats?.optJSONArray("chart")
-        val posts=if(arr!=null)List(arr.length()){arr.getJSONObject(it)} else entries.sortedByDescending{it.optLong("stamp")}.take(14)
-        val max=posts.maxOfOrNull{it.optInt("views")}?.coerceAtLeast(1)?:1
-        Text("Просмотры по публикациям · "+posts.size,fontWeight=FontWeight.Bold)
-        if(stats?.has("income")==true)Text("Покупки · "+stats.optInt("sold")+"    Доход · "+stats.optLong("income")+" SC")
-        posts.forEach{post->
-            val views=post.optInt("views")
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Text(date.format(java.util.Date(post.optLong("stamp"))),fontSize=12.sp)
-                LinearProgressIndicator(progress={views.toFloat()/max},modifier=Modifier.weight(1f),color=Color(0xff88beff))
-                Text(views.toString(),fontSize=13.sp)
-            }
-            val reactions=post.optInt("reactions",post.optInt("r1")+post.optInt("r2")+post.optInt("r3"))
-            Text("Реакции · $reactions    Комментарии · "+post.optInt("replies"),fontSize=12.sp)
-        }
-    }else if(tab.isNotEmpty() && !modern)Text("Обновите сервер каналов до версии 0.2.4.3")
-    else if(tab=="Календарь"){
-        val agenda=p.optJSONArray("agenda")?:org.json.JSONArray()
-        Text(if(agenda.length()==0)"Нет запланированных постов" else "Ближайшие публикации · "+agenda.length())
-        var day=""
-        for(i in 0 until agenda.length()){
-            val row=agenda.getJSONObject(i)
-            val stamp=date.format(java.util.Date(row.optLong("stamp")))
-            if(day!=stamp.take(5)){day=stamp.take(5);HorizontalDivider();Text(day,fontWeight=FontWeight.Bold)}
-            Text(stamp.takeLast(5)+"   "+row.optString("preview"),maxLines=3)
-        }
-    }else if(tab=="Чёрный список"){
-        var user by remember(id){mutableStateOf("")}
-        var confirm by remember(id){mutableStateOf(false)}
-        OutlinedTextField(user,{user=it.trim().removePrefix("@").lowercase().take(32)},label={Text("@ник подписчика")},singleLine=true)
-        Button(enabled=!busy && user.matches(Regex("[a-z0-9_]{3,32}")),onClick={confirm=true}){Text("Заблокировать")}
-        if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Исключить @$user?")},text={Text("Подписка и права помощника будут удалены. Повторный вход будет закрыт до разблокировки.")},
-            confirmButton={TextButton(onClick={request("exclude:$id:$user");confirm=false;user=""}){Text("Исключить")}},
-            dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
-        val blocked=p.optJSONArray("excluded")?:org.json.JSONArray()
-        for(i in 0 until blocked.length()){
-            val name=blocked.getJSONObject(i).getString("username")
-            TextButton(enabled=!busy,onClick={request("restore243:$id:$name")}){Text("Разблокировать @$name")}
-        }
-        if(blocked.length()==100)TextButton(enabled=!busy && user.matches(Regex("[a-z0-9_]{3,32}")),onClick={request("restore243:$id:$user")}){Text("Разблокировать по нику")}
     }
 }

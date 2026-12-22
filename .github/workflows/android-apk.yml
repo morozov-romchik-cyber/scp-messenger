@@ -33,11 +33,8 @@ jobs:
         id: version
         shell: bash
         run: |
-          number=$((GITHUB_RUN_NUMBER - 28))
-          if (( number < 1 )); then number=1; fi
-          if (( number >= 75 )); then number=$((number + 5)); fi
-          digits=$(printf "%04d" "$((100 + number))")
-          version=$(printf "%s" "$digits" | sed 's/./&./g; s/\.$//')
+          version=$(jq -er '.[0].version' app/src/main/assets/update_history.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "### SCP Messenger $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Restore permanent signing key

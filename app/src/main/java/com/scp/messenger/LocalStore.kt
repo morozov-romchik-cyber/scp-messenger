@@ -363,31 +363,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return message
     }
 
-    internal fun albumSend241(peer:String,uris:List<Uri>,name:String,caption:String,reply:LocalMessage?){
-        if(uris.size==1){saveAttachment(peer,name,uris.first(),caption,reply);return}
-        require(uris.size in 2..10)
-        val group=UUID.randomUUID().toString().takeLast(12)
-        val names=uris.mapIndexed{i,uri->
-            val type=resolver.getType(uri).orEmpty()
-            require(type.startsWith("image/"))
-            val ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "jpg"
-            "album-$group-${i+1}-${uris.size}.$ext"
-        }
-        val db=writableDatabase
-        db.beginTransactionNonExclusive()
-        try{
-            uris.forEachIndexed{i,u->saveAttachment(peer,names[i],u,caption,if(i==0)reply else null)}
-            db.setTransactionSuccessful()
-        }finally{db.endTransaction()}
-    }
-
-    fun saveVoice(peer: String, file: File, video: Boolean = false, editedName:String?=null,caption:String="",reply:LocalMessage?=null): LocalMessage {
-        if(editedName!=null){
-            require(file.length()>0 && (reply==null || reply.peer==peer))
-            if(peer!="local-favorites")checkSize(file.length())
-        }else require(file.length() in 1..(if (video) 32_000_000L else 8_000_000L))
-        val item = LocalMessage(UUID.randomUUID().toString(), peer, editedName ?: ((if (video) "round-" else "voice-") + System.currentTimeMillis() + (if (video) ".mp4" else ".m4a")), true,
-            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length(),caption=caption,replyTo=reply?.id,replyPreview=reply?.summary6()?.take(160))
+    fun saveVoice(peer: String, file: File, video: Boolean = false): LocalMessage {
+        require(file.length() in 1..(if (video) 32_000_000L else 8_000_000L))
+        val item = LocalMessage(UUID.randomUUID().toString(), peer, (if (video) "round-" else "voice-") + System.currentTimeMillis() + (if (video) ".mp4" else ".m4a"), true,
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length())
         check(attachments.isDirectory || attachments.mkdirs())
         val target = attachmentPath(item.id)
         try {
@@ -755,76 +734,6 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     fun files(): List<LocalMessage> = read("kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
 
-    private fun stored242(id:String)=message("rooms",id)?.let{Room.parse(JSONObject(it.body))}
-    private fun put242(g:Room){
-        if(stored242(g.id)==null){
-            check(insert(LocalMessage(g.id,"rooms",g.details().toString(),false,System.currentTimeMillis(),"saved","room")))
-        }else{
-            val values=ContentValues().apply{put("body",cipher.encrypt(g.id,"rooms",g.details().toString()))}
-            check(writableDatabase.update("messages",values,"peer=? AND id=?",arrayOf("rooms",g.id))==1)
-        }
-    }
-    private fun packet242(peer:String,data:JSONObject){
-        check(insert(LocalMessage(UUID.randomUUID().toString(),peer,data.toString(),true,System.currentTimeMillis(),"pending","fanout")))
-    }
-    @Synchronized internal fun publish242(g:Room,me:String,label:String,decided:String?=null){
-        require(g.owner==me && me in g.members)
-        val old=stored242(g.id)
-        check(if(old==null)g.rules.version==0L else old.owner==me && old.rules.version==g.rules.version && g.members.containsAll(old.members))
-        val unseen=old?.rules?.waiting.orEmpty().filter{it !in g.rules.waiting && it !in g.members}
-        val queued=unseen.filterNot{it==decided}
-        val next=g.copy(rules=g.rules.event(label).copy(version=g.rules.version+1,waiting=(g.rules.waiting+queued).distinct()),topic=general242)
-        val db=writableDatabase
-        db.beginTransaction()
-        try{
-            put242(next)
-            val packet=next.copy(rules=next.rules.copy(waiting=emptyList())).details().put("policy242",true).put("sender",me)
-            next.members.filter{it!=me}.forEach{packet242(it,packet)}
-            db.setTransactionSuccessful()
-        }finally{db.endTransaction()}
-    }
-    @Synchronized internal fun request242(target:String,group:String,me:String){
-        require(group.matches(Regex("room-[a-f0-9]{64}")) && target!=me && stored242(group)==null)
-        packet242(target,JSONObject().put("join242",group).put("sender",me))
-    }
-    @Synchronized internal fun incoming242(data:JSONObject,sender:String,me:String,id:String,time:Long){
-        if(data.optString("sender")!=sender)return
-        if(data.has("join242")){
-            val key=data.optString("join242")
-            if(!key.matches(Regex("room-[a-f0-9]{64}")))return
-            val g=stored242(key)?:return
-            if(g.owner!=me || sender in g.members || sender in g.rules.waiting || g.rules.waiting.size>=32)return
-            val r=g.rules
-            put242(g.copy(rules=r.copy(waiting=r.waiting+sender)))
-            return
-        }
-        val room=Room.parse(data)
-        if(me !in room.members || sender !in room.members)return
-        if(room.owner.isEmpty()){
-            if(data.optBoolean("roomUpdate"))applyRoomProfile(room,sender)
-            else receiveGroup(room,sender,id,time,data.getString("text"),data.optString("attachment"),data.optString("quote"))
-            return
-        }
-        val old=stored242(room.id)
-        if(data.optBoolean("policy242")){
-            if(sender!=room.owner || room.rules.waiting.isNotEmpty() || room.rules.version<1)return
-            if(old==null || (room.rules.version>old.rules.version && room.members.containsAll(old.members)))put242(room.copy(topic=general242))
-            return
-        }
-        // A message may arrive before the owner's roster on a different connection.
-        if(old==null || old.rules.version<data.optLong("policyVersion"))error("Ожидание настроек группы")
-        val text=data.getString("text")
-        val attachment=data.optString("attachment")
-        if(sender !in old.members || room.topic !in old.rules.topics || old.denied242(sender,text,attachment.isNotEmpty())!=null)return
-        if(attachment.isNotEmpty() && (!text.startsWith("📎 ") || text.length>124 || runCatching{UUID.fromString(attachment)}.isFailure))return
-        receiveGroup(old.copy(topic=room.topic),sender,id,time,text,attachment,data.optString("quote"))
-    }
-    private fun allowed242(g:Room,id:String,text:String,file:Boolean){
-        if(g.owner.isBlank())return
-        val current=checkNotNull(stored242(g.id))
-        check(current.members==g.members && g.topic in current.rules.topics)
-        current.denied242(id,text,file)?.let{throw RankLimit(it)}
-    }
     internal fun rooms():List<Room> = read("kind='room'",emptyArray()).map { Room.parse(JSONObject(it.body)).copy(firstSeen=it.createdAt) }.asReversed()
     internal fun saveRoom(room:Room,time:Long) {
         if (message("rooms",room.id)==null) check(insert(LocalMessage(room.id,"rooms",room.encode().toString(),false,time,"saved","room")))
@@ -833,8 +742,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     @Synchronized internal fun updateRoom(room:Room,me:String,name:String,image:String){
         val stored=Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body))
         val next=stored.copy(display=name,avatar=image,editor=me,stamp=stored.stamp+1)
-        if(stored.owner.isNotEmpty())publish242(next,me,"Профиль · "+name)
-        else applyRoomProfile(next,me,true)
+        applyRoomProfile(next,me,true)
     }
     @Synchronized internal fun applyRoomProfile(change:Room,sender:String,local:Boolean=false){
         require(sender in change.members && sender==change.editor && change.stamp in 1..1000000000L)
@@ -870,7 +778,6 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val db=writableDatabase
         db.beginTransaction()
         try {
-            allowed242(room,me,name,true)
             val payload=room.encode().put("text","📎 "+name).put("sender",me)
             room.members.filter{it!=me}.forEachIndexed { i,member ->
                 val file=LocalMessage(UUID.randomUUID().toString(),member,name,true,time,"pending","file",true,size,caption="Группа • "+room.display)
@@ -884,7 +791,6 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     @Synchronized internal fun sendGroup(room:Room,me:String,text:String,quote:String="") {
         checkInterval()
-        allowed242(room,me,text,false)
         require(me in room.members && text.isNotBlank() && text.toByteArray().size<=8192)
         val time=System.currentTimeMillis()
         val db=writableDatabase
@@ -937,6 +843,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                 add(Triple(id,c.getLong(1),noteStyle(cipher.decrypt("plan-"+id,peer,c.getString(2))).text))
             }
         }
+    }
+    internal fun postpone(peer:String,id:String,previous:Long):Boolean{
+        val db=writableDatabase
+        val values=ContentValues().apply{put("due",maxOf(previous,System.currentTimeMillis())+3600000L)}
+        return db.update("planned",values,"peer=? AND id=? AND due=?",arrayOf(peer,id,previous.toString()))==1
     }
     internal fun cancelPlan(peer:String,id:String?=null)=if(id==null)writableDatabase.delete("planned","peer=?",arrayOf(peer))
         else writableDatabase.delete("planned","peer=? AND id=?",arrayOf(peer,id))

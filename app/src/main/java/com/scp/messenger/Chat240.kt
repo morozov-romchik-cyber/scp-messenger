@@ -52,6 +52,14 @@ import java.util.Calendar
                     TextButton(enabled=!busy,onClick={
                         busy=true
                         scope.launch{
+                            issue=try{if(withContext(Dispatchers.IO){store.postpone(peer,id,at)})"" else "Очередь уже изменилась"}
+                            catch(e:Exception){"Не удалось перенести сообщение"}
+                            tick++;busy=false
+                        }
+                    }){Text("Перенести на час позже")}
+                    TextButton(enabled=!busy,onClick={
+                        busy=true
+                        scope.launch{
                             issue=try{if(withContext(Dispatchers.IO){store.cancelPlan(peer,id)}==0)"Уже передано на отправку" else ""}
                             catch(e:Exception){"Не удалось отменить"}
                             tick++;busy=false
