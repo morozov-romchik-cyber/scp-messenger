@@ -645,6 +645,7 @@ internal class InternetTransport(
             prefetched != null -> 20L
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
             sent == 3 -> 33L
+            background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
         return changed

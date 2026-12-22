@@ -114,7 +114,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                 }
                 if(watching && DirectoryRoute.offline){
                     view.value=view.value.copy(status="Нет сети. Ожидаем подключения.",online=emptySet())
-                    withTimeoutOrNull(5000L){wake.receive()}
+                    withTimeoutOrNull(if(!MessageAlerts.visible && storage.economic())30000L else 5000L){wake.receive()}
                     continue
                 }
                 val remaining=stableAt.get()-android.os.SystemClock.elapsedRealtime()
