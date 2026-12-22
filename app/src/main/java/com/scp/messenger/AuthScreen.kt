@@ -75,10 +75,10 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF000000)), contentAlignment = Alignment.Center) {
 
     Box(Modifier.fillMaxWidth().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), contentAlignment = Alignment.Center) {
-    Column(Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(10.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF13171C), RoundedCornerShape(22.dp)).border(1.dp, Color(0xFF30363D), RoundedCornerShape(22.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(painterResource(R.drawable.scp_logo), "SCP Foundation", tint = Color.White, modifier = Modifier.size(56.dp))
         Text("SCP FOUNDATION", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-        Text("// SECURE COMM CHANNEL", color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
+        Text("MESSENGER   /   "+BuildConfig.VERSION_NAME, color = Color(0xFF8B949E), fontFamily = FontFamily.Monospace)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf("snow" to tr("Снег"), "rain" to tr("Дождь"), "off" to tr("Выкл.")).forEach { (mode, title) ->
                 FilterChip(selected = weather == mode, onClick = { onWeather(mode) }, label = { Text(title) })
@@ -88,7 +88,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (!register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("ВХОД"), color = if (!register) Color.White else Color.Gray) }
             TextButton(onClick = { register = true; recovering = false; error = ""; password = ""; privacyAccepted = false }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("РЕГИСТРАЦИЯ"), color = if (register) Color.White else Color.Gray) }
         }
-        OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("username") }, singleLine = true, enabled = !busy && result == null)
+        OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Имя пользователя") }, singleLine = true, enabled = !busy && result == null)
         OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("пароль (мин. 10 символов)")) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), singleLine = true, enabled = !busy && result == null)
         if (result != null) {
             Text(tr("⚠ СОХРАНИТЕ КОДЫ"), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())

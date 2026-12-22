@@ -63,11 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Bg = Color.Black
-private val Panel = Color(0xFF111111)
-private val Card = Color(0xFF202020)
-private val Line = Color(0xFF444444)
-private val Muted = Color(0xFFB0B0B0)
+private val Bg = Color(0xff080a0d)
+private val Panel = Color(0xFF13171C)
+private val Card = Color(0xFF1F252E)
+private val Line = Color(0xFF313843)
+private val Muted = Color(0xFFB3BBC5)
 private val White = Color.White
 private val Green = Color.White
 private val Cyan = Color.White
@@ -812,10 +812,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SCP FOUNDATION", fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.7.sp, fontFamily = FontFamily.SansSerif)
-                    Text("SECURE • CONTAIN • PROTECT", fontSize = 9.sp, color = Muted, letterSpacing = 1.sp)
-                    Text("TERMINAL // " + BuildConfig.VERSION_NAME, fontSize = 8.sp, color = Muted, fontFamily = FontFamily.Monospace)
+                    Text("SCP   /   MESSENGER",fontFamily=FontFamily.Monospace,fontSize=10.sp,letterSpacing=1.6.sp,color=MaterialTheme.colorScheme.primary)
+                    Text(listOf(tr("Чаты"),tr("Контакты"),"Файлы",tr("Мой профиль"))[selected],fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
                 }
+                IconButton(onClick={options=6}){Icon(Icons.Default.Star,"Фонд SCP")}
                 PersonnelPanel(session.uid,localStaff=hasLocalPost(user))
             }
             if (screenChat == null) {
@@ -835,25 +835,25 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val archiveIds=remember(trusted,layoutRevision){trusted.filter{shelves.getBoolean("archive-"+it.id,false)}.map{it.id}.toSet()}
                 val shownTrusted = trusted.filter { (tab!=0 || (hiddenChats[it.id]!=true && (it.id in archiveIds)==archived)) && (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(22.dp))
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(when(tab) { 1 -> tr("КОНТАКТЫ"); 2 -> tr("ДАННЫЕ И ПАМЯТЬ"); 3 -> tr("ЛИЧНОЕ ДЕЛО"); else -> tr("СООБЩЕНИЯ") }, modifier=Modifier.weight(1f),color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        if(tab==3)LevelInfo(earnedLevel,points?:0L)
+                    Spacer(Modifier.height(10.dp))
+                    if(tab==3)Row(verticalAlignment=Alignment.CenterVertically){
+                        Text("L$earnedLevel   /   "+(points?:0L)+" XP",Modifier.weight(1f),fontFamily=FontFamily.Monospace,color=Muted)
+                        LevelInfo(earnedLevel,points?:0L)
                     }
-                    if(tab!=3 || badgeVisible)Text(points?.let { "УРОВЕНЬ  •  L"+profileLevel(it,user)+"  /  "+it+" XP" } ?: "АКТИВНОСТЬ  •  …", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
-                    Spacer(Modifier.height(18.dp))
                     if (tab in 0..1) {
                         if (tab == 0) {
                             GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
-                            HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
-                            BotFather(session.uid,points,earnedLevel)
-                            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) { Text(tr("Избранное"), color = White, fontWeight = FontWeight.Bold); Text("Личный архив • только на этом устройстве", color = Muted, fontSize = 11.sp) }
-                                Icon(Icons.Default.ChevronRight, null, tint = White)
+                            var bots300 by remember{mutableStateOf(false)}
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                FilledTonalButton(onClick={selectedChat=favorite;sent=emptyList();message=""},modifier=Modifier.weight(1f)){
+                                    Icon(Icons.Default.Star,null,Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(tr("Избранное"),maxLines=1)
+                                }
+                                OutlinedButton(onClick={bots300=!bots300},modifier=Modifier.weight(1f)){Text(if(bots300)"Скрыть ботов" else "Боты  ＋")}
                             }
-                            Spacer(Modifier.height(12.dp))
+                            if(bots300){
+                                HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
+                                BotFather(session.uid,points,earnedLevel)
+                            }
                         }
                         if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск людей и ботов"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (tab == 1 && globalDirectory.configured) {
@@ -889,15 +889,15 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 }
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(7.dp).background(Muted, CircleShape))
-                            Spacer(Modifier.width(8.dp))
-                            Text(networkStatus.uppercase(), color = Muted, fontSize = 9.sp, letterSpacing = .7.sp)
+                        var network300 by remember{mutableStateOf(false)}
+                        Row(Modifier.fillMaxWidth().clickable{network300=!network300}.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(if(tab==0)"ДИАЛОГИ  /  "+shownTrusted.size else "КОНТАКТЫ  /  "+trusted.size,Modifier.weight(1f),fontSize=11.sp,fontFamily=FontFamily.Monospace,color=Muted)
+                            Text(if(network300)"Скрыть сеть ↑" else "Сеть ↓",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
                         }
-                        if(globalTransportStatus.isNotBlank()) Text(globalTransportStatus, color=Muted, fontSize=11.sp)
-                        Text("КОНТАКТЫ: " + trusted.size + "  /  РЯДОМ: " + nearby.size, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
+                        if(network300 || globalTransportStatus.isNotBlank() && !globalTransportStatus.contains("Интернет-канал подключён")){
+                            Text(globalTransportStatus,color=Muted,fontSize=12.sp)
+                            if(network300)Text(networkStatus+" · Рядом "+nearby.size,color=Muted,fontSize=11.sp)
+                        }
                         if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в интернете или в сети Wi-Fi" else if(archived)"В архиве пока нет чатов" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -981,6 +981,19 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                 }
+                }
+                if(WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)==0){
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal=6.dp,vertical=6.dp)){
+                        listOf(Icons.Default.ChatBubble,Icons.Default.People,Icons.Default.Folder,Icons.Default.Person).forEachIndexed{i,icon->
+                            val active=selected==i
+                            val tint=if(active)MaterialTheme.colorScheme.primary else Muted
+                            Column(Modifier.weight(1f).background(if(active)tint.copy(alpha=.12f) else Color.Transparent,RoundedCornerShape(18.dp))
+                                .clickable{selected=i;query=""}.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                Icon(icon,null,tint=tint,modifier=Modifier.size(21.dp))
+                                Text(listOf(tr("Чаты"),tr("Контакты"),"Файлы","Профиль")[i],color=tint,maxLines=1,fontSize=11.sp)
+                            }
+                        }
+                    }
                 }
             } else {
                 val chat = screenChat
@@ -1516,7 +1529,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
     var showUpdateHistory by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("FOUNDATION // PERSONNEL FILE", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
+            Text("SCP   /   ЛИЧНОЕ ДЕЛО", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
             HorizontalDivider(color = Line)
             Cover217(card)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1559,7 +1572,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             Password261(user.getString("id"))
             Text("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются.", color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
-            Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            Text("SCP Messenger   /   "+BuildConfig.VERSION_NAME, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
         Text(tr("01 // БЕЗОПАСНОСТЬ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
