@@ -151,10 +151,10 @@ internal data class ChannelPost(val text:String,val buttons:List<PostButton>){
             row.forEachIndexed{j,button->
                 val end=i==rows.lastIndex
                 val shape=RoundedCornerShape(4.dp,4.dp,if(end && j==row.lastIndex)14.dp else 4.dp,if(end && j==0)14.dp else 4.dp)
-                Box(Modifier.weight(1f).clip(shape).background(Color(0xff303135))
+                Box(Modifier.weight(1f).clip(shape).background(Color(0xff242933))
                     .then(if(open!=null)Modifier.clickable{open(button.url)} else Modifier)
-                    .heightIn(min=52.dp).padding(horizontal=6.dp,vertical=9.dp),contentAlignment=Alignment.Center){
-                    Text(button.label,color=Color.White,fontSize=16.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    .heightIn(min=39.dp).padding(horizontal=6.dp,vertical=6.dp),contentAlignment=Alignment.Center){
+                    Text(button.label,color=Color(0xffe2ecff),fontSize=14.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }

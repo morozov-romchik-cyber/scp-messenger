@@ -97,7 +97,7 @@ internal fun banLabel(until:Long)=when(until){
     var totals by remember(id){mutableStateOf<JSONObject?>(null)}
     var raffle by remember(id){mutableStateOf(false)}
     var partner by remember(id){mutableStateOf("")}
-    var options by remember(id){mutableStateOf(false)}
+    var tool by remember(id){mutableIntStateOf(-1)}
     var delayMinutes by remember(id){mutableStateOf("")}
     var variants by remember(id){mutableStateOf("")}
     var query by remember(id){mutableStateOf("")}
@@ -163,7 +163,7 @@ internal fun banLabel(until:Long)=when(until){
                 else {if(action.startsWith("post:")){buttons=emptyList();photo=""
                     problem=if((delayMinutes.toIntOrNull()?:0)>0)"Пост запланирован через $delayMinutes мин." else ""
                     if(problem.isNotEmpty())android.widget.Toast.makeText(context,problem,android.widget.Toast.LENGTH_LONG).show()
-                    variants="";delayMinutes="";options=false;raffle=false;partner="";if(field==submitted)field=""};title="";refresh++}
+                    variants="";delayMinutes="";tool=-1;raffle=false;partner="";if(field==submitted)field=""};title="";refresh++}
             } catch(e:CancellationException){throw e}
             catch(e:Exception){
                 if(ticket==generation){
@@ -291,25 +291,25 @@ internal fun banLabel(until:Long)=when(until){
                                 Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
                                     if(i==visibleRows.lastIndex || date.format(java.util.Date(visibleRows[i+1].optLong("stamp")))!=day)
                                         Text(day,Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp).background(panel,RoundedCornerShape(14.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
-                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom){
+                                    Row(Modifier.widthIn(max=460.dp).fillMaxWidth(.96f),verticalAlignment=Alignment.Bottom){
                                         Column(Modifier.weight(1f)){
                                             Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff101114))
                                                 .pointerInput(body,row.optLong("pid")){detectTapGestures(onTap={menuOpen=true},onLongPress={menuOpen=true})}){
                                                 if(!row.isNull("cover"))PostCover(uid,row.getString("cover"))
-                                                Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp)){
-                                                    Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=15.sp,color=Color(0xffa5cfff),fontWeight=FontWeight.Bold)
-                                                    MessageText(body,Modifier.padding(vertical=6.dp),color=Color.White,fontSize=16.sp)
-                                                    if(!row.isNull("byline"))Text(name,color=Color.Gray,fontSize=12.sp)
+                                                Column(Modifier.fillMaxWidth().padding(start=11.dp,end=11.dp,top=8.dp)){
+                                                    Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=14.sp,color=Color(0xffa5cfff),fontWeight=FontWeight.Bold)
+                                                    MessageText(body,Modifier.padding(top=4.dp,bottom=2.dp),color=Color.White,fontSize=15.sp)
+                                                    
                                                 }
                                                 if(row.has("pid"))key(id,row.optLong("pid")){
-                                                    InteractionBar(uid,id,row,owner || (rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it},time.format(stamp),{discussion=row.getLong("pid") to body})
+                                                    InteractionBar(uid,id,row,owner || (rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it},time.format(stamp),name,{discussion=row.getLong("pid") to body})
                                                 }
                                             }
                                             PostKeyboard(post.buttons,openAddress)
                                         }
                                         var forwardPost by remember(id,row.optLong("pid")){mutableStateOf(false)}
-                                        IconButton(onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(2.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
-                                            Icon(Icons.Default.Forward,"Переслать",tint=Color.White)
+                                        IconButton(onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(4.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
+                                            Icon(Icons.Default.Forward,"Переслать",Modifier.size(19.dp),tint=Color.White)
                                         }
                                         if(forwardPost)PostActions220(uid,id,row,{forwardPost=false},{},forwardNow=true)
                                     }
@@ -323,18 +323,22 @@ internal fun banLabel(until:Long)=when(until){
                         val mins=if(delayMinutes.isEmpty())0 else delayMinutes.toIntOrNull()?:-1
                         val validOptions=(partner.isEmpty() || partner.matches(Regex("[a-z][a-z0-9_-]{2,31}"))) && mins in 0..43200 && (choices.isEmpty() || choices.size in 2..6 && choices.distinct().size==choices.size && choices.all{it.length<=40})
                         val extra=if(mins==0 && choices.isEmpty() && !raffle && partner.isEmpty())"" else "opts"+encoded(JSONObject().put("raffle",raffle).put("partner",partner).put("delay",mins).put("choices",org.json.JSONArray(choices)).toString())+":"
-                        if(options)AlertDialog(onDismissRequest={options=false},title={Text("Параметры поста")},text={Column(Modifier.verticalScroll(rememberScrollState())){
-                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(raffle,{raffle=it});Text("Розыгрыш")}
-                            if(raffle)Text("Укажите приз и правила в посте. Создатель завершает розыгрыш, сервер выбирает победителя.")
-                            OutlinedTextField(partner,{partner=it.trim().removePrefix("@").lowercase().take(32)},label={Text("Второй канал · @адрес")},singleLine=true)
-                            Text("Для совместного поста нужны права в обоих каналах. Голоса и розыгрыши ведутся отдельно.",fontSize=12.sp)
-
-                            Text("Текст поста станет вопросом. Оставьте варианты пустыми для обычной публикации.")
-                            OutlinedTextField(variants,{variants=it.take(260)},label={Text("2–6 вариантов, по одному в строке")},minLines=3)
-                            OutlinedTextField(delayMinutes,{delayMinutes=it.filter{c->c.isDigit()}.take(5)},label={Text("Через сколько минут · 0 сразу")},singleLine=true)
-                            if(!validOptions)Text("Проверьте адрес. До 40 символов на вариант, без повторов. Задержка до 43 200 минут.")
-                        }},confirmButton={TextButton(enabled=validOptions,onClick={options=false}){Text("Готово")}},dismissButton={TextButton(onClick={delayMinutes="";variants="";raffle=false;partner="";options=false}){Text("Сбросить")}})
-                        if(extra.isNotEmpty())Text((if(raffle)"🎁 " else "")+(if(partner.isEmpty())"" else "@$partner · ")+"Варианты · "+choices.size+"   /   Задержка · "+mins+" мин.",Modifier.clickable{options=true}.padding(6.dp))
+                        val activeTools=buildMap<Int,String>{
+                            if(choices.isNotEmpty())put(2,"Опрос · "+choices.size)
+                            if(raffle)put(3,"Розыгрыш")
+                            if(mins>0)put(4,"Через $mins мин")
+                            if(partner.isNotEmpty())put(5,"@$partner")
+                        }
+                        if(tool in 2..5)ConfigurePost(tool,when(tool){2->variants;3->if(raffle)"yes" else "";4->delayMinutes;else->partner},{tool=-1}){value->
+                            when(tool){
+                                2->variants=value
+                                3->raffle=value.isNotEmpty()
+                                4->delayMinutes=value
+                                5->partner=value
+                            }
+                            tool=-1
+                        }
+                        if(activeTools.isNotEmpty())ActiveTools(activeTools){if(!busy)tool=it}
                         val ready=validOptions && !busy && !processing && field.isNotBlank() && payload.length<=400
                         if(processing)LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(photo.isNotEmpty())Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -348,10 +352,13 @@ internal fun banLabel(until:Long)=when(until){
                             var attach by remember{mutableStateOf(false)}
                             Box{
                                 IconButton(enabled=!busy,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Вложения и параметры поста",tint=Color.White)}
-                                DropdownMenu(expanded=attach,onDismissRequest={attach=false}){
-                                    DropdownMenuItem(text={Text("Фото")},enabled=!processing,onClick={attach=false;pickPhoto.launch("image/*")})
-                                    DropdownMenuItem(text={Text("Кнопки под постом")},onClick={attach=false;editButtons=true})
-                                    DropdownMenuItem(text={Text("Опрос, розыгрыш и таймер")},onClick={attach=false;options=true})
+                                if(attach)PostTools(activeTools.keys + (if(photo.isNotEmpty())setOf(0)else emptySet()) + (if(buttons.isNotEmpty())setOf(1)else emptySet()),{attach=false}){n->
+                                    attach=false
+                                    when(n){
+                                        0->if(!processing)pickPhoto.launch("image/*")
+                                        1->editButtons=true
+                                        else->tool=n
+                                    }
                                 }
                             }
                             OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
@@ -580,7 +587,7 @@ internal fun banLabel(until:Long)=when(until){
     },confirmButton={TextButton(onClick=close){Text("Назад")}})
 }
 
-@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit,menuOpen:Boolean,toggle:(Boolean)->Unit,clock:String,discuss:()->Unit){
+@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit,menuOpen:Boolean,toggle:(Boolean)->Unit,clock:String,byline:String,discuss:()->Unit){
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val prefix="social:$feed:"+row.getLong("pid")+":"
@@ -607,25 +614,41 @@ internal fun banLabel(until:Long)=when(until){
     if(menuOpen)PostActions220(uid,feed,row,{toggle(false)},{cmd->if(cmd=="thread")discuss() else submit(cmd)},manage)
     if(row.optInt("raffle")==1){
         var confirm by remember{mutableStateOf(false)}
-        Text("🎁  Розыгрыш · участников "+row.optInt("participants"),Modifier.padding(8.dp),color=Color.White)
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+            Icon(Icons.Default.CardGiftcard,null,Modifier.size(17.dp),tint=Color(0xffffc778))
+            Text("  Розыгрыш",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,color=Color(0xffffc778),fontSize=14.sp)
+            Text("Участников · "+row.optInt("participants"),fontSize=12.sp,color=Color.LightGray)
+        }
         if(!row.isNull("winner"))Text("Победитель · @"+row.optString("winner"),color=Color.White)
         else{
             val entered=row.optInt("entered")==1
-            Button(enabled=!pending&&!entered,onClick={submit("enter")},modifier=Modifier.fillMaxWidth()){Text(if(entered)"Вы участвуете" else "Участвовать")}
+            Button(enabled=!pending&&!entered,onClick={submit("enter")},modifier=Modifier.fillMaxWidth().padding(horizontal=9.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffffcf85),contentColor=Color.Black),contentPadding=PaddingValues(6.dp)){Text(if(entered)"Вы участвуете" else "Участвовать",fontSize=14.sp)}
             if(creator)TextButton(enabled=!pending && row.optInt("participants")>0,onClick={confirm=true}){Text("Выбрать победителя")}
             if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Завершить розыгрыш?")},text={Text("Сервер выберет одного участника случайно. Переиграть нельзя.")},confirmButton={TextButton(onClick={confirm=false;submit("draw")}){Text("Завершить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
         }
     }
     val poll=remember(row){if(row.isNull("choices"))null else org.json.JSONArray(row.getString("choices"))}
-    if(poll!=null)for(i in 1..poll.length()){
-        OutlinedButton(onClick={submit("vote$i")},enabled=!pending,modifier=Modifier.fillMaxWidth()){
-            Text((if(row.optInt("mineVote")==i)"✓  " else "")+poll.getString(i-1),Modifier.weight(1f))
-            Text(row.optInt("v$i").toString())
+    if(poll!=null){
+        val total=(1..poll.length()).sumOf{n->row.optInt("v$n")}
+        Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+            Text("ОПРОС   /   Голосов · $total",color=Color(0xffc9b9ff),fontSize=11.sp)
+            for(i in 1..poll.length()){
+                val chosen=row.optInt("mineVote")==i
+                val fraction=row.optInt("v$i").toFloat()/total.coerceAtLeast(1)
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xff21232e)).clickable(enabled=!pending){submit("vote$i")}){
+                    Box(Modifier.matchParentSize()){Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f,1f)).background(if(chosen)Color(0xff55468c)else Color(0xff34394e)))}
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text((if(chosen)"✓  " else "")+poll.getString(i-1),Modifier.weight(1f),fontSize=14.sp,color=Color.White)
+                        Text("  "+kotlin.math.round(fraction*100).toInt()+"%",fontSize=12.sp,color=Color.LightGray)
+                    }
+                }
+            }
         }
     }
     val used=(1..3).filter{row.optInt("r$it")>0}
     Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            if(used.isEmpty())Text(byline,color=Color(0xff939eaf),fontSize=11.sp,maxLines=1)
             used.forEach{n->
                 val active=row.optInt("mineReaction")==n
                 val icon=listOf("❤️","🔥","👍")[n-1]
@@ -636,11 +659,11 @@ internal fun banLabel(until:Long)=when(until){
         Text(" "+(row.optInt("views")+if(viewing && row.optInt("seen")==0)1 else 0)+"  "+clock,color=Color.LightGray,fontSize=12.sp)
     }
     HorizontalDivider(color=Color(0xff33363b))
-    Row(Modifier.fillMaxWidth().clickable{discuss()}.padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().clickable{discuss()}.padding(horizontal=10.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
         val names=row.optString("commenters").takeUnless{it=="null"}.orEmpty().split(",").filter{it.isNotBlank()}.take(3)
         if(names.isEmpty())Icon(Icons.Default.ChatBubbleOutline,null,Modifier.size(20.dp),tint=Color(0xffabc8e4))
         else Row(horizontalArrangement=Arrangement.spacedBy((-5).dp)){
-            names.forEachIndexed{i,n->Box(Modifier.size(26.dp).background(listOf(Color(0xff406589),Color(0xff655892),Color(0xff467c72))[i],RoundedCornerShape(50)).border(1.dp,Color.Black,RoundedCornerShape(50)),contentAlignment=Alignment.Center){Text(n.take(1).uppercase(),color=Color.White,fontSize=12.sp)}}
+            names.forEachIndexed{i,n->Box(Modifier.size(22.dp).background(listOf(Color(0xff406589),Color(0xff655892),Color(0xff467c72))[i],RoundedCornerShape(50)).border(1.dp,Color.Black,RoundedCornerShape(50)),contentAlignment=Alignment.Center){Text(n.take(1).uppercase(),color=Color.White,fontSize=12.sp)}}
         }
         val count=row.optInt("replies")
         val label=when{
@@ -650,7 +673,7 @@ internal fun banLabel(until:Long)=when(until){
             count%10 in 2..4->"$count комментария"
             else->"$count комментариев"
         }
-        Text(label,Modifier.weight(1f).padding(start=10.dp),color=Color(0xffabc8e4),fontSize=15.sp)
+        Text(label,Modifier.weight(1f).padding(start=10.dp),color=Color(0xffabc8e4),fontSize=13.sp)
         Icon(Icons.Default.ChevronRight,null,tint=Color(0xffabc8e4))
     }
 }
@@ -710,20 +733,26 @@ internal fun banLabel(until:Long)=when(until){
             }else if(initial!=0L)TextButton(enabled=!pending,onClick={pid=initial;quote=source}){Text("К исходной публикации")}
             if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotEmpty())Text(error,Modifier.padding(12.dp),color=Color(0xffffa5a5))
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,reverseLayout=true,contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                if(loaded && comments.isEmpty())item{Text(if(pid==0L)"Начните обсуждение канала" else "Оставьте первый комментарий",color=Color.LightGray)}
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xff111923),Color(0xff090b10)))),state=scroll,reverseLayout=true,contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                if(loaded && comments.isEmpty())item{
+                    Column(Modifier.fillMaxWidth().padding(vertical=36.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Icon(Icons.Default.Forum,null,Modifier.size(42.dp).background(Color(0xff233344),RoundedCornerShape(16.dp)).padding(10.dp),tint=Color(0xffacd1fa))
+                        Text(if(pid==0L)"Чат канала" else "Пока нет комментариев",fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                        Text(if(pid==0L)"Начните разговор с подписчиками" else "Ваш ответ появится и в чате канала",fontSize=13.sp,color=Color.LightGray)
+                    }
+                }
                 items(comments.size){i->
                     val r=comments[i]
                     val mine=r.optInt("mine")==1
                     val user=if(r.isNull("username"))"Участник" else "@"+r.getString("username")
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
-                        Column(Modifier.widthIn(max=300.dp).background(if(mine)Color(0xff354c64)else Color(0xff1a1d22),RoundedCornerShape(14.dp)).padding(11.dp)){
+                        Column(Modifier.widthIn(max=280.dp).background(if(mine)Color(0xff354c64)else Color(0xff1a1d22),RoundedCornerShape(14.dp)).padding(11.dp)){
                             Text(user,color=Color(0xffabd6ff),fontWeight=FontWeight.SemiBold,fontSize=14.sp)
                             if(r.optLong("pid")>0){
                                 val preview=ChannelPost.read(r.optString("quote")).text.ifBlank{"Публикация"}
                                 Text(preview,Modifier.fillMaxWidth().background(Color(0x33000000)).clickable(enabled=!pending){quote=preview;pid=r.getLong("pid")}.padding(8.dp),maxLines=2,overflow=TextOverflow.Ellipsis,color=Color(0xffabc8e4),fontSize=13.sp)
                             }
-                            MessageText(r.optString("body"),color=Color.White,fontSize=16.sp)
+                            MessageText(r.optString("body"),color=Color.White,fontSize=15.sp)
                             Text(java.text.SimpleDateFormat("dd.MM  HH:mm",java.util.Locale.getDefault()).format(java.util.Date(r.optLong("stamp"))),Modifier.align(Alignment.End),fontSize=11.sp,color=Color.LightGray)
                         }
                     }
