@@ -287,7 +287,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     if(row.optBoolean("canDelegate")){
                         val tester=row.optBoolean("beta500")
                         OutlinedButton(enabled=!busy && !blocked,onClick={confirm=if(tester)"beta500:0" else "beta500:1"}){
-                            Text(if(tester)"Исключить из беты" else "Добавить в закрытую бету")
+                            Text(if(tester)"Закрыть доступ к старой бете 0.5" else "Открыть доступ к старой бете 0.5")
                         }
                         val revoke=row.optString("role")=="sysadmin"
                         OutlinedButton(enabled=!busy && (revoke || !blocked),onClick={confirm=if(revoke)"sysadmin:0" else "sysadmin:1"}){
@@ -356,8 +356,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
     }
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
-            "beta500:1" -> "Открыть доступ к бета-тестированию для @"+card?.optString("username")+"?"
-            "beta500:0" -> "Закрыть доступ к бета-тестированию для @"+card?.optString("username")+"?"
+            "beta500:1" -> "Открыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
+            "beta500:0" -> "Закрыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
             "sysadmin:1" -> "Назначить @"+card?.optString("username")+" сисадмином L5? Будут доступны управление персоналом, наградами и магазином. Назначать других сисадминов может только владелец."
             "sysadmin:0" -> "Снять права SYSADMIN с @"+card?.optString("username")+" и вернуть роль USER L1?"
             "erase" -> "Удалить сетевую запись, каналы и очередь? Ключ будет закрыт для новой регистрации. Локальные данные на телефоне останутся."
