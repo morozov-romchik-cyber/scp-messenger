@@ -1,0 +1,27 @@
+name: Withdraw superseded Android packages
+on:
+  push:
+    branches: [android-p2p-prototype]
+    paths: ['.github/workflows/withdraw-old-024.yml']
+permissions: {}
+jobs:
+  withdraw:
+    if: github.repository == 'morozov-romchik-cyber/scp-messenger' && github.event.before == 'fc8e8172efd603b2602ce63652cae4f4b906df7b'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Remove only the four original archives by verified ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          withdraw() {
+            endpoint="repos/morozov-romchik-cyber/scp-messenger/actions/artifacts/$1"
+            gh api "$endpoint" | jq -e --arg name "$2" --arg sha "$3" --argjson run "$4" '.name==$name and .workflow_run.id==$run and .workflow_run.head_sha==$sha'
+            gh api --method DELETE "$endpoint"
+          }
+          withdraw 17529914339 SCP-Messenger-0.2.4.0 0356e96d6fe2094ec2fe0e38e38ad84f585fdb76 51021093094
+          withdraw 17533362019 SCP-Messenger-0.2.4.1 5fdff6549352366e8f345b1851ed5e768c3330c8 51026639855
+          withdraw 17534148928 SCP-Messenger-0.2.4.2 5df2ac6d45e6aa0f09ba98ba912c7935043aa555 51028280097
+          withdraw 17535948750 SCP-Messenger-0.2.4.3 732de286b5814d40f142b4f3e164951026ea16a4 51032536303
