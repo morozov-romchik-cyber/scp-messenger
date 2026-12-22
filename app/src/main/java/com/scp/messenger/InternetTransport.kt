@@ -319,6 +319,7 @@ internal class InternetTransport(
             canChain=response.optBoolean("ackNext")
             return consume(response.optJSONObject("item") ?: return false)
         }
+        if(response.has("premiumEnd"))store.syncPremium(response.optLong("premiumEnd"))
         store.updateGrants(response.optLong("granted"))
         sessions=response.optBoolean("sessionsSupported")
         supportsPrivacy=response.optBoolean("privacySupported")

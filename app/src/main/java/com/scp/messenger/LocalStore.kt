@@ -65,6 +65,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
     internal fun queuedCount(peer:String)=readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{it.moveToFirst();it.getInt(0)}
+    internal fun syncPremium(end:Long){
+        val p=privacy?:return
+        if(p.getLong("premiumEnd",0)!=end)p.edit().putLong("premiumEnd",end).apply()
+    }
     internal fun economic()=privacy?.getBoolean("economy",true)!=false
     internal fun loginSession()=loginId(app,requireNotNull(alertAccount))
     internal fun privacyPoll():String="privacy0"+(privacy?.getInt("invites",0)?:0)
@@ -1022,7 +1026,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     private fun queueControl(peer: String, op: String, target: String, emoji: String = "", edit: String = "", revision: Long = 0L) {
         if(peer=="local-favorites") return
-        val body=JSONObject().put("op",op).put("target",target).put("emoji",emoji).put("edit",edit).put("revision",revision).toString()
+        val body=JSONObject().put("op",op).put("target",target).put("emoji",if(emoji in reactions246)"🔥" else emoji).put("premiumEmoji",if(emoji in reactions246)emoji else "").put("edit",edit).put("revision",revision).toString()
         check(insert(LocalMessage(UUID.randomUUID().toString(),peer,body,true,System.currentTimeMillis(),"pending","control")))
     }
 
@@ -1076,7 +1080,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     @Synchronized fun react(item: LocalMessage, emoji: String) {
-        require(emoji in REACTIONS)
+        require(emoji in REACTIONS || (emoji in reactions246 && privacy?.let{active246(it)}==true))
         val current=message(item.peer,item.id) ?: error("Сообщение не найдено")
         require(current.kind in setOf("text","file") && current.state !in setOf("hidden","revoked"))
         val value=if(current.reaction==emoji) "" else emoji
@@ -1097,7 +1101,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         require(targetId!=id)
         val target=message(peer,targetId)
         val action=op.getString("op")
-        val emoji=op.optString("emoji")
+        val emoji=op.optString("premiumEmoji").takeIf{it in reactions246}?:op.optString("emoji")
         if(action=="delete") {
             // A peer may revoke only its own incoming message, never ours or another chat's.
             if(target!=null && (target.outgoing || target.kind !in setOf("file","text"))) return false
@@ -1109,7 +1113,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } else if(action=="read") {
             if (target == null || !target.outgoing || target.kind !in setOf("text","file")) return false
         } else if(action=="reaction") {
-            require(emoji.isEmpty() || emoji in REACTIONS)
+            require(emoji.isEmpty() || emoji in REACTIONS || emoji in reactions246)
             if(target==null || target.kind !in setOf("file","text")) return false
         } else return false
         val db=writableDatabase

@@ -24,7 +24,9 @@ private val palettes=listOf(
     Palette("Арктика",Color(0xff98d6ff),Color(0xff102236),1),
     Palette("Тайга",Color(0xff82ebcb),Color(0xff0c2826),2),
     Palette("Спектр",Color(0xffc6acff),Color(0xff221a36),4),
-    Palette("Янтарь",Color(0xffffcd80),Color(0xff302317),5)
+    Palette("Янтарь",Color(0xffffcd80),Color(0xff302317),5),
+    Palette("✦ Затмение",Color(0xffff92b4),Color(0xff301529),3),
+    Palette("✦ Аврора",Color(0xff91efff),Color(0xff112238),6)
 )
 private val faces=listOf("Стандарт","Системный","Книжный","Терминал")
 private val families=listOf(null,FontFamily.SansSerif,FontFamily.Serif,FontFamily.Monospace)
@@ -37,12 +39,15 @@ private val LocalPattern=staticCompositionLocalOf{0}
     var revision by remember(prefs){mutableIntStateOf(0)}
     DisposableEffect(prefs){
         val observer=SharedPreferences.OnSharedPreferenceChangeListener{_,k->
-            if(k==null||k in listOf("palette","face","pattern","motion"))revision++
+            if(k==null||k in listOf("palette","face","pattern","motion","premiumEnd"))revision++
         }
         prefs.registerOnSharedPreferenceChangeListener(observer)
         onDispose{prefs.unregisterOnSharedPreferenceChangeListener(observer)}
     }
-    val style=remember(prefs,revision){palettes[prefs.getInt("palette",0).coerceIn(0,4)]}
+    val until=remember(prefs,revision){prefs.getLong("premiumEnd",0)}
+    var premium by remember(until){mutableStateOf(active246(prefs))}
+    LaunchedEffect(until){kotlinx.coroutines.delay((until-System.currentTimeMillis()).coerceAtLeast(0));premium=active246(prefs)}
+    val style=palettes[prefs.getInt("palette",0).takeIf{it in 0..4 || (premium && it in 5..6)}?:0]
     val face=families[prefs.getInt("face",0).coerceIn(0,3)]
     val motion=prefs.getBoolean("motion",true)
     val accent by animateColorAsState(style.ink,tween(if(motion)220 else 0),label="accent")
@@ -124,6 +129,7 @@ private val LocalPattern=staticCompositionLocalOf{0}
     },confirmButton={TextButton(onClick={guide=false}){Text("Понятно")}})
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         palettes.forEachIndexed{i,s->
+            if(i>=5 && !active246(p))return@forEachIndexed
             val shape=RoundedCornerShape(16.dp)
             Column(Modifier.width(102.dp).press239().background(s.panel,shape).border(2.dp,if(i==current)s.ink else Color.Transparent,shape)
                 .clickable{edit(p.edit().putInt("palette",i).putInt("name",s.bubble).putInt("bubble",s.bubble))}.padding(12.dp)){

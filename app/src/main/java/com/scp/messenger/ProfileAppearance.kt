@@ -137,7 +137,8 @@ internal fun RolePlate(role: String,custom:String="") {
 
 
 // Display only. Never use these cached fields to authorize actions.
-internal data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false)
+internal data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false,val premiumEnd:Long=0)
+private val premiumFrames=mutableStateMapOf<String,Long>()
 private val cards=android.util.LruCache<String,MemberCard>(128)
 
 @Composable internal fun ChatAvatar(store:LocalStore,session:RelaySession,peer:TrustedPeer,live:PublicProfile?,size:Int){
@@ -146,10 +147,14 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
         if(live==null)session.avatar(peer.id)
     }
     val photo=(live?:cached)?.bitmap
+    val member246=premiumFrames[peer.id]
+    val portrait:@Composable ()->Unit={
     if(photo!=null || (live?:cached)?.showcase?.second!=null || (live?:cached)?.showcase?.portraitLoop!=null)Portrait(photo,(live?:cached)?.showcase,size)
     else Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0xff282828)),contentAlignment=Alignment.Center){
         Text(peer.username.take(2).uppercase(),fontWeight=FontWeight.Bold,color=Color.White,fontSize=(size/3).sp)
     }
+    }
+    if((member246?:0L)>System.currentTimeMillis())Frame246(size,portrait) else portrait()
 }
 
 @Composable internal fun rememberMemberCard(uid:String,username:String,peerId:String,initial:DirectoryEntry?=null):MemberCard?{
@@ -165,7 +170,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
                     val value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                         runCatching{
                             val r=personnel(uid,peerId,"member")
-                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),if(r.has("online"))r.getBoolean("online") else null,android.os.SystemClock.elapsedRealtime(),r.optBoolean("review"))
+                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),if(r.has("online"))r.getBoolean("online") else null,android.os.SystemClock.elapsedRealtime(),r.optBoolean("review"),r.optLong("premiumEnd"))
                         }.getOrNull() ?: runCatching {
                             val entry=initial?:DirectoryClient().lookup(username)
                             entry?.takeIf{it.fingerprint==peerId && (it.role!=null || it.badge.isNotBlank())}?.let{
@@ -173,7 +178,10 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
                             }
                         }.getOrNull()
                     }
-                    if(value!=null){cards.put(key,value);card=value}
+                    if(value!=null){
+                        cards.put(key,value);card=value
+                        if(value.premiumEnd>System.currentTimeMillis())premiumFrames[peerId]=value.premiumEnd else premiumFrames.remove(peerId)
+                    }
                     else card=card?.copy(online=null)
                 }
                 kotlinx.coroutines.delay(45000)
@@ -200,6 +208,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
             if(!header)Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         }
     }
+    if((member?.premiumEnd?:0L)>System.currentTimeMillis())Text("✦ PREMIUM",color=Color(0xffffd477),fontSize=11.sp)
     if(role=="sysadmin")return
     if(profileView && member?.review==true)ProfileReview(uid,peerId)
     val online=near || member?.online==true

@@ -271,6 +271,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
                 if(actor=="sysadmin"){
+                    Grant246(id,row.getString("username"))
                     key(row.getString("username")){CreditGrant(id,row.getString("username"))}
                     var xp by remember(row){mutableStateOf("")}
                     Text("Выдано вручную · "+row.optLong("granted")+" XP")

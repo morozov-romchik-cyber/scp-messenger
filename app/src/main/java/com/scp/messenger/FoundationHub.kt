@@ -62,7 +62,7 @@ private val prices=listOf(0,50,100,150)
             val result=withContext(Dispatchers.IO){runCatching{personnel(uid,null,action)}}
             result.onSuccess{r->
                 record=r
-                prefs.edit().putLong("serial",r.getLong("serial")).putInt("uniform",r.getInt("skin")).putInt("division",r.getInt("division")).apply()
+                prefs.edit().putLong("premiumEnd",r.optLong("premiumEnd")).putLong("serial",r.getLong("serial")).putInt("uniform",r.getInt("skin")).putInt("division",r.getInt("division")).apply()
                 changed()
                 if(action.startsWith("dispatch:"))draft=""
                 if(action.startsWith("paid:")){status="Покупка зачислена";receipt="";customer=""}
@@ -89,7 +89,10 @@ private val prices=listOf(0,50,100,150)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(label)})}
             }
-            FilterChip(tab==7,{tab=7},{Text("Кошелёк · SCP Credits")})
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(tab==7,{tab=7},{Text("Кошелёк · SC")})
+                FilterChip(tab==8,{tab=8},{Text("✦ Premium")})
+            }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(status.isNotEmpty())Text(status,color=Color(0xffffcb92),fontSize=13.sp)
             key(tab){
@@ -104,6 +107,7 @@ private val prices=listOf(0,50,100,150)
                     }
                     val s=stats
                     when(tab){
+                        8->Premium246(uid,record){send("foundation")}
                         7->Wallet245(uid,record){send("foundation")}
                         0->{
                             Text("Ежедневные задания",fontSize=20.sp,fontWeight=FontWeight.Bold)
