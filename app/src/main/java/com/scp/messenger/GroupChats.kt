@@ -227,6 +227,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 if(personal!=null)Image(personal,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.32f)))
+                SignalWall(Modifier.matchParentSize())
                 WeatherLayer(Modifier.matchParentSize(),weather)
                 LazyColumn(Modifier.fillMaxSize(),state=scroll,contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.Bottom)) {
                     item {Text("SCP   //   ГРУППА  •  "+current.members.size,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,textAlign=androidx.compose.ui.text.style.TextAlign.Center,fontSize=11.sp)}
@@ -241,7 +242,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                 if(!mine)Text(member(line.optString("sender")),color=Color.White)
                                 StickerArt(line.optString("text"),156)
                                 Text(time.format(java.util.Date(row.createdAt)),color=Color.White,fontSize=11.sp)
-                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onTap={held=row},onLongPress={held=row})}.background(if(mine)Color.White else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
+                            }else Column(Modifier.widthIn(max=280.dp).pointerInput(row.body){detectTapGestures(onTap={held=row},onLongPress={held=row})}.background(if(mine)inkChoices[LocalChatLook.current.bubble] else panel,shape).border(1.dp,if(mine)Color.White else Color.DarkGray,shape).padding(11.dp)) {
                                 if(!mine){
                                     val author=line.optString("sender")
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

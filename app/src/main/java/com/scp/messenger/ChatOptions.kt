@@ -23,7 +23,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
     return ChatLook(p.getInt("font",14),p.getInt("corners",12),p.getInt("bubble",0),p.getInt("name",0),day,p.getBoolean("motion",true),p.getBoolean("stickers",true),p.getBoolean("edges",true),p.getBoolean("adult",false))
 }
 @Composable internal fun ChatOptions(uid:String,revision:Int,page:Int,p:SharedPreferences,look:ChatLook,edit:(SharedPreferences.Editor)->Unit,wall:()->Unit,close:()->Unit){
-    val accent=Color(0xffa8c6df)
+    val accent=MaterialTheme.colorScheme.primary
     val context=LocalContext.current
     ChatWindow(close){
         Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal=18.dp)){
@@ -93,8 +93,11 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     select("invites","Приглашения в каналы",all)
                     hint("Настройки приёма действуют на новые сообщения. Уже сохранённые копии у собеседников останутся. Пересылка не содержит ссылки на автора.")
                 }else{
+                    StylePicker(p,revision,edit)
                     range("font","Размер текста сообщений",look.font,12,26)
-                    Column(Modifier.fillMaxWidth().background(if(look.light)Color.LightGray else Color(0xff151b20)).padding(12.dp)){
+                    Box(Modifier.fillMaxWidth().background(if(look.light)Color.LightGray else MaterialTheme.colorScheme.surface)){
+                    SignalWall(Modifier.matchParentSize())
+                    Column(Modifier.fillMaxWidth().padding(12.dp)){
                         val shape=RoundedCornerShape(look.corners.dp)
                         Column(Modifier.background(Color.Black,shape).padding(10.dp)){
                             Text("dex",color=inkChoices[look.name])
@@ -102,6 +105,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                         }
                         Spacer(Modifier.height(8.dp))
                         Text("В 19:00 у входа",Modifier.align(Alignment.End).background(inkChoices[look.bubble],shape).padding(10.dp),color=Color.Black,fontSize=look.font.sp)
+                    }
                     }
                     line("Изменить обои","Выбрать ›",wall)
                     colors("name","Цвет имени в списке чатов",look.name)

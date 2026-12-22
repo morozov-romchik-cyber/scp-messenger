@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -222,7 +223,12 @@ import org.json.JSONObject
             onDispose{if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnGlobalLayoutListener(watcher)}
         }
         val safe=WindowInsets.safeDrawing.union(WindowInsets.ime).union(WindowInsets(bottom=overlap))
-        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(safe).padding(bottom=12.dp)){
+        val motion=LocalEffects.current
+        val entrance=remember{androidx.compose.animation.core.Animatable(if(motion)0f else 1f)}
+        LaunchedEffect(motion){if(motion)entrance.animateTo(1f,androidx.compose.animation.core.tween(185)) else entrance.snapTo(1f)}
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(safe).graphicsLayer{
+            alpha=entrance.value;translationY=(1f-entrance.value)*18.dp.toPx()
+        }.padding(bottom=12.dp)){
             CompositionLocalProvider(LocalContentColor provides Color.White){content()}
         }
     }

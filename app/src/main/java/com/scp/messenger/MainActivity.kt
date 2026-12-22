@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if(kicked==0L)SessionGate(session.uid,logoutNow){
-                        LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}
+                        Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
                     }
                 }
             }
@@ -734,21 +734,32 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     BackHandler(drawer.isOpen){scope.launch{drawer.close()}}
     CompositionLocalProvider(LocalChatLook provides look){
     ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=drawer.isOpen,drawerContent={
-        ModalDrawerSheet(modifier=Modifier.width(300.dp).verticalScroll(rememberScrollState()),drawerContainerColor=Bg,drawerContentColor=White){
+        ModalDrawerSheet(modifier=Modifier.width(300.dp).verticalScroll(rememberScrollState()),drawerContainerColor=MaterialTheme.colorScheme.background,drawerContentColor=White){
             if(drawer.isOpen || drawer.targetValue==DrawerValue.Open){
                 val appearance=remember(session.uid){ProfileAppearance(context,session.uid)}
                 val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,session.uid){
                     value=withContext(Dispatchers.IO){runCatching{appearance.loadAvatar()?.asImageBitmap()}.getOrNull()}
                 }
-                Column(Modifier.fillMaxWidth().background(Panel).padding(22.dp)){
-                    ProfileAvatar(photo,Modifier.size(72.dp))
+                val accent=MaterialTheme.colorScheme.primary
+                val profile by produceState(Showcase(),session.uid){
+                    value=withContext(Dispatchers.Default){Showcase.parse(appearance.extras())}
+                }
+                Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface,Color.Black))).padding(20.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Portrait(photo,profile,68)
+                        Spacer(Modifier.weight(1f))
+                        Text("L$earnedLevel",Modifier.background(accent,RoundedCornerShape(10.dp)).padding(horizontal=12.dp,vertical=6.dp),color=Color.Black,fontWeight=FontWeight.Bold)
+                    }
                     Spacer(Modifier.height(12.dp))
-                    Text(appearance.name(user.optString("username")),fontSize=20.sp)
-                    Text("@"+user.optString("username"),color=Muted)
+                    Text(appearance.name(user.optString("username"))+" "+profile.emoji,fontSize=20.sp,maxLines=2)
+                    Text("@"+user.optString("username"),color=accent,fontSize=14.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text((points?:0L).toString()+" XP   /   SCP FOUNDATION",color=Muted,fontSize=11.sp,letterSpacing=1.sp)
                 }
                 listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
                     Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(6,"Фонд SCP",Icons.Default.Star),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
-                    NavigationDrawerItem(label={Text(label)},selected=selected==n,icon={Icon(icon,null)},onClick={
+                    if(n==6)HorizontalDivider(Modifier.padding(horizontal=18.dp,vertical=10.dp),color=Line)
+                    NavigationDrawerItem(modifier=Modifier.padding(horizontal=10.dp,vertical=2.dp).press239(),shape=RoundedCornerShape(16.dp),label={Text(label)},selected=selected==n,icon={Icon(icon,null,tint=if(selected==n)accent else Muted)},onClick={
                         if(n>=4)options=n else selected=n;query="";scope.launch{drawer.close()}
                     })
                 }
@@ -763,8 +774,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             modifier = Modifier.fillMaxSize().clipToBounds(),
             transitionSpec = {
                 val direction = if (targetState != null) 1 else -1
-                slideInHorizontally(tween(if(look.motion)260 else 0)) { it * direction } togetherWith
-                    slideOutHorizontally(tween(if(look.motion)260 else 0)) { -it * direction }
+                (slideInHorizontally(tween(if(look.motion)255 else 0)) { it * direction / 2 } + androidx.compose.animation.fadeIn(tween(if(look.motion)195 else 0))) togetherWith
+                    (slideOutHorizontally(tween(if(look.motion)230 else 0)) { -it * direction / 3 } + androidx.compose.animation.fadeOut(tween(if(look.motion)165 else 0)))
             },
             label = "chat-screen-slide"
         ) { screenChat ->
@@ -772,9 +783,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             if(LiveCall.direct && LiveCall.stage=="Соединено") {
                 TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
             }
-            if (screenChat == null) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 18.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick={scope.launch{drawer.open()}},modifier=Modifier.size(46.dp).background(Bg,RoundedCornerShape(12.dp))) {
-                    Icon(painterResource(R.drawable.scp_logo), contentDescription = "Открыть меню", tint = White, modifier = Modifier.size(32.dp))
+            if (screenChat == null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick={scope.launch{drawer.open()}},modifier=Modifier.size(48.dp).press239().background(Bg,RoundedCornerShape(12.dp))) {
+                    Icon(painterResource(R.drawable.scp_logo), contentDescription = "Открыть меню", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -790,8 +801,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                     transitionSpec = {
                         val direction = if (targetState > initialState) 1 else -1
-                        slideInHorizontally(tween(if(look.motion)220 else 0)) { it * direction } togetherWith
-                            slideOutHorizontally(tween(if(look.motion)220 else 0)) { -it * direction }
+                        (slideInHorizontally(tween(if(look.motion)210 else 0)) { it * direction / 5 } + androidx.compose.animation.fadeIn(tween(if(look.motion)180 else 0))) togetherWith
+                            (slideOutHorizontally(tween(if(look.motion)180 else 0)) { -it * direction / 5 } + androidx.compose.animation.fadeOut(tween(if(look.motion)130 else 0)))
                     },
                     label = "main-tab-slide"
                 ) { tab ->
@@ -879,7 +890,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase())
                                     sent = emptyList()
                                 }
-                                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).pointerInput(peer.id,tab,revisionLook){
+                                Row(Modifier.fillMaxWidth().press239().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).pointerInput(peer.id,tab,revisionLook){
                                     if(tab==0){
                                         var dx=0f
                                         detectHorizontalDragGestures(onDragStart={dx=0f},onDragEnd={
@@ -1029,6 +1040,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 if (image != null) Image(image, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(if(look.light)Color.White.copy(alpha=.64f) else Color.Black.copy(alpha = 0.26f)))
+                SignalWall(Modifier.matchParentSize())
                 WeatherLayer(Modifier.matchParentSize(), weather)
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
@@ -1168,7 +1180,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             }
                         }, contentAlignment = Alignment.Center
                     ) { RecordSymbol(recordMode) }
-                    else IconButton(enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = sendCurrent
+                    else IconButton(modifier=Modifier.press239(),enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = sendCurrent
                         ) { Icon(if(editingItem != null) Icons.Default.Check else Icons.Default.Send, if(editingItem != null) tr("Сохранить") else tr("Отправить"), tint = Green) }
                 }
             }
