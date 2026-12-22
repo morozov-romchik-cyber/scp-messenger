@@ -57,6 +57,9 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
         val privacy=context.getSharedPreferences("scp_presence_"+id,0)
         if(privacy.getInt("birthVisible",1)==0)extra.put("birthday",privacy.getString("birth",""))
         else extra.remove("birthday")
+        extra.put("division",privacy.getInt("division",0))
+        extra.put("uniform",privacy.getInt("uniform",0))
+        extra.put("serial",privacy.getLong("serial",0L))
         val hide=privacy.getInt("photos",0)==1
         if(hide){extra.remove("banner");extra.remove("second")}
         val image=(if(hide)null else loadAvatar())?.let { bmp ->

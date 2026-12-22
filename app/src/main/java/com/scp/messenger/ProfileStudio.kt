@@ -35,21 +35,21 @@ private fun decodeCard(value:String):ImageBitmap? {
         BitmapFactory.decodeByteArray(b,0,b.size)?.asImageBitmap()
     }.getOrNull()
 }
-internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String=""){
+internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0){
     companion object{
         fun parse(j:JSONObject)=Showcase(j.optString("status").take(64).filterNot{it.isISOControl()},
             j.optInt("rim").coerceIn(0,3),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
-            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty())
+            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"))
     }
 }
 @Composable internal fun Portrait(photo:ImageBitmap?,card:Showcase?,size:Int){
-    val colors=when(card?.rim){
+    val colors=if(card!=null && card.uniform>0)listOf(uniforms[card.uniform],Color.White,uniforms[card.uniform]) else when(card?.rim){
         1->listOf(Color.White,Color.Gray,Color.White)
         2->listOf(Color.Cyan,Color.Magenta,Color.Cyan)
         3->listOf(Color(0xff996515),Color(0xffffedaa),Color(0xff996515))
         else->listOf(Color.Transparent,Color.Transparent)
     }
-    Box(Modifier.size(size.dp).border(if(card?.rim==0)0.dp else 3.dp,Brush.sweepGradient(colors),CircleShape).padding(3.dp)){
+    Box(Modifier.size(size.dp).border(if(card?.rim==0 && card.uniform==0)0.dp else 3.dp,Brush.sweepGradient(colors),CircleShape).padding(3.dp)){
         ProfileAvatar(photo,Modifier.fillMaxSize())
         card?.second?.let{second->
             val motion=rememberInfiniteTransition(label="portrait")
@@ -63,6 +63,7 @@ internal data class Showcase(val status:String="",val rim:Int=0,val sample:Strin
 }
 @Composable internal fun ShowcaseBody(card:Showcase){
     if(card.status.isNotBlank())Text(card.status,fontSize=16.sp)
+    if(card.serial>0)Text("SCP-"+card.serial.toString().padStart(6,'0')+" · "+divisions[card.division],color=uniforms[card.uniform])
     if(card.birthday.isNotEmpty())Text("День рождения · "+card.birthday,color=Color.White)
     if(card.joined>0)Text("В Фонде с "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
     MyTrack(card.sample,card.track)

@@ -41,6 +41,10 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     if(status!=200)when(result.optString("error")){
+        "missing_staff"->error("Пользователь не найден")
+        "used_receipt"->error("Эта оплата уже зачислена")
+        "no_credits"->error("Недостаточно SCP Credits")
+        "brief"->error("Введите до 200 символов одной строкой")
         "bot_filter"->error("Бот-модератор отклонил комментарий из-за стоп-слова.")
         "bot_name"->error("Выберите адрес вроде news_bot. Служебные имена зарезервированы.")
         "bot_invalid"->error("Проверьте название, уникальность команд, ответы и длину стоп-слов (до 32 символов).")

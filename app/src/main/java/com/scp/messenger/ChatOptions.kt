@@ -69,7 +69,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     section("Это устройство")
                     Text(android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE,color=Color.White)
                     section("Конфиденциальность")
-                    toggle("ghost","Скрывать набор текста и прочтение",false)
+
                     hint("Статус в сети остаётся видимым для контактов. Для SYSADMIN он скрыт.")
                     val contacts=listOf("Контакты","Никто")
                     val all=listOf("Все","Контакты","Никто")

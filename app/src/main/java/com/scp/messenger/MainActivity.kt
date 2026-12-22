@@ -208,7 +208,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val context = LocalContext.current
     CallWindow(context)
     val announcement by session.announcement.collectAsState()
-    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={Text("SCP  //  Оповещение")},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
+    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={ComplexAlert()},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
     val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
@@ -696,7 +696,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         },confirmButton={TextButton(onClick={ShareText.incoming=null}){Text("Отмена")}})
     }
     val look=lookupLook(revisionLook,presencePrefs)
-    if(options!=0)ChatOptions(revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
+    if(options==6)FoundationHub(session.uid,user.optString("username"),store,presencePrefs,historyRevision,{revisionLook++},{options=0})
+    if(options==4 || options==5)ChatOptions(revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
     val focus=((voicePeer!=null || videoPeer!=null) && presencePrefs.getBoolean("recordFocus",true)) ||
         ((playingVoice!=null && !voicePaused || roundBytes!=null) && presencePrefs.getBoolean("playFocus",false))
     DisposableEffect(focus){
@@ -724,7 +725,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     BackHandler(drawer.isOpen){scope.launch{drawer.close()}}
     CompositionLocalProvider(LocalChatLook provides look){
     ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=drawer.isOpen,drawerContent={
-        ModalDrawerSheet(modifier=Modifier.width(300.dp),drawerContainerColor=Bg,drawerContentColor=White){
+        ModalDrawerSheet(modifier=Modifier.width(300.dp).verticalScroll(rememberScrollState()),drawerContainerColor=Bg,drawerContentColor=White){
             if(drawer.isOpen || drawer.targetValue==DrawerValue.Open){
                 val appearance=remember(session.uid){ProfileAppearance(context,session.uid)}
                 val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,session.uid){
@@ -737,7 +738,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Text("@"+user.optString("username"),color=Muted)
                 }
                 listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
-                    Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
+                    Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(6,"Фонд SCP",Icons.Default.Star),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
                     NavigationDrawerItem(label={Text(label)},selected=selected==n,icon={Icon(icon,null)},onClick={
                         if(n>=4)options=n else selected=n;query="";scope.launch{drawer.close()}
                     })
@@ -996,7 +997,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     androidx.compose.runtime.snapshotFlow {
                         listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
                     }.collect { ids ->
-                        if(presencePrefs.getBoolean("ghost",false))return@collect
+
                         val changed = withContext(Dispatchers.IO) { runCatching { store.markVisibleRead(chat.id, ids) }.getOrDefault(false) }
                         if (changed) { wakeRelay.trySend(Unit); historyRevision++ }
                     }
@@ -1128,7 +1129,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         onValueChange = { if (it.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES) {
                         message = it
                         if(editingItem==null){sticker=false;draft(chat.id,it)}
-                        if (it.isNotBlank() && chat.id != FAVORITES_ID && !presencePrefs.getBoolean("ghost",false)) session.typing(chat.id)
+                        if (it.isNotBlank() && chat.id != FAVORITES_ID) session.typing(chat.id)
                     } }, modifier = Modifier.weight(1f).focusRequester(composerFocus), placeholder = { Text(tr("Сообщение…")) }, maxLines = 5, shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Bg, focusedContainerColor = Bg))
                     if (message.isBlank() && editingItem == null) Box(
                         Modifier.size(48.dp).pointerInput(recordMode, sending, chat.id) {
@@ -1658,7 +1659,7 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         Text(if(next==null)"Максимальный уровень" else "До L"+(level+1)+" осталось "+(next-points)+" XP",color=Muted,fontSize=13.sp)
         Text(if(details)"Скрыть правила ↑" else "Как получить опыт ↓",color=White,fontSize=13.sp)
         if(details) {
-            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Лимит 300 XP — до 58 отправок за день по UTC.",color=Color.LightGray,fontSize=13.sp)
+            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Бонусы за 3, 10 и 20 доставок — ещё 10, 20 и 30 XP. Всего до 300 XP за сутки UTC.",color=Color.LightGray,fontSize=13.sp)
             Text(milestones.mapIndexed { i,v -> "L"+(i+1)+" · "+v+" XP" }.joinToString("   /   "),color=White,fontSize=12.sp)
             Text("Опыт хранится на устройстве. Уровень активности не меняет должность и права доступа.",color=Muted,fontSize=12.sp)
         }

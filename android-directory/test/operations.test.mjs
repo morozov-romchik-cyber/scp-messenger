@@ -38,6 +38,18 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
   const encode=v=>Buffer.from(v).toString("base64url");
   const reason=encode("spam");
+  assert.equal((await staff(b,b,"foundation")).body.credits,0);
+  assert.equal((await staff(b,b,"unit:3")).body.division,3);
+  assert.equal((await staff(b,b,"vault:2")).status,403);
+  assert.equal((await staff(b,b,"dispatch:2:"+reason)).status,403);
+  assert.equal((await staff(a,a,"dispatch:5:"+reason)).body.posts[0].body,"spam");
+  assert.equal((await staff(b,b,"paid:bbb:100:receipt1")).status,403);
+  assert.equal((await staff(b,b,"skin:1")).status,409);
+  assert.equal((await staff(a,a,"paid:bbb:100:receipt1")).status,200);
+  assert.equal((await staff(a,a,"paid:ccc:250:RECEIPT1")).status,409);
+  assert.equal((await staff(b,b,"skin:1")).body.credits,50);
+  assert.equal((await staff(b,b,"skin:1")).body.credits,50);
+  assert.equal((await staff(b,b,"skin:3")).status,409);
   assert.equal((await call(c,"poll","","","privacy12")).body.privacySupported,true);
   assert.equal(db.prepare("SELECT hidden FROM privacy_rules WHERE owner=?").get(c.id).hidden,0);
   db.prepare("UPDATE privacy_rules SET hidden=1 WHERE owner=?").run(c.id);

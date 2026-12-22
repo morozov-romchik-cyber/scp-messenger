@@ -194,9 +194,17 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             grantTotal.value=total
         }
     }
+    private val missionStart=cards.getLong("missions-from",0L).takeIf{it>0} ?: (System.currentTimeMillis()/86400000L).also{cards.edit().putLong("missions-from",it).apply()}
+    internal fun missionStats():List<Long>{
+        val now=System.currentTimeMillis()/86400000L
+        return readableDatabase.rawQuery("""SELECT COALESCE(MAX(CASE WHEN day=? THEN n END),0),COUNT(*),COALESCE(SUM(n),0),COALESCE(SUM(CASE WHEN n>=20 THEN 1 ELSE 0 END),0)
+            FROM (SELECT day,COUNT(*) AS n FROM activity_xp GROUP BY day)""".replace("day=?","day=CAST(? AS INTEGER)"),arrayOf(now.toString())).use{
+            it.moveToFirst();List(4){i->it.getLong(i)}
+        }
+    }
     internal fun experience():Long {
-        return readableDatabase.rawQuery("""SELECT COALESCE(SUM(10+5*MIN(n,58)),0)
-            FROM (SELECT COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
+        return readableDatabase.rawQuery("""SELECT COALESCE(SUM(MIN(300,10+5*MIN(n,58)+CASE WHEN day<$missionStart THEN 0 WHEN n>=20 THEN 60 WHEN n>=10 THEN 30 WHEN n>=3 THEN 10 ELSE 0 END)),0)
+            FROM (SELECT day,COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
             cursor.moveToFirst()
             cursor.getLong(0)+grantTotal.value
         }

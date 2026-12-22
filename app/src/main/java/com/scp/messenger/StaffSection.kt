@@ -52,12 +52,8 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     val scope=rememberCoroutineScope()
     if(index==9){ DispatchForm(uid,"alert");return }
     if(index==5){
-        val prefs=remember(uid){context.getSharedPreferences("scp_presence_"+uid,Context.MODE_PRIVATE)}
-        var ghost by remember{mutableStateOf(prefs.getBoolean("ghost",false))}
-        Text("Скрывать набор текста и прочтение")
-        Switch(ghost,{ghost=it;prefs.edit().putBoolean("ghost",it).apply();RelaySession.current()?.wake?.trySend(Unit)})
         ArchiveControls(uid,actor=="sysadmin")
-        Text("Настройка не влияет на видимость статуса в сети.")
+
         return
     }
     if(index==6){
