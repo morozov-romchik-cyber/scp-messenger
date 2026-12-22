@@ -96,6 +96,8 @@ internal fun banLabel(until:Long)=when(until){
     var preview by remember(id){mutableStateOf<JSONObject?>(null)}
     var totals by remember(id){mutableStateOf<JSONObject?>(null)}
     var raffle by remember(id){mutableStateOf(false)}
+    var prizes by remember(id){mutableIntStateOf(1)}
+    var price by remember(id){mutableIntStateOf(0)}
     var partner by remember(id){mutableStateOf("")}
     var tool by remember(id){mutableIntStateOf(-1)}
     var delayMinutes by remember(id){mutableStateOf("")}
@@ -160,10 +162,10 @@ internal fun banLabel(until:Long)=when(until){
                         entries=List(list.length()){list.getJSONObject(it)}
                     }
                 }
-                else {if(action.startsWith("post:")){buttons=emptyList();photo=""
+                else {if(action.startsWith("post:") || action.startsWith("publish243:")){buttons=emptyList();photo=""
                     problem=if((delayMinutes.toIntOrNull()?:0)>0)"Пост запланирован через $delayMinutes мин." else ""
                     if(problem.isNotEmpty())android.widget.Toast.makeText(context,problem,android.widget.Toast.LENGTH_LONG).show()
-                    variants="";delayMinutes="";tool=-1;raffle=false;partner="";if(field==submitted)field=""};title="";refresh++}
+                    variants="";delayMinutes="";tool=-1;raffle=false;prizes=1;price=0;partner="";if(field==submitted)field=""};title="";refresh++}
             } catch(e:CancellationException){throw e}
             catch(e:Exception){
                 if(ticket==generation){
@@ -301,14 +303,21 @@ internal fun banLabel(until:Long)=when(until){
                                                     MessageText(body,Modifier.padding(top=4.dp,bottom=2.dp),color=Color.White,fontSize=15.sp)
                                                     
                                                 }
-                                                if(row.has("pid"))key(id,row.optLong("pid")){
+                                                if(row.optInt("locked")>0){
+                                                    val cost=row.optInt("locked")
+                                                    var confirm by remember(row.optString("token")){mutableStateOf(false)}
+                                                    Button(enabled=!busy,onClick={confirm=true}){Text("Открыть за $cost SC")}
+                                                    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Открыть публикацию?")},text={Text("$cost SCP Credits будут переведены владельцу канала. Для чтения нужна действующая подписка.")},
+                                                        confirmButton={TextButton(enabled=!busy,onClick={confirm=false;request("unlock243:"+id+":"+row.getString("token")+":"+cost)}){Text("Купить за $cost SC")}},
+                                                        dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+                                                }else if(row.has("pid"))key(id,row.optLong("pid")){
                                                     InteractionBar(uid,id,row,owner || (rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it},time.format(stamp),name,{discussion=row.getLong("pid") to body})
                                                 }
                                             }
                                             PostKeyboard(post.buttons,openAddress)
                                         }
                                         var forwardPost by remember(id,row.optLong("pid")){mutableStateOf(false)}
-                                        IconButton(onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(4.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
+                                        IconButton(enabled=row.optInt("locked")==0,onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(4.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
                                             Icon(Icons.Default.Forward,"Переслать",Modifier.size(19.dp),tint=Color.White)
                                         }
                                         if(forwardPost)PostActions220(uid,id,row,{forwardPost=false},{},forwardNow=true)
@@ -322,24 +331,31 @@ internal fun banLabel(until:Long)=when(until){
                         val choices=variants.lines().map{it.trim()}.filter{it.isNotEmpty()}
                         val mins=if(delayMinutes.isEmpty())0 else delayMinutes.toIntOrNull()?:-1
                         val validOptions=(partner.isEmpty() || partner.matches(Regex("[a-z][a-z0-9_-]{2,31}"))) && mins in 0..43200 && (choices.isEmpty() || choices.size in 2..6 && choices.distinct().size==choices.size && choices.all{it.length<=40})
-                        val extra=if(mins==0 && choices.isEmpty() && !raffle && partner.isEmpty())"" else "opts"+encoded(JSONObject().put("raffle",raffle).put("partner",partner).put("delay",mins).put("choices",org.json.JSONArray(choices)).toString())+":"
+                        val advanced=price>0 || (raffle && prizes>1)
+                        val incompatible=price>0 && (!owner || photo.isNotBlank() || choices.isNotEmpty() || raffle || partner.isNotEmpty())
+                        val unsupported=advanced && profile?.optBoolean("channels243")!=true
+                        if(incompatible)Text("Платный пост доступен владельцу без фото, опроса, розыгрыша и второго канала.",color=Color.White)
+                        if(unsupported)Text("Нужно обновить сервер каналов до 0.2.4.3",color=Color.White)
+                        val extra=if(price==0 && mins==0 && choices.isEmpty() && !raffle && partner.isEmpty())"" else "opts"+encoded(JSONObject().put("price",price).put("prizes",if(raffle)prizes else 1).put("raffle",raffle).put("partner",partner).put("delay",mins).put("choices",org.json.JSONArray(choices)).toString())+":"
                         val activeTools=buildMap<Int,String>{
                             if(choices.isNotEmpty())put(2,"Опрос · "+choices.size)
-                            if(raffle)put(3,"Розыгрыш")
+                            if(raffle)put(3,"Призовых мест · $prizes")
+                            if(price>0)put(6,"$price SC")
                             if(mins>0)put(4,"Через $mins мин")
                             if(partner.isNotEmpty())put(5,"@$partner")
                         }
-                        if(tool in 2..5)ConfigurePost(tool,when(tool){2->variants;3->if(raffle)"yes" else "";4->delayMinutes;else->partner},{tool=-1}){value->
+                        if(tool in 2..6)ConfigurePost(tool,when(tool){2->variants;3->if(raffle)prizes.toString() else "";6->if(price>0)price.toString() else "";4->delayMinutes;else->partner},{tool=-1}){value->
                             when(tool){
                                 2->variants=value
-                                3->raffle=value.isNotEmpty()
+                                3->{raffle=value.isNotEmpty();prizes=value.toIntOrNull()?:1}
+                                6->price=value.toIntOrNull()?:0
                                 4->delayMinutes=value
                                 5->partner=value
                             }
                             tool=-1
                         }
                         if(activeTools.isNotEmpty())ActiveTools(activeTools){if(!busy)tool=it}
-                        val ready=validOptions && !busy && !processing && field.isNotBlank() && payload.length<=400
+                        val ready=!unsupported && !incompatible && validOptions && !busy && !processing && field.isNotBlank() && payload.length<=400
                         if(processing)LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(photo.isNotEmpty())Row(Modifier.padding(6.dp),verticalAlignment=Alignment.CenterVertically){
                             PostCover(uid,"",photo,Modifier.width(90.dp).heightIn(max=96.dp))
@@ -363,7 +379,7 @@ internal fun banLabel(until:Long)=when(until){
                             }
                             OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
                                 shape=RoundedCornerShape(25.dp),placeholder={Text("Публикация…")})
-                            IconButton(enabled=ready,onClick={request("post:"+id+":"+extra+(if(photo.isEmpty())"" else photo+":")+encoded(payload))}){
+                            IconButton(enabled=ready,onClick={request((if(advanced)"publish243:" else "post:")+id+":"+extra+(if(photo.isEmpty())"" else photo+":")+encoded(payload))}){
                                 Icon(Icons.Default.Send,"Опубликовать",tint=if(!ready)Color.Gray else Color.White)
                             }
                         }
@@ -389,6 +405,7 @@ internal fun banLabel(until:Long)=when(until){
                             }
                             Text("Публикации · "+p.optInt("posts"))
                             ChannelSettings218(id,p,owner,busy,totals,::request)
+                            if(owner)Dashboard243(id,p,entries,totals,busy,::request)
                             if(owner)BotBinding(uid,id)
                             HorizontalDivider()
                             Button(modifier=Modifier.fillMaxWidth(),onClick={
@@ -619,12 +636,14 @@ internal fun banLabel(until:Long)=when(until){
             Text("  Розыгрыш",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,color=Color(0xffffc778),fontSize=14.sp)
             Text("Участников · "+row.optInt("participants"),fontSize=12.sp,color=Color.LightGray)
         }
-        if(!row.isNull("winner"))Text("Победитель · @"+row.optString("winner"),color=Color.White)
+        if(!row.isNull("winner"))Text("Победители · @"+row.optString("winner"),color=Color.White)
         else{
             val entered=row.optInt("entered")==1
             Button(enabled=!pending&&!entered,onClick={submit("enter")},modifier=Modifier.fillMaxWidth().padding(horizontal=9.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xffffcf85),contentColor=Color.Black),contentPadding=PaddingValues(6.dp)){Text(if(entered)"Вы участвуете" else "Участвовать",fontSize=14.sp)}
-            if(creator)TextButton(enabled=!pending && row.optInt("participants")>0,onClick={confirm=true}){Text("Выбрать победителя")}
-            if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Завершить розыгрыш?")},text={Text("Сервер выберет одного участника случайно. Переиграть нельзя.")},confirmButton={TextButton(onClick={confirm=false;submit("draw")}){Text("Завершить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+            val places=row.optInt("prizes",1)
+            Text("Призовых мест · $places",color=Color.LightGray,fontSize=12.sp)
+            if(creator)TextButton(enabled=!pending && row.optInt("participants")>=places,onClick={confirm=true}){Text("Выбрать победителя")}
+            if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Завершить розыгрыш?")},text={Text("Сервер случайно распределит призовые места ($places). Переиграть нельзя.")},confirmButton={TextButton(onClick={confirm=false;submit("draw")}){Text("Завершить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
         }
     }
     val poll=remember(row){if(row.isNull("choices"))null else org.json.JSONArray(row.getString("choices"))}
@@ -681,6 +700,9 @@ internal fun banLabel(until:Long)=when(until){
 @Composable private fun ChannelDiscussion(uid:String,feed:String,title:String,count:Int,initial:Long,source:String,close:()->Unit){
     var pid by remember{mutableLongStateOf(initial)}
     var quote by remember{mutableStateOf(source)}
+    val ctx243=LocalContext.current
+    var searching by remember(pid){mutableStateOf(false)}
+    var phrase by remember(pid){mutableStateOf("")}
     var comments by remember(pid){mutableStateOf(emptyList<JSONObject>())}
     var moderation by remember(feed){mutableStateOf(JSONObject())}
     val strikes=moderation.optInt("strikes")
@@ -730,8 +752,15 @@ internal fun banLabel(until:Long)=when(until){
                     Text("$title · чат",color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text("Участников · $count",fontSize=12.sp,color=Color.LightGray)
                 }
+                IconButton(onClick={searching=!searching;phrase=""}){Icon(Icons.Default.Search,"Поиск в обсуждении")}
                 IconButton(onClick={load()},enabled=!pending){Icon(Icons.Default.Refresh,"Обновить")}
             }
+            val filtered=remember(comments,phrase){comments.filter{row->
+                phrase.isBlank() || row.optString("body").contains(phrase.trim(),true) ||
+                    row.optString("username").contains(phrase.trim().removePrefix("@"),true)
+            }}
+            if(searching)OutlinedTextField(phrase,{phrase=it.take(100)},Modifier.fillMaxWidth().padding(8.dp),singleLine=true,
+                label={Text("По тексту или @нику · "+filtered.size+" из "+comments.size)})
             if(pid!=0L){
                 Row(Modifier.fillMaxWidth().background(Color(0xff18222d)).padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(quote.ifBlank{"Публикация"},Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,color=Color(0xffb7d8f9),fontSize=14.sp)
@@ -766,13 +795,21 @@ internal fun banLabel(until:Long)=when(until){
                         Text(if(pid==0L)"Начните разговор с подписчиками" else "Ваш ответ появится и в чате канала",fontSize=13.sp,color=Color.LightGray)
                     }
                 }
-                items(comments.size){i->
-                    val r=comments[i]
+                items(filtered.size){i->
+                    val r=filtered[i]
                     val mine=r.optInt("mine")==1
                     val user=if(r.isNull("username"))"Участник" else "@"+r.getString("username")
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
                         Column(Modifier.widthIn(max=280.dp).background(if(mine)Color(0xff354c64)else Color(0xff1a1d22),RoundedCornerShape(14.dp)).padding(11.dp)){
                             Text(user,color=Color(0xffabd6ff),fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+                            Row{
+                                TextButton(enabled=!pending && restriction.isEmpty(),onClick={
+                                    val prefix="↪ "+user+" «"+r.optString("body").replace("\n"," ").take(45)+"»\n"
+                                    if((prefix+draft).length<=200)drafts[pid]=prefix+draft
+                                    else android.widget.Toast.makeText(ctx243,"Сократите черновик для цитаты",0).show()
+                                }){Text("Ответить")}
+                                TextButton(onClick={copyMessage(ctx243,r.optString("body"))}){Text("Копировать")}
+                            }
                             if(r.optLong("pid")>0){
                                 val preview=ChannelPost.read(r.optString("quote")).text.ifBlank{"Публикация"}
                                 Text(preview,Modifier.fillMaxWidth().background(Color(0x33000000)).clickable(enabled=!pending){quote=preview;pid=r.getLong("pid")}.padding(8.dp),maxLines=2,overflow=TextOverflow.Ellipsis,color=Color(0xffabc8e4),fontSize=13.sp)
