@@ -363,10 +363,31 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return message
     }
 
-    fun saveVoice(peer: String, file: File, video: Boolean = false): LocalMessage {
-        require(file.length() in 1..(if (video) 32_000_000L else 8_000_000L))
-        val item = LocalMessage(UUID.randomUUID().toString(), peer, (if (video) "round-" else "voice-") + System.currentTimeMillis() + (if (video) ".mp4" else ".m4a"), true,
-            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length())
+    internal fun albumSend241(peer:String,uris:List<Uri>,name:String,caption:String,reply:LocalMessage?){
+        if(uris.size==1){saveAttachment(peer,name,uris.first(),caption,reply);return}
+        require(uris.size in 2..10)
+        val group=UUID.randomUUID().toString().takeLast(12)
+        val names=uris.mapIndexed{i,uri->
+            val type=resolver.getType(uri).orEmpty()
+            require(type.startsWith("image/"))
+            val ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "jpg"
+            "album-$group-${i+1}-${uris.size}.$ext"
+        }
+        val db=writableDatabase
+        db.beginTransactionNonExclusive()
+        try{
+            uris.forEachIndexed{i,u->saveAttachment(peer,names[i],u,caption,if(i==0)reply else null)}
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+
+    fun saveVoice(peer: String, file: File, video: Boolean = false, editedName:String?=null,caption:String="",reply:LocalMessage?=null): LocalMessage {
+        if(editedName!=null){
+            require(file.length()>0 && (reply==null || reply.peer==peer))
+            if(peer!="local-favorites")checkSize(file.length())
+        }else require(file.length() in 1..(if (video) 32_000_000L else 8_000_000L))
+        val item = LocalMessage(UUID.randomUUID().toString(), peer, editedName ?: ((if (video) "round-" else "voice-") + System.currentTimeMillis() + (if (video) ".mp4" else ".m4a")), true,
+            System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", false, file.length(),caption=caption,replyTo=reply?.id,replyPreview=reply?.summary6()?.take(160))
         check(attachments.isDirectory || attachments.mkdirs())
         val target = attachmentPath(item.id)
         try {

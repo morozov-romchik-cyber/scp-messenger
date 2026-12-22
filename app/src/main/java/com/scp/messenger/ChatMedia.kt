@@ -110,6 +110,8 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
     val initialId=item.id
     val ctx=LocalContext.current
     val video=item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
+    val album=item.album241()
+    if(album!=null)Text("Альбом · "+album[2]+" из "+album[3],color=if(item.outgoing)androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
     val title=if(video)"Видео" else "Фото"
     val scope=rememberCoroutineScope()
     var full by remember(item.id){mutableStateOf(false)}
@@ -122,11 +124,11 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
         }
     }
     if(!ready){
-        if(item.state=="offered" && item.size in 1L..2_097_152L){
+        if(album==null && item.state=="offered" && item.size in 1L..2_097_152L){
             LaunchedEffect(item.id){delay(350);download()}
         }
         if(item.state=="download_requested")Text("$title • Загрузка…",color=if(item.outgoing)androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
-        else Button(onClick=download){Text("Скачать • $title · "+android.text.format.Formatter.formatFileSize(ctx,item.size))}
+        else Button(onClick=download){Text((if(item.state=="download_unavailable")"Продолжить · " else "Скачать • $title · ")+android.text.format.Formatter.formatFileSize(ctx,item.size))}
         return
     }
     var thumb by remember(item.id){mutableStateOf<Bitmap?>(null)}
@@ -140,7 +142,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
     if(full)ChatWindow({full=false}){
         val edges=LocalChatLook.current.edges
         val gallery by produceState(listOf(item),item.id,edges){
-            if(edges)value=withContext(Dispatchers.IO){runCatching{store.history(item.peer).filter{it.visual() && (adult || !it.markedAdult()) && !it.style6().hidden && it.state !in setOf("offered","download_unavailable","download_requested")}}.getOrDefault(listOf(item))}
+            if(edges)value=withContext(Dispatchers.IO){runCatching{store.history(item.peer).filter{(album==null || (it.outgoing==item.outgoing && it.album241()?.get(1)==album[1])) && it.visual() && (adult || !it.markedAdult()) && !it.style6().hidden && it.state !in setOf("offered","download_unavailable","download_requested")}.let{list->if(album==null)list else list.sortedBy{it.album241()?.get(2)?.toIntOrNull()}}}.getOrDefault(listOf(item))}
         }
         key(current.id){
         val item=current

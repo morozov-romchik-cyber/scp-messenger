@@ -337,10 +337,18 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var attachTarget by remember { mutableStateOf<String?>(null) }
     var exportTarget by remember { mutableStateOf<LocalMessage?>(null) }
 
-    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    var mediaFiles by remember { mutableStateOf(emptyList<android.net.Uri>()) }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
+        val files=picked.distinct()
+        val uri=files.firstOrNull()
         val peer = attachTarget
         attachTarget = null
         if(uri != null && peer != null && selectedChat?.id == peer) {
+            if(files.size>10 || files.size>1 && files.any{runCatching{context.contentResolver.getType(it)?.startsWith("image/")!=true}.getOrDefault(true)}){
+                android.widget.Toast.makeText(context,"Выберите один файл или до 10 фотографий",1).show()
+                return@rememberLauncherForActivityResult
+            }
+            mediaFiles=files
             pendingAttachment = uri
             pendingAttachmentPeer = peer
             attachmentCaption = message
@@ -1271,8 +1279,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     pendingAttachment?.let { uri ->
         val peer=pendingAttachmentPeer
+        var mediaEdit by remember(uri){mutableStateOf(Edit241())}
         AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text(tr("Отправить файл"))},text={
-            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(!sending)MediaOptions241(mediaFiles,mediaEdit){mediaEdit=it} else LinearProgressIndicator()
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
                 FilterChip(photoMask,{photoMask=!photoMask},{Text("Скрыть вложение под спойлером")})
@@ -1282,10 +1292,12 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             val destination=peer ?: return@TextButton
             val caption=NoteStyle(attachmentCaption,photoMask)
             val name=pendingAttachmentName
+            val batch=mediaFiles
+            val change=mediaEdit
             val reply=replyItem?.takeIf{it.peer==destination}
             sending=true
             scope.launch {
-                val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption.wire(),reply)}}
+                val result=withContext(Dispatchers.IO){runCatching{prepare241(context,store,destination,batch,name,change,caption.wire(),reply)}}
                 sending=false
                 result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;if(selectedChat?.id==destination){draft(destination,"");message="";replyItem=null};historyRevision++;storageError=""}
                     .onFailure{android.widget.Toast.makeText(context,(it as? RankLimit)?.message ?: "Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
@@ -1349,7 +1361,7 @@ internal fun attachmentAction(item: LocalMessage): String = when {
     else -> when (item.state) {
     "offered" -> tr("Скачать")
     "download_requested" -> tr("Загрузка от отправителя…")
-    "download_unavailable" -> tr("Повторить загрузку")
+    "download_unavailable" -> tr("Продолжить загрузку")
     else -> if (item.linked) tr("Открыть оригинал") else tr("Сохранить файл")
     }
 }
@@ -1427,6 +1439,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer
                     Text(tr("Удалён с устройства"), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
             } else MessageText(note.text, color = if (mine) Color.Black else White, fontSize = look.font.sp)
+            if(message.kind=="file" && message.state=="download_requested" && (!note.hidden || revealed) && !selecting)Transfer241(store,message)
             if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.reaction240(emoji+count).background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }

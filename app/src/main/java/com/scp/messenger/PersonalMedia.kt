@@ -159,7 +159,21 @@ private fun encodeArt(ctx:Context,uris:List<Uri>,round:Boolean):String{
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val prefs=remember(uid){ctx.getSharedPreferences("stickers-$uid",0)}
-    var pack by remember(uid){mutableStateOf(prefs.getStringSet("pack",emptySet()).orEmpty().toList())}
+    var names by remember(uid){mutableStateOf(prefs.getStringSet("sets",emptySet()).orEmpty().sorted())}
+    var active by remember(uid){mutableStateOf("Мои")}
+    var title by remember(uid){mutableStateOf("")}
+    val packKey=if(active=="Мои")"pack" else "set-$active"
+    var pack by remember(uid,packKey){mutableStateOf(prefs.getStringSet(packKey,emptySet()).orEmpty().toList())}
+    Row(Modifier.horizontalScroll(rememberScrollState())){
+        (listOf("Мои")+names).forEach{n->FilterChip(active==n,{active=n},{Text(n)})}
+    }
+    Row(verticalAlignment=Alignment.CenterVertically){
+        OutlinedTextField(title,{title=it.take(24)},Modifier.weight(1f),singleLine=true,label={Text("Новый набор")})
+        TextButton(enabled=title.isNotBlank() && title.trim()!="Мои" && title.trim() !in names,onClick={
+            active=title.trim();names=names+active;title=""
+            prefs.edit().putStringSet("sets",names.toSet()).apply()
+        }){Text("Создать")}
+    }
     var preview by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var round by remember{mutableStateOf(true)}
@@ -171,7 +185,7 @@ private fun encodeArt(ctx:Context,uris:List<Uri>,round:Boolean):String{
             finally{busy=false}
         }
     }
-    fun update(list:List<String>){pack=list;prefs.edit().putStringSet("pack",list.toSet()).apply()}
+    fun update(list:List<String>){pack=list;prefs.edit().putStringSet(packKey,list.toSet()).apply()}
     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
         for(circle in listOf(true,false))FilterChip(round==circle,{
             round=circle
@@ -182,7 +196,7 @@ private fun encodeArt(ctx:Context,uris:List<Uri>,round:Boolean):String{
     OutlinedButton(enabled=!busy,onClick={picker.launch("image/*")}){Text(if(busy)"Подготовка…" else "+ Создать стикер")}
     if(preview.isNotEmpty()){
         StickerArt(preview,128)
-        Button(onClick={update((listOf(preview)+pack).distinct());preview=""}){Text("В коллекцию")}
+        Button(onClick={update((listOf(preview)+pack).distinct());preview=""}){Text("Добавить в «$active»")}
     }
     Row(Modifier.horizontalScroll(rememberScrollState())){
         pack.forEach{raw->key(raw){
