@@ -569,10 +569,10 @@ internal class InternetTransport(
         ensureReady()
         warning = null
         // Wake-ups from the composer flush immediately, without an extra poll.
-        LiveCall.next()?.let { packet ->
+        (LiveCall.next() ?: Radio257.next(accountId))?.let { packet ->
             if(!trust.isBlocked(packet.peer) && trust.list().any{it.id==packet.peer}) {
                 runCatching { sendEnvelope(packet.peer,UUID.randomUUID().toString(),packet.payload) }
-                    .onFailure { LiveCall.retry(packet) }
+                    .onFailure { if(packet.payload.optString("event")!="radio257")LiveCall.retry(packet) }
                 activeUntil=clock()+15000L
                 nextPoll=clock()
             }
@@ -621,6 +621,7 @@ internal class InternetTransport(
                 pollFailures>0 -> (1500L shl (pollFailures-1))
                 warning != null -> 4000L
                 received -> 25L
+                Radio257.active?.startsWith(accountId+"/")==true -> 1100L
                 recent.size >= 105 -> 4000L
                 background && idlePolls>=8 && store.economic() -> 35000L
                 background && idlePolls>=5 -> 15000L

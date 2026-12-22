@@ -242,6 +242,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 current.rules.topics.forEach{t->FilterChip(topic==t,{topicDrafts[topic]=draft;topic=t;draft=topicDrafts[t].orEmpty()},{Text(t+" · "+byTopic[t].orEmpty().size+if(t!=topic && !topicDrafts[t].isNullOrBlank())" ✎" else "")})}
                 TextButton(onClick={profile=true}){Text(if(me==current.owner)"Управление" else "Досье")}
             }
+            key(current.id){RadioRoom257(session.uid,current,me,peers)}
             held?.let{m->
                 AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
                     TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}
