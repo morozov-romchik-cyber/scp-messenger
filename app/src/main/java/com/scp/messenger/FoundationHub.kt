@@ -91,6 +91,7 @@ private val prices=listOf(0,50,100,150)
                 tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(label)})}
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(tab==10,{tab=10},{Text("Vault")})
                 FilterChip(tab==9,{tab=9},{Text("Смена")})
                 FilterChip(tab==7,{tab=7},{Text("Кошелёк · SC")})
                 FilterChip(tab==8,{tab=8},{Text("✦ Premium")})
@@ -99,7 +100,7 @@ private val prices=listOf(0,50,100,150)
             if(status.isNotEmpty())Text(status,color=Color(0xffffcb92),fontSize=13.sp)
             key(tab){
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                    if(tab!=2){
+                    if(tab!=2&&tab!=10){
                         Column(Modifier.fillMaxWidth().background(Color(0xff15181d),RoundedCornerShape(16.dp)).border(1.dp,accent.copy(alpha=.5f),RoundedCornerShape(16.dp)).clickable{flipped=!flipped}.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                             Text(if(serial>0)"SCP-"+serial.toString().padStart(6,'0') else "Ожидание номера",fontFamily=FontFamily.Monospace,color=accent)
                             if(flipped){
@@ -116,6 +117,7 @@ private val prices=listOf(0,50,100,150)
                     }
                     val s=stats
                     when(tab){
+                        10->Vault249(uid)
                         9->Shift248(uid){tab=1}
                         8->Premium246(uid,record){send("foundation")}
                         7->Wallet245(uid,record){send("foundation")}
