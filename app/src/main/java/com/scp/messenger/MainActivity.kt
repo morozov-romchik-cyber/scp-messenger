@@ -820,8 +820,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             }
                             Spacer(Modifier.height(12.dp))
                         }
-                        if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск по @username"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
+                        if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск людей и ботов"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (tab == 1 && globalDirectory.configured) {
+                            BotResults(session.uid,search)
                             OutlinedButton(onClick = {
                                 val requested = search.trim().removePrefix("@")
                                 globalResult = null
@@ -836,7 +837,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                             globalResult = if (self) null else entry
                                             globalStatus = when {
                                                 self -> "Это ваш адрес"
-                                                entry == null -> "Никнейм не зарегистрирован"
+                                                entry == null -> "Пользователь с таким адресом не найден"
                                                 else -> "Пользователь найден"
                                             }
                                         }

@@ -166,7 +166,10 @@ import org.json.JSONObject
                     }
                     items((lines.size-1).coerceAtLeast(0)){i->val entry=lines[lines.lastIndex-i-1];MessageText(entry.first+"\n"+entry.second)}
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={
+                var menuOpen by remember{mutableStateOf(false)}
+                androidx.compose.animation.AnimatedVisibility(visible=menuOpen){
+                    Column(Modifier.heightIn(max=210.dp).verticalScroll(rememberScrollState())){commands.forEach{cmd->TextButton(onClick={
+                    menuOpen=false
                     typing?.cancel()
                     typing=scope.launch{
                         draft=""
@@ -175,8 +178,8 @@ import org.json.JSONObject
                         send(cmd)
                         typing=null
                     }
-                }){Text(cmd)}}}
-                Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{typing?.cancel();typing=null;draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=typing==null && draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
+                }){Text(cmd)}}}}
+                Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={menuOpen=!menuOpen}){Text("Меню")};OutlinedTextField(draft,{typing?.cancel();typing=null;draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=typing==null && draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
             }
         }
     }

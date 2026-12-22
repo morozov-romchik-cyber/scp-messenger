@@ -60,6 +60,15 @@ export function botStaff(sql,user,encoded,now){
  try{req=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(encoded.replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0))))}catch{return fail()}
  if(!req||typeof req!=="object")return fail();
  const {op,handle,feed}=req;
+ if(op==="search"){
+   if(!valid(handle,36)||norm(handle).length<2)return fail();
+   const q=norm(handle),items=[];
+   for(const b of sql.exec("SELECT b.handle,b.owner,json_extract(b.config,'$.title') AS title FROM bots b WHERE "+active+" ORDER BY (b.handle=?) DESC,b.handle",q)){
+     if(b.handle.includes(q)||norm(b.title).includes(q))items.push({handle:b.handle,title:b.title,mine:b.owner===user});
+     if(items.length===20)break;
+   }
+   return ok({items});
+ }
  if(op==="mine")return ok({items:sql.exec("SELECT handle,config FROM bots WHERE owner=? ORDER BY handle",user).toArray().map(b=>({handle:b.handle,title:JSON.parse(b.config).title}))});
  if(op==="bind"||op==="binding"){
    if(typeof feed!=="string"||!get(sql,"SELECT 1 FROM feeds WHERE id=? AND owner=?",feed,user))return fail("forbidden",403);
@@ -79,7 +88,7 @@ export function botStaff(sql,user,encoded,now){
  if(!b)return fail("bot_missing",404);
  const c=JSON.parse(b.config);
  if(op==="chat"||op==="send"){
-   const view={title:c.title,external:c.external,buttons:c.rules.filter(r=>r.button).map(({trigger,button})=>({trigger,button}))};
+   const view={title:c.title,mine:b.owner===user,commands:c.rules.filter(r=>r.trigger.startsWith("/")).map(({trigger,button})=>({trigger,button})),external:c.external,buttons:c.rules.filter(r=>r.button).map(({trigger,button})=>({trigger,button}))};
    if(op==="chat")return ok(view);
    if(!valid(req.text,400)||!req.text.trim())return fail();
    const match=c.rules.find(r=>norm(r.trigger)===norm(req.text));
@@ -94,6 +103,13 @@ export function botStaff(sql,user,encoded,now){
    return ok({...view,answer:c.fallback||"Команда не найдена. Попробуйте /start."});
  }
  if(b.owner!==user)return fail("forbidden",403);
+ if(op==="delete"){
+   if(req.revision!==b.revision)return fail("bot_changed",409);
+   sql.exec("DELETE FROM bot_events WHERE handle=?",handle);
+   sql.exec("DELETE FROM bot_channels WHERE handle=?",handle);
+   sql.exec("DELETE FROM bots WHERE handle=?",handle);
+   return ok({deleted:true});
+ }
  if(op==="get")return ok({config:c,revision:b.revision,hasKey:!!b.secret});
  if(op==="save")return save(sql,b,req.config,req.revision);
  if(op==="bind"){sql.exec("INSERT OR REPLACE INTO bot_channels VALUES(?,?)",feed,handle);return ok({handle})}

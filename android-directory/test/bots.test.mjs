@@ -9,7 +9,7 @@ test("bot builder, menu, channel policy and scoped API", async () => {
   const sql = { exec(q,...args) {
     const stmt = db.prepare(q);
     const rows = stmt.columns().length ? stmt.all(...args) : (stmt.run(...args),[]);
-    return {toArray:()=>rows};
+    return {toArray:()=>rows,[Symbol.iterator]:()=>rows.values()};
   }};
   const tx = fn => { db.exec("BEGIN"); try { const r=fn(); db.exec("COMMIT"); return r; } catch(e) { db.exec("ROLLBACK"); throw e; }};
   db.exec("CREATE TABLE names (username TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL)");
@@ -44,6 +44,10 @@ test("bot builder, menu, channel policy and scoped API", async () => {
   assert.equal((await run(c,"save",{config,revision:1})).status,403);
   assert.equal((await run(c,"chat")).body.buttons[0].button,"Начать");
   assert.equal((await run(c,"send",{text:" /START "})).body.answer,"Hello");
+  assert.equal((await run(c,"chat")).body.commands[0].trigger,"/start");
+  assert.deepEqual((await run(c,"search",{handle:"НОВО"})).body.items,[{handle,title:"Новости",mine:false}]);
+  assert.equal((await run(a,"search")).body.items[0].mine,true);
+  assert.equal((await run(c,"delete",{revision:1})).status,403);
   const feed=(await staff(a,a,"create:"+Buffer.from("News").toString("base64url"))).body;
   const fid=sql.exec("SELECT id FROM feeds").toArray()[0].id;
   assert.equal((await run(a,"bind",{feed:fid})).status,200);
@@ -66,4 +70,10 @@ test("bot builder, menu, channel policy and scoped API", async () => {
   assert.equal(api("reply",{id:event.id,text:"ok"}).status,404);
   await run(a,"key",{hash:""});
   assert.equal(api("getMe").status,401);
+  await run(a,"key",{hash});
+  assert.equal((await run(a,"delete",{revision:1})).status,409);
+  assert.equal((await run(a,"delete",{revision:2})).status,200);
+  assert.equal(api("getMe").status,401);
+  assert.equal((await run(c,"search")).body.items.length,0);
+  assert.equal(sql.exec("SELECT * FROM bot_channels").toArray().length,0);
 });
