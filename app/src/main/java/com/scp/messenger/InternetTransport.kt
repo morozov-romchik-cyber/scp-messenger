@@ -194,12 +194,12 @@ internal class InternetTransport(
         }
     }
     private fun aad(sender:String,recipient:String,id:String)=("scp-envelope-v1\n"+sender+"\n"+recipient+"\n"+id).toByteArray(Charsets.UTF_8)
-    private fun encrypt(peer:String,id:String,body:JSONObject):String{
+    private fun encrypt(peer:String,id:String,body:JSONObject,recipient:java.security.PublicKey=recipientKey(peer)):String{
         val key=ByteArray(32).also{random.nextBytes(it)}
         val iv=ByteArray(12).also{random.nextBytes(it)}
         try{
             val rsa=Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
-            rsa.init(Cipher.ENCRYPT_MODE,recipientKey(peer),oaep)
+            rsa.init(Cipher.ENCRYPT_MODE,recipient,oaep)
             val wrapped=rsa.doFinal(key)
             val cipher=Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(key,"AES"),GCMParameterSpec(128,iv))
@@ -221,10 +221,21 @@ internal class InternetTransport(
             return JSONObject(String(cipher.doFinal(bytes.copyOfRange(268,bytes.size)),Charsets.UTF_8))
         }finally{key.fill(0)}
     }
+    private var checked250=false
+    private fun checkEnvelope250(){
+        if(checked250)return
+        val me=identity.fingerprint
+        val id=UUID.randomUUID().toString()
+        val probe=JSONObject().put("text","SCP • "+UUID.randomUUID())
+        val wire=encrypt(me,id,probe,ks.getCertificate(alias).publicKey)
+        check(decrypt(me,id,wire).getString("text")==probe.getString("text"))
+        checked250=true
+    }
     private fun ensureReady(){
         if(ready)return
         try {networkName = directory.register(username,identity).username}
         catch(e:RemovedAccount){store.expel(-2L);throw e}
+        checkEnvelope250()
         val (status,response)=request("key",data=encoder.encodeToString(ks.getCertificate(alias).publicKey.encoded))
         require(status==200){"Не удалось зарегистрировать ключ шифрования: "+response.optString("error",status.toString())}
         ready=true
