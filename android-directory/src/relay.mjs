@@ -284,6 +284,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           if(!settings(rows).shop)return result({error:"sc_closed"},409);
           if(balance()<prices[skin])return result({error:"no_credits"},409);
           sql.exec("INSERT INTO scp_skins VALUES(?,?,?)",sender,skin,prices[skin]);
+          sql.exec("INSERT OR REPLACE INTO sc_skin_times VALUES(?,?,?)",sender,skin,now);
         }
         sql.exec("UPDATE scp_cards SET skin=? WHERE owner=?",skin,sender);
       }
@@ -609,7 +610,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         let text;
         try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":").at(-1).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"invalid"},400)}
         if(!text || text.length>(op==="create"?48:400))return result({error:"invalid"},400);
+        const availability=settings(rows);
         if(op==="create"){
+          if(!availability.channels)return result({error:"sc_closed"},409);
           if(actor.clearance<4)return result({error:"clearance",clearance:actor.clearance},403);
           if(count("SELECT COUNT(*) n FROM feeds WHERE owner=?",sender)>=30)return result({error:"feed_limit"},409);
           sql.exec("INSERT INTO feeds VALUES(?,?,?)",nonce,sender,text);
@@ -628,6 +631,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
             if(typeof raffle!=="boolean"||typeof partner!=="string"||(partner && !/^[a-z][a-z0-9_-]{2,31}$/.test(partner))||!Number.isInteger(delay)||delay<0||delay>43200||!Array.isArray(choices)||choices.length===1||choices.length>6||choices.some(x=>typeof x!=="string"||!x.trim()||x.length>40)||new Set(choices).size!==choices.length)throw Error();
           }catch{return result({error:"invalid"},400)}
         }
+        if(!availability.posting || (raffle && !availability.draws))return result({error:"sc_closed"},409);
         if(!Number.isInteger(price)||price<0||price>999||!Number.isInteger(prizes)||prizes<1||prizes>10)return deny();
         if(price && (!owner||parts.length||choices.length||raffle||partner||op!=="publish243"))return deny();
         const pair=partner?rows("SELECT feed FROM channel_rules WHERE slug=?",partner)[0]?.feed:null;
@@ -768,7 +772,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         const total=count("SELECT COUNT(*) n FROM traces WHERE owner=? AND kind='warn' AND stamp>?",recipient,now-604800000)+1;
         sql.exec("INSERT INTO traces VALUES(?,'warn',?,?)",recipient,note,now);
         sql.exec("INSERT INTO helper_mail VALUES(?,?,NULL,?,?)",nonce,recipient,"Предупреждение "+total+"/"+control.threshold+" • "+note,now);
-        logAction("warn:"+total);
+        logAction("warn:"+total+":"+note);
         if(total>=control.threshold){
           sql.exec("DELETE FROM traces WHERE owner=? AND kind='warn'",recipient);
           sql.exec("INSERT OR REPLACE INTO personnel VALUES(?,?,?,1)",recipient,old.role,old.clearance);

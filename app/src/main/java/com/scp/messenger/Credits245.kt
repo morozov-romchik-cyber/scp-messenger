@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 internal fun ref245()=UUID.randomUUID().toString().replace("-","")
-internal fun handle245(s:String)=s.trim().removePrefix("@").lowercase(java.util.Locale.ROOT).take(32)
+internal fun handle245(s:String)=s.trim().removePrefix("@").lowercase(java.util.Locale.ROOT).take(33)
 internal fun valid245(s:String)=s.matches(Regex("[a-z0-9_]{3,32}"))
 internal fun date245(ms:Long)=if(ms<=0)"Ранее" else java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(ms))
 internal val relics245=listOf("◈ Кристалл","✦ Звезда O5","⬡ Капсула")

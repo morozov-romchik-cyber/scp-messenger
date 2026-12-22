@@ -458,5 +458,17 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await wallet(a,"activity")).body.config.transfers,0);
   assert.equal((await wallet(a,"audit:all:0")).status,200);
   assert.equal((await wallet(a,"penalties:wallet245:0")).status,200);
+  assert.equal((await wallet(reader,"setting:shop:0:"+txid())).status,403);
+  assert.equal((await wallet(a,"setting:giftPrice:30:"+txid())).status,200);
+  assert.equal((await wallet(reader,"gift:wallet245:25:1:"+txid())).status,409);
+  assert.equal((await wallet(a,"setting:channels:0:"+txid())).status,200);
+  assert.equal((await manage("create:"+encode("Недоступен"))).status,409);
+  assert.equal((await wallet(a,"setting:posting:0:"+txid())).status,200);
+  assert.equal((await manage("post:"+batchFeed+":"+encode("Отключено"))).status,409);
+  assert.equal((await staff(a,target245,"warn:"+encode("Тест"))).status,200);
+  const penalty=(await wallet(a,"penalties:wallet245:0")).body.items[0];
+  assert.ok(penalty.change.includes("Тест"));
+  assert.equal((await wallet(a,"penalties:wallet245:"+penalty.pos)).body.items.length,0);
+  assert.equal((await wallet(reader,"audit:all:0")).status,403);
   db.close();
 });

@@ -211,7 +211,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
         error=""
         scope.launch {
             val result=withContext(Dispatchers.IO) { runCatching {
-                val entry=if(action=="inspect") DirectoryClient().lookup(query) ?: kotlin.error("Пользователь не найден") else requireNotNull(selected)
+                val resolved=if(action=="inspect" && query.startsWith("SCP-",true)){
+                    val number=query.drop(4)
+                    require(number.matches(Regex("[0-9]{1,15}"))){"Формат номера SCP-000001"}
+                    personnel(id,null,"ledger:lookup:"+number).getString("username")
+                }else query
+                val entry=if(action=="inspect") DirectoryClient().lookup(resolved) ?: kotlin.error("Пользователь не найден") else requireNotNull(selected)
                 entry to personnel(id,entry.fingerprint,action)
             } }
             result.onSuccess { (entry,row) ->
@@ -225,7 +230,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             busy=false
         }
     }
-    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения","Должности","Управление")
+    val sections=listOf("Сервер","Статистика","Аудит","Жалобы","Совет O5","Модерация","Группы","Пользователи","Персонал","Оповещения","Должности","Управление")+if(actor=="sysadmin")listOf("Награды и магазин")else emptyList()
     var section by remember {mutableIntStateOf(0)}
     Dialog(onDismissRequest={if(!busy)closePanel()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         MaterialTheme(colorScheme=darkColorScheme(primary=Color.White,onPrimary=Color.Black,secondary=Color.White,
@@ -260,7 +265,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 else {
             if(!busy && card==null)People(id,null,0){search=it;target=null;runAction("inspect")}
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
-                singleLine=true,label={Text("@никнейм")})
+                singleLine=true,label={Text("@никнейм или SCP-000001")})
             Button(onClick={runAction("inspect")},enabled=!busy && search.isNotBlank()){Text("Найти")}
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
@@ -270,6 +275,9 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 RolePlate(row.getString("role"),row.optString("badge"))
                 Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
+                var showLog by remember(row){mutableStateOf(false)}
+                OutlinedButton(onClick={showLog=!showLog}){Text(if(showLog)"Скрыть историю" else "История наказаний")}
+                if(showLog)Log247(id,row.getString("username"))
                 if(actor=="sysadmin"){
                     Grant246(id,row.getString("username"))
                     key(row.getString("username")){CreditGrant(id,row.getString("username"))}

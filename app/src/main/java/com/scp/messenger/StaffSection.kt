@@ -50,6 +50,8 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     var revision by remember{mutableIntStateOf(0)}
     var close by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
+    if(index==2){Log247(uid);return}
+    if(index==12 && actor=="sysadmin"){Control247(uid,false);return}
     if(index==9){ DispatchForm(uid,"alert");return }
     if(index==5){
         ArchiveControls(uid,actor=="sysadmin")
@@ -88,6 +90,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
             OutlinedCard(Modifier.fillMaxWidth()){ Text(v+"   /   "+response.optInt(k),Modifier.padding(14.dp)) }
         }
         if(index==1){
+            Control247(uid,true,revision)
             Text("Топ отправителей "+period(response.optLong("topStart")))
             response.optJSONArray("top")?.let{ a-> for(i in 0 until a.length()){
                 val t=a.getJSONObject(i)
@@ -137,6 +140,13 @@ private val metricNames=mapOf("packets" to "Доставленные пакет�
 internal fun auditLabel(code:String):String {
     val arg=code.substringAfter(":","")
     return when(val op=code.substringBefore(":")){
+        "setting"->setting247(arg)
+        "warn"->"Предупреждение №"+arg
+        "reward"->"Массовая награда · $arg SC"
+        "premium"->"Premium · $arg дн."
+        "promo"->"Создан промокод · $arg SC"
+        "pardon"->"Апелляция принята"
+        "rejectban"->"Апелляция отклонена"
         "credit"->"Выдано "+arg.substringAfter(":")+" SC · @"+arg.substringBefore(":")
         "pin"->"Выдана плашка • "+arg
         "unpin"->"Снята плашка"

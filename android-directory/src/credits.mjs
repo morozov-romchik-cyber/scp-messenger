@@ -7,12 +7,13 @@ export function initCredits(sql){
   "CREATE TABLE IF NOT EXISTS sc_gifts(serial INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT,sender TEXT,design INTEGER,stamp INTEGER)",
   "CREATE INDEX IF NOT EXISTS sc_collection ON sc_gifts(owner,serial)",
   "CREATE TABLE IF NOT EXISTS sc_premium(owner TEXT PRIMARY KEY,until_ms INTEGER)",
+  "CREATE TABLE IF NOT EXISTS sc_skin_times(owner TEXT,skin INTEGER,stamp INTEGER,PRIMARY KEY(owner,skin))",
   "CREATE TABLE IF NOT EXISTS sc_settings(name TEXT PRIMARY KEY,value INTEGER)",
   "CREATE INDEX IF NOT EXISTS sc_admin_timeline ON staff_log(target,stamp)",
  ])sql.exec(query);
 }
 export const premiumEnd=(sql,id)=>sql.exec("SELECT until_ms FROM sc_premium WHERE owner=?",id).toArray()[0]?.until_ms??0;
-const defaults={giftPrice:25,premiumPrice:100,shop:1,transfers:1,gifts:1,premium:1,codes:1};
+const defaults={giftPrice:25,premiumPrice:100,shop:1,transfers:1,gifts:1,premium:1,codes:1,channels:1,posting:1,draws:1};
 export function settings(rows){
  const config={...defaults};
  for(const row of rows("SELECT name,value FROM sc_settings"))config[row.name]=row.value;
@@ -33,7 +34,7 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
   return result({items:rows(`SELECT * FROM (
    SELECT stamp,amount,CASE WHEN ref LIKE 'publication:%' THEN 'Публикация' WHEN ref LIKE 'op:%' THEN substr(ref,102) ELSE 'Начисление' END label,ref FROM scp_awards WHERE owner=?
    UNION ALL SELECT stamp,amount,'Пополнение',ref FROM scp_sales WHERE owner=?
-   UNION ALL SELECT 0,-cost,'Оформление №'||skin,'skin'||skin FROM scp_skins WHERE owner=?)
+   UNION ALL SELECT coalesce((SELECT stamp FROM sc_skin_times st WHERE st.owner=scp_skins.owner AND st.skin=scp_skins.skin),0),-cost,'Оформление №'||skin,'skin'||skin FROM scp_skins WHERE owner=?)
    ORDER BY stamp DESC,ref DESC LIMIT 25 OFFSET ?`,sender,sender,sender,offset).map(({ref,...entry})=>entry),credits:balance()});
  }
  if(op==="collection" && cursor(args[0]))return result({items:rows("SELECT serial,design,stamp,username FROM sc_gifts LEFT JOIN names ON fingerprint=sender WHERE owner=? ORDER BY serial DESC LIMIT 25 OFFSET ?",sender,Number(args[0]))});
