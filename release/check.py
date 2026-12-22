@@ -20,11 +20,11 @@ def check(value, error):
         raise SystemExit(error)
 
 notes = json.loads((src / 'assets/update_history.json').read_text(encoding='utf-8'))
-codes = [entry['code'] for entry in notes]
+codes = [tuple(map(int, entry['version'].split('.'))) for entry in notes]
 check(codes and codes == sorted(set(codes), reverse=True), 'Duplicate or unordered releases')
 for entry in notes:
     v = entry['version']
-    check(re.fullmatch(r'\d\.\d\.\d\.\d', v) and int(v.replace('.', '')) == entry['code'], v)
+    check(re.fullmatch(r'\d\.\d\.\d\.\d(?:\.\d)?', v) and int(v.replace('.', '')) == entry['code'], v)
     check(entry['title'].strip() and entry['changes'] and all(s.strip() for s in entry['changes']), v)
 current = notes[0]['version']
 print('Release history:', current, len(notes))

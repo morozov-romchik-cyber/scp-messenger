@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           version=$(jq -er '.[0].version' app/src/main/assets/update_history.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "### SCP Messenger $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Restore permanent signing key

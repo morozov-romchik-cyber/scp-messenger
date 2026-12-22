@@ -317,8 +317,8 @@ internal fun banLabel(until:Long)=when(until){
                                             PostKeyboard(post.buttons,openAddress)
                                         }
                                         var forwardPost by remember(id,row.optLong("pid")){mutableStateOf(false)}
-                                        IconButton(enabled=row.optInt("locked")==0,onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(4.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
-                                            Icon(Icons.Default.Forward,"Переслать",Modifier.size(19.dp),tint=Color.White)
+                                        IconButton(enabled=row.optInt("locked")==0,onClick={forwardPost=true},modifier=Modifier.size(40.dp)){
+                                            Icon(Icons.Default.Forward,"Переслать",Modifier.size(16.dp),tint=Color(0xffc3cbd5))
                                         }
                                         if(forwardPost)PostActions220(uid,id,row,{forwardPost=false},{},forwardNow=true)
                                     }

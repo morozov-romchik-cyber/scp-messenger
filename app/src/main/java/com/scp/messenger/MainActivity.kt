@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -160,7 +161,7 @@ private fun ScpTheme(content: @Composable () -> Unit) {
     ), typography = scpTypography(), content = content)
 }
 
-private const val FAVORITES_ID = "local-favorites"
+internal const val FAVORITES_ID = "local-favorites"
 
 private data class Chat(val name: String, val id: String = "", val message: String, val time: String, val online: Boolean, val unread: Int, val symbol: String)
 
@@ -172,6 +173,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    val inbox991=remember(session.uid){Inbox991()}
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
     var actionItem by remember { mutableStateOf<LocalMessage?>(null) }
     var editingItem by remember { mutableStateOf<LocalMessage?>(null) }
@@ -993,19 +995,6 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                 }
                 }
-                if(WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)==0){
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal=6.dp,vertical=6.dp)){
-                        listOf(Icons.Default.ChatBubble,Icons.Default.People,Icons.Default.Folder,Icons.Default.Person).forEachIndexed{i,icon->
-                            val active=selected==i
-                            val tint=if(active)MaterialTheme.colorScheme.primary else Muted
-                            Column(Modifier.weight(1f).background(if(active)tint.copy(alpha=.12f) else Color.Transparent,RoundedCornerShape(18.dp))
-                                .clickable{selected=i;query=""}.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                                Icon(icon,null,tint=tint,modifier=Modifier.size(21.dp))
-                                Text(listOf(tr("Чаты"),tr("Контакты"),"Файлы","Профиль")[i],color=tint,maxLines=1,fontSize=11.sp)
-                            }
-                        }
-                    }
-                }
             } else {
                 val chat = screenChat
                 Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1066,7 +1055,16 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 }},confirmButton={TextButton(onClick={deck.page=""}){Text("Закрыть")}})
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
-                val individual=ConversationTools(session.uid,chat.id,sent,false,deck){n->scope.launch{listState.scrollToItem(n)}}
+                val arrivals=chatParcels991(inbox991,session.uid,chat.id,chat.name,resumed600 && selectedChat?.id==chat.id)
+                val timeline:List<Any> = remember(sent,arrivals){
+                    if(arrivals.isEmpty())sent else (sent+arrivals).sortedBy{
+                        if(it is Parcel991)it.stamp else (it as LocalMessage).createdAt
+                    }
+                }
+                val individual=ConversationTools(session.uid,chat.id,sent,false,deck){n->
+                    val target=sent.getOrNull(n-1)
+                    scope.launch{listState.scrollToItem(if(target==null)0 else timeline.indexOf(target)+1)}
+                }
                 LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, resumed600) {
                     if (selectedChat?.id != chat.id || !resumed600 || chat.id == FAVORITES_ID) return@LaunchedEffect
                     androidx.compose.runtime.snapshotFlow {
@@ -1080,11 +1078,16 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 LaunchedEffect(roundBytes){
                     if(roundBytes!=null && roundItem?.peer==chat.id){
                         kotlinx.coroutines.delay(310)
-                        val idx=sent.indexOfFirst{it.id==roundItem?.id}
+                        val idx=timeline.indexOfFirst{it is LocalMessage && it.id==roundItem?.id}
                         if(idx>=0 && !listState.isScrollInProgress && roundAnchor==null)listState.animateScrollToItem(idx+1)
                     }
                 }
-                LaunchedEffect(sent.size) { if (sent.isNotEmpty()) listState.scrollToItem(sent.size) }
+                var previousCount991 by remember(chat.id){mutableIntStateOf(-1)}
+                LaunchedEffect(chat.id,sent.size,arrivals) {
+                    if(timeline.isNotEmpty() && (previousCount991!=sent.size || !listState.canScrollForward || previousCount991==0))
+                        listState.scrollToItem(timeline.size)
+                    previousCount991=sent.size
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 val image = individual ?: customWallpaper
                 if (image != null) Image(image, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
@@ -1102,7 +1105,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                     }
                     }
-                    items(sent, key = { it.id }) { item ->
+                    itemsIndexed(timeline, key = { i,row -> if(row is LocalMessage) row.id else i }) { _,item ->
+                        if(item !is LocalMessage){
+                            ParcelCard991(item as Parcel991)
+                            return@itemsIndexed
+                        }
                         Box(Modifier.fillMaxWidth().clickable(enabled=item.kind!="call"){if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item}){
                         QuickReply(item.id,selectionIds.isEmpty() && editingItem==null && item.kind!="call",{replyItem=item}){
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
@@ -1112,10 +1119,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else if(item.state !in setOf("file_deleted","file_delete_pending","revoked","download_requested"))openOrExport(item)},
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item})
                         }
-                        else MessageBubble(store,item, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
+                        else MessageBubble(store,item, sender991=chat.name, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem=item },
-                            onReplyJump = { target -> val index = sent.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
+                            onReplyJump = { target -> val index = timeline.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
                             onExport = { if(selectionIds.isNotEmpty()) toggleSelection(item) else openOrExport(item) })
                         }
                         }
@@ -1395,9 +1402,18 @@ internal fun attachmentAction(item: LocalMessage): String = when {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(store:LocalStore,message: LocalMessage, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
+private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:String, queuedOnServer: Boolean, playing: Boolean, paused: Boolean, audioPosition: Int, audioDuration: Int, onSeek: (Int) -> Unit, selected: Boolean, selecting: Boolean, onLongPress: () -> Unit, onTap: () -> Unit, onReplyJump: (String) -> Unit, onExport: () -> Unit) {
     val mine = message.outgoing
     val art=remember(message){message.style6()}
+    val design991=giftNumber(message.body)
+    if(!mine && message.kind=="text" && design991!=null && !art.hidden && !message.forwarded && message.replyTo==null && !selecting){
+        val gift=gifts[design991]
+        Column(Modifier.fillMaxWidth().combinedClickable(onClick=onTap,onLongClick=onLongPress),horizontalAlignment=Alignment.CenterHorizontally){
+            ParcelCard991(Parcel991(gift.substringAfter(" "),gift.substringBefore(" "),"@$sender991",message.createdAt,message.id,gift=true))
+            if(message.reaction!=null || message.peerReaction!=null)Text(listOfNotNull(message.reaction,message.peerReaction).joinToString(" "),color=White)
+        }
+        return
+    }
     if(message.kind=="text" && !art.hidden && (art.sticker || isArt(art.text))){
         Row(Modifier.fillMaxWidth().padding(vertical=5.dp),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
             if(selecting)Checkbox(selected,{onTap()})

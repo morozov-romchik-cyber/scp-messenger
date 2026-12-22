@@ -57,9 +57,13 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
    SELECT stamp,amount,CASE WHEN ref LIKE 'publication:%' THEN 'Публикация' WHEN ref LIKE 'op:%' THEN substr(ref,102) ELSE 'Начисление' END label,ref FROM scp_awards WHERE owner=?
    UNION ALL SELECT stamp,amount,'Пополнение',ref FROM scp_sales WHERE owner=?
    UNION ALL SELECT coalesce((SELECT stamp FROM sc_skin_times st WHERE st.owner=scp_skins.owner AND st.skin=scp_skins.skin),0),-cost,'Оформление №'||skin,'skin'||skin FROM scp_skins WHERE owner=?)
-   ORDER BY stamp DESC,ref DESC LIMIT 25 OFFSET ?`,sender,sender,sender,offset).map(({ref,...entry})=>entry),credits:balance()});
+   ORDER BY stamp DESC,ref DESC LIMIT 25 OFFSET ?`,sender,sender,sender,offset).map(({ref,...entry})=>{
+     const match=/^op:([0-9a-f]{64}):([0-9a-f]{32}):От @/.exec(ref);
+     if(entry.amount>0 && entry.label==="Начисление" && /^[a-f0-9]{32}$/.test(ref))return {...entry,operation:ref};
+     return match && entry.amount>0 ? {...entry,source:match[1],operation:match[2]} : entry;
+   }),credits:balance()});
  }
- if(op==="collection" && cursor(args[0]))return result({items:rows("SELECT serial,design,stamp,username FROM sc_gifts LEFT JOIN names ON fingerprint=sender WHERE owner=? ORDER BY serial DESC LIMIT 25 OFFSET ?",sender,Number(args[0]))});
+ if(op==="collection" && cursor(args[0]))return result({items:rows("SELECT serial,design,stamp,username,sender AS source FROM sc_gifts LEFT JOIN names ON fingerprint=sender WHERE owner=? ORDER BY serial DESC LIMIT 25 OFFSET ?",sender,Number(args[0]))});
  if(["lookup","activity","penalties","audit"].includes(op)&&rank<3)return deny();
  if(["penalties","audit"].includes(op)&&!(mask&32))return deny();
  if(op==="lookup" && rank>=3 && /^[0-9]{1,15}$/.test(args[0])){

@@ -64,9 +64,9 @@ internal val relics245=listOf("◈ Кристалл","✦ Звезда O5","⬡ 
 internal class CreditRejected245(reason:String):IllegalStateException(reason)
 
 @Composable internal fun Pages245(uid:String,query:String,tick:Int,render:@Composable (JSONObject)->Unit){
-    var page by remember(query,tick){mutableIntStateOf(0)}
-    var rows by remember(query,tick,page){mutableStateOf<List<JSONObject>?>(null)}
-    var error by remember(query,tick,page){mutableStateOf("")}
+    var page by remember(uid,query,tick){mutableIntStateOf(0)}
+    var rows by remember(uid,query,tick,page){mutableStateOf<List<JSONObject>?>(null)}
+    var error by remember(uid,query,tick,page){mutableStateOf("")}
     LaunchedEffect(uid,query,tick,page){
         try{
             val a=withContext(Dispatchers.IO){personnel(uid,null,"ledger:$query:"+page*25).getJSONArray("items")}
@@ -104,7 +104,9 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
     when(tab){
         0->Pages245(uid,"history",tick){row->
             val n=row.optLong("amount")
-            Row(Modifier.fillMaxWidth().background(Color(0xff171c24),RoundedCornerShape(12.dp)).padding(12.dp)){
+            val parcel=receipt991(row)
+            if(parcel!=null)ParcelCard991(parcel)
+            else Row(Modifier.fillMaxWidth().background(Color(0xff171c24),RoundedCornerShape(12.dp)).padding(12.dp)){
                 Column(Modifier.weight(1f)){Text(row.optString("label"));Text(date245(row.optLong("stamp")),fontSize=12.sp,color=Color.LightGray)}
                 Text((if(n>0)"+" else "")+"$n SC",color=if(n>0)Color(0xff91ebc0)else Color(0xffffb89c),fontWeight=FontWeight.Bold)
             }
@@ -122,7 +124,7 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
             Operation245(uid,"gift","gift:$name:$price:$design","Подарить «"+relics245[design-1]+"» @$name за $price SC",valid245(name) && config.optInt("shop")==1 && config.optInt("gifts")==1,done)
             Text("Моя коллекция",fontWeight=FontWeight.Bold)
             Pages245(uid,"collection",tick){row->
-                Text(relics245[row.getInt("design")-1]+"  №"+row.getLong("serial")+" · @"+row.optString("username")+" · "+date245(row.getLong("stamp")))
+                receipt991(row)?.let{ParcelCard991(it)}
             }
         }
         4->{
