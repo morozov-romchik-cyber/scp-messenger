@@ -209,6 +209,12 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const pollStats=(await recent())[0];
   assert.deepEqual([pollStats.views,pollStats.r1,pollStats.r2,pollStats.v1,pollStats.v2,pollStats.replies,pollStats.pinned],[1,0,1,0,1,1,1]);
   assert.equal((await staff(c,c,social+"thread")).body.comments[0].body,"Ответ");
+  const room="social:"+feed+":0:";
+  assert.equal((await staff(c,c,room+"room")).body.comments[0].pid,poll.pid);
+  assert.equal((await staff(c,c,room+"say"+encode("Общее"))).body.comments[0].mine,1);
+  assert.equal((await staff(b,b,room+"room")).body.comments[0].body,"Общее");
+  assert.equal((await staff(b,b,social+"thread")).body.comments.length,1);
+  assert.equal((await recent())[0].commenters,"bbb");
   await staff(a,a,social+"unpin");
   const editor="editor:"+feed+":bbb:";
   assert.equal((await staff(c,c,editor+encode("Агент"))).status,403);
@@ -232,6 +238,8 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const cover=(await staff(c,c,"read:"+feed)).body.items[0].cover;
   assert.equal((await staff(c,c,"cover:"+cover)).body.image,picture);
   const outsider=device("outside");
+  assert.equal((await staff(outsider,outsider,room+"room")).status,403);
+  assert.equal((await staff(outsider,outsider,room+"say"+encode("test"))).status,403);
   assert.equal((await staff(outsider,outsider,"members:"+feed+":0")).status,403);
   assert.equal((await staff(outsider,a,"members:"+feed+":0")).status,403);
   assert.equal((await staff(outsider,outsider,"cover:"+cover)).status,403);
@@ -357,9 +365,15 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   const post218=(await run(reader,"read:"+batchFeed)).body.items[0];
   const game="social:"+batchFeed+":"+post218.pid+":";
   assert.equal((await run(reader,game+"pin")).status,403);
+  await manage("rights:"+batchFeed+":reader218:2");
+  assert.equal((await run(reader,game+"pin")).status,200);
+  assert.equal((await run(reader,game+"unpin")).status,200);
+  await manage("rights:"+batchFeed+":reader218:1");
+  assert.equal((await run(reader,"social:"+batchFeed+":0:say"+encode("сука"))).status,400);
   assert.equal((await run(reader,game+"comment"+encode("сука"))).status,400);
   assert.equal((await run(reader,game+"comment"+encode("Привет"))).status,200);
   assert.equal((await run(reader,game+"comment"+encode("Ещё"))).status,429);
+  assert.equal((await run(reader,"social:"+batchFeed+":0:say"+encode("Ещё"))).status,429);
   for(let i=0;i<2;i++)assert.equal((await run(reader,game+"enter")).status,200);
   assert.equal((await run(reader,game+"draw")).status,403);
   assert.equal((await manage(game+"draw")).status,200);

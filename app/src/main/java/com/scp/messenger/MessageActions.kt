@@ -119,14 +119,14 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     }
 }
 
-@Composable internal fun PostActions220(uid:String,feed:String,row:org.json.JSONObject,close:()->Unit,submit:(String)->Unit){
+@Composable internal fun PostActions220(uid:String,feed:String,row:org.json.JSONObject,close:()->Unit,submit:(String)->Unit,manage:Boolean=false,forwardNow:Boolean=false){
     val store=PostStore.current?:return
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val link="scp://channel/$feed?post="+row.optLong("pid")
     val post=ChannelPost.read(row.optString("body"))
     val body=styledBody(post.text).text
-    var forward by remember{mutableStateOf(false)}
+    var forward by remember{mutableStateOf(forwardNow)}
     var busy by remember{mutableStateOf(false)}
     fun deliver(peer:String){
         busy=true
@@ -163,5 +163,12 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
         },confirmButton={TextButton(onClick=close){Text("Закрыть")}})
     }else CompactActions(uid,body,link,null,if(row.isNull("cover"))null else ::saveCover,
         {submit("thread");close()},{deliver("local-favorites")},{forward=true},close,icons,mine,
-        {emoji->submit("react"+if(mine==emoji)0 else icons.indexOf(emoji)+1)})
+        {emoji->submit("react"+if(mine==emoji)0 else icons.indexOf(emoji)+1)}){
+            if(manage){
+                val pinned=row.optInt("pinned")==1
+                ActionRow(if(pinned)Icons.Default.Close else Icons.Default.PushPin,if(pinned)"Открепить" else "Закрепить"){
+                    submit(if(pinned)"unpin" else "pin");close()
+                }
+            }
+        }
 }

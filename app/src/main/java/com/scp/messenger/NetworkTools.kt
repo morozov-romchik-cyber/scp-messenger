@@ -223,6 +223,10 @@ internal fun banLabel(until:Long)=when(until){
         Surface(Modifier.fillMaxSize()){
             val visibleRows=if(id==null || query.isBlank())entries else entries.filter{ChannelPost.read(it.optString("body")).text.contains(query,true)}
             if(id!=null){
+                var discussion by remember(id){mutableStateOf<Pair<Long,String>?>(null)}
+                discussion?.let{target->
+                    ChannelDiscussion(uid,id,profile?.optString("title")?:feed?.optString("title").orEmpty(),profile?.optInt("members")?:0,target.first,target.second){discussion=null;refresh++}
+                }
                 val owner=profile?.optInt("mine")==1
                 val alias=profile?.optString("editor").orEmpty()
                 val rights=profile?.optInt("rights",if(owner || alias.isNotBlank())3 else 0)?:0
@@ -236,6 +240,7 @@ internal fun banLabel(until:Long)=when(until){
                             Text((profile?.optString("title") ?: preview?.optString("title") ?: feed?.optString("title").orEmpty())+if(verified)"  ✪" else "",color=Color.White,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(profile?.let{"Подписчики · "+it.optInt("members")+"  ›"}?:"Профиль канала  ›",color=Color.LightGray,style=MaterialTheme.typography.bodySmall)
                         }
+                        if(profile!=null)IconButton(onClick={discussion=0L to ""}){Icon(Icons.Default.Forum,"Чат канала",tint=Color.White)}
                         IconButton(onClick={searching=!searching;query=""}){Icon(Icons.Default.Search,"Поиск постов")}
                         IconButton(enabled=!busy && !reading,onClick={refresh++}){Icon(Icons.Default.Refresh,"Обновить",tint=Color.White)}
                     }
@@ -282,25 +287,31 @@ internal fun banLabel(until:Long)=when(until){
                                 val post=remember(row){ChannelPost.read(row.optString("body"))}
                                 val body=post.text
                                 var menuOpen by remember(id,row.optLong("pid")){mutableStateOf(false)}
-                                val shape=RoundedCornerShape(14.dp,14.dp,if(post.buttons.isEmpty())14.dp else 4.dp,if(post.buttons.isEmpty())14.dp else 4.dp)
+                                val shape=RoundedCornerShape(14.dp,14.dp,if(post.buttons.isEmpty())14.dp else 4.dp,4.dp)
                                 Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
                                     if(i==visibleRows.lastIndex || date.format(java.util.Date(visibleRows[i+1].optLong("stamp")))!=day)
                                         Text(day,Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp).background(panel,RoundedCornerShape(14.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,style=MaterialTheme.typography.labelSmall)
-                                    Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff171719))
-                                        .pointerInput(body,row.optLong("pid")){detectTapGestures(onLongPress={menuOpen=true})}){
-                                        if(!row.isNull("cover"))PostCover(uid,row.getString("cover"))
-                                        Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp)){
-                                            Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=15.sp,color=Color.White,fontWeight=FontWeight.Bold)
-                                            MessageText(body,Modifier.padding(vertical=6.dp),color=Color.White,fontSize=17.sp)
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                                Text(name,Modifier.weight(1f),color=Color.LightGray,fontSize=12.sp)
-                                                Text(time.format(stamp),color=Color.LightGray,fontSize=12.sp)
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom){
+                                        Column(Modifier.weight(1f)){
+                                            Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff101114))
+                                                .pointerInput(body,row.optLong("pid")){detectTapGestures(onTap={menuOpen=true},onLongPress={menuOpen=true})}){
+                                                if(!row.isNull("cover"))PostCover(uid,row.getString("cover"))
+                                                Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp)){
+                                                    Text(profile?.optString("title")?:feed?.optString("title").orEmpty(),fontSize=15.sp,color=Color(0xffa5cfff),fontWeight=FontWeight.Bold)
+                                                    MessageText(body,Modifier.padding(vertical=6.dp),color=Color.White,fontSize=16.sp)
+                                                    if(!row.isNull("byline"))Text(name,color=Color.Gray,fontSize=12.sp)
+                                                }
+                                                if(row.has("pid"))key(id,row.optLong("pid")){
+                                                    InteractionBar(uid,id,row,owner || (rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it},time.format(stamp),{discussion=row.getLong("pid") to body})
+                                                }
                                             }
+                                            PostKeyboard(post.buttons,openAddress)
                                         }
-                                    }
-                                    PostKeyboard(post.buttons,openAddress)
-                                    if(row.has("pid"))key(id,row.optLong("pid")){
-                                        InteractionBar(uid,id,row,(rights and 2)!=0,owner,{if(!busy)refresh++},menuOpen,{menuOpen=it})
+                                        var forwardPost by remember(id,row.optLong("pid")){mutableStateOf(false)}
+                                        IconButton(onClick={forwardPost=true},modifier=Modifier.size(40.dp).padding(2.dp).background(Color(0xff24282d),RoundedCornerShape(50))){
+                                            Icon(Icons.Default.Forward,"Переслать",tint=Color.White)
+                                        }
+                                        if(forwardPost)PostActions220(uid,id,row,{forwardPost=false},{},forwardNow=true)
                                     }
                                 }
                             }
@@ -334,9 +345,15 @@ internal fun banLabel(until:Long)=when(until){
                         if(buttons.isNotEmpty() || payload.length>=350)
                             Text("Кнопки · "+buttons.size+"     "+payload.length+" / 400",Modifier.padding(horizontal=12.dp),color=Color.LightGray,style=MaterialTheme.typography.labelSmall)
                         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                            IconButton(enabled=!busy,onClick={options=true}){Icon(Icons.Default.MoreVert,"Опрос и таймер")}
-                            IconButton(enabled=!busy && !processing,onClick={pickPhoto.launch("image/*")}){Icon(Icons.Default.AttachFile,"Фото к посту",tint=Color.White)}
-                            IconButton(enabled=!busy,onClick={editButtons=true}){Icon(Icons.Default.Link,"Кнопки под постом",tint=Color.White)}
+                            var attach by remember{mutableStateOf(false)}
+                            Box{
+                                IconButton(enabled=!busy,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Вложения и параметры поста",tint=Color.White)}
+                                DropdownMenu(expanded=attach,onDismissRequest={attach=false}){
+                                    DropdownMenuItem(text={Text("Фото")},enabled=!processing,onClick={attach=false;pickPhoto.launch("image/*")})
+                                    DropdownMenuItem(text={Text("Кнопки под постом")},onClick={attach=false;editButtons=true})
+                                    DropdownMenuItem(text={Text("Опрос, розыгрыш и таймер")},onClick={attach=false;options=true})
+                                }
+                            }
                             OutlinedTextField(field,{if(it.length<=400)field=it},modifier=Modifier.weight(1f),maxLines=4,
                                 shape=RoundedCornerShape(25.dp),placeholder={Text("Публикация…")})
                             IconButton(enabled=ready,onClick={request("post:"+id+":"+extra+(if(photo.isEmpty())"" else photo+":")+encoded(payload))}){
@@ -563,14 +580,11 @@ internal fun banLabel(until:Long)=when(until){
     },confirmButton={TextButton(onClick=close){Text("Назад")}})
 }
 
-@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit,menuOpen:Boolean,toggle:(Boolean)->Unit){
+@Composable private fun InteractionBar(uid:String,feed:String,row:JSONObject,manage:Boolean,creator:Boolean,refresh:()->Unit,menuOpen:Boolean,toggle:(Boolean)->Unit,clock:String,discuss:()->Unit){
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val prefix="social:$feed:"+row.getLong("pid")+":"
     var viewing by remember{mutableStateOf(false)}
-    var thread by remember{mutableStateOf(false)}
-    var draft by remember{mutableStateOf("")}
-    var replies by remember{mutableStateOf(emptyList<JSONObject>())}
     var pending by remember{mutableStateOf(false)}
     LaunchedEffect(prefix){
         if(row.optInt("seen")==0){
@@ -583,19 +597,14 @@ internal fun banLabel(until:Long)=when(until){
         pending=true
         scope.launch{
             try{
-                val answer=withContext(Dispatchers.IO){personnel(uid,null,prefix+cmd)}
-                answer.optJSONArray("comments")?.let{arr->
-                    replies=List(arr.length()){arr.getJSONObject(it)}
-                    thread=true
-                    draft=""
-                }
-                if(cmd!="thread")refresh()
+                withContext(Dispatchers.IO){personnel(uid,null,prefix+cmd)}
+                refresh()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){android.widget.Toast.makeText(ctx,e.message?:"Ошибка сети",android.widget.Toast.LENGTH_SHORT).show()}
             finally{pending=false}
         }
     }
-    if(menuOpen)PostActions220(uid,feed,row,{toggle(false)},::submit)
+    if(menuOpen)PostActions220(uid,feed,row,{toggle(false)},{cmd->if(cmd=="thread")discuss() else submit(cmd)},manage)
     if(row.optInt("raffle")==1){
         var confirm by remember{mutableStateOf(false)}
         Text("🎁  Розыгрыш · участников "+row.optInt("participants"),Modifier.padding(8.dp),color=Color.White)
@@ -614,34 +623,119 @@ internal fun banLabel(until:Long)=when(until){
             Text(row.optInt("v$i").toString())
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
-        IconButton(onClick={toggle(true)}){Icon(Icons.Default.MoreVert,"Действия с постом")}
-        listOf("❤️","🔥","👍").forEachIndexed{i,emoji->
-            val active=row.optInt("mineReaction")==i+1
-            TextButton(onClick={submit("react"+if(active)0 else i+1)},contentPadding=PaddingValues(5.dp)){
-                Text((if(active)"✓" else "")+emoji+" "+row.optInt("r"+(i+1)))
+    val used=(1..3).filter{row.optInt("r$it")>0}
+    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            used.forEach{n->
+                val active=row.optInt("mineReaction")==n
+                val icon=listOf("❤️","🔥","👍")[n-1]
+                Text(icon+" "+row.optInt("r$n"),Modifier.clip(RoundedCornerShape(18.dp)).background(if(active)Color(0xff455f79) else Color(0xff25272b)).clickable(enabled=!pending){submit("react"+if(active)0 else n)}.padding(horizontal=10.dp,vertical=6.dp),color=Color.White,fontSize=14.sp)
             }
         }
-        TextButton(onClick={submit("thread")}){Text("💬 "+row.optInt("replies"))}
-        Text("◉ "+(row.optInt("views")+if(viewing && row.optInt("seen")==0)1 else 0),color=Color.LightGray,fontSize=12.sp)
-        if(manage){
-            val pinned=row.optInt("pinned")==1
-            TextButton(onClick={submit(if(pinned)"unpin" else "pin")}){Text(if(pinned)"Открепить" else "📌")}
+        Icon(Icons.Default.Visibility,"Просмотры",Modifier.size(16.dp),tint=Color.Gray)
+        Text(" "+(row.optInt("views")+if(viewing && row.optInt("seen")==0)1 else 0)+"  "+clock,color=Color.LightGray,fontSize=12.sp)
+    }
+    HorizontalDivider(color=Color(0xff33363b))
+    Row(Modifier.fillMaxWidth().clickable{discuss()}.padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+        val names=row.optString("commenters").takeUnless{it=="null"}.orEmpty().split(",").filter{it.isNotBlank()}.take(3)
+        if(names.isEmpty())Icon(Icons.Default.ChatBubbleOutline,null,Modifier.size(20.dp),tint=Color(0xffabc8e4))
+        else Row(horizontalArrangement=Arrangement.spacedBy((-5).dp)){
+            names.forEachIndexed{i,n->Box(Modifier.size(26.dp).background(listOf(Color(0xff406589),Color(0xff655892),Color(0xff467c72))[i],RoundedCornerShape(50)).border(1.dp,Color.Black,RoundedCornerShape(50)),contentAlignment=Alignment.Center){Text(n.take(1).uppercase(),color=Color.White,fontSize=12.sp)}}
+        }
+        val count=row.optInt("replies")
+        val label=when{
+            count==0->"Комментировать"
+            count%100 in 11..14->"$count комментариев"
+            count%10==1->"$count комментарий"
+            count%10 in 2..4->"$count комментария"
+            else->"$count комментариев"
+        }
+        Text(label,Modifier.weight(1f).padding(start=10.dp),color=Color(0xffabc8e4),fontSize=15.sp)
+        Icon(Icons.Default.ChevronRight,null,tint=Color(0xffabc8e4))
+    }
+}
+
+@Composable private fun ChannelDiscussion(uid:String,feed:String,title:String,count:Int,initial:Long,source:String,close:()->Unit){
+    var pid by remember{mutableLongStateOf(initial)}
+    var quote by remember{mutableStateOf(source)}
+    var comments by remember(pid){mutableStateOf(emptyList<JSONObject>())}
+    val drafts=remember{mutableStateMapOf<Long,String>()}
+    val draft=drafts[pid].orEmpty()
+    val scope=rememberCoroutineScope()
+    val scroll=androidx.compose.foundation.lazy.rememberLazyListState()
+    var pending by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    var loaded by remember(pid){mutableStateOf(false)}
+    fun load(post:Boolean=false){
+        if(pending)return
+        val target=pid
+        val text=drafts[target].orEmpty().trim()
+        if(post && text.isBlank())return
+        val command=if(post)(if(target==0L)"say" else "comment")+staffText(text) else if(target==0L)"room" else "thread"
+        pending=true
+        scope.launch{
+            try{
+                val arr=withContext(Dispatchers.IO){personnel(uid,null,"social:$feed:$target:$command").getJSONArray("comments")}
+                if(target==pid){
+                    comments=List(arr.length()){arr.getJSONObject(it)}
+                    loaded=true
+                    error=""
+                    if(post){if(drafts[target]?.trim()==text)drafts.remove(target);if(comments.isNotEmpty())scroll.scrollToItem(0)}
+                }
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){error=e.message?:"Не удалось открыть обсуждение";comments=emptyList();loaded=false}
+            finally{pending=false}
         }
     }
-    if(thread)AlertDialog(onDismissRequest={thread=false},title={Text("Комментарии")},text={
-        Column{
-            LazyColumn(Modifier.weight(1f,false).fillMaxWidth(),reverseLayout=true){
-                items(replies.size){i->
-                    val reply=replies[i]
-                    Text("@"+reply.optString("username")+"  ·  "+reply.optString("body"),Modifier.padding(vertical=7.dp))
+    LaunchedEffect(pid){
+        scroll.scrollToItem(0)
+        load()
+        while(isActive){delay(20000);if(error.isEmpty())load()}
+    }
+    ChatWindow(close){
+        Column(Modifier.fillMaxSize().background(Color(0xff0b0d10))){
+            Row(Modifier.fillMaxWidth().background(Color.Black),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=close){Icon(Icons.Default.ArrowBack,"Назад")}
+                Column(Modifier.weight(1f)){
+                    Text("$title · чат",color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text("Участников · $count",fontSize=12.sp,color=Color.LightGray)
                 }
+                IconButton(onClick={load()},enabled=!pending){Icon(Icons.Default.Refresh,"Обновить")}
             }
-            if(replies.isEmpty())Text("Пока нет комментариев")
-            if(replies.size==50)Text("Последние 50 ответов")
-            OutlinedTextField(draft,{draft=it.take(200)},enabled=!pending,maxLines=3,label={Text("Ответить")})
+            if(pid!=0L){
+                Row(Modifier.fillMaxWidth().background(Color(0xff18222d)).padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(quote.ifBlank{"Публикация"},Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,color=Color(0xffb7d8f9),fontSize=14.sp)
+                    TextButton(enabled=!pending,onClick={pid=0L}){Text("Весь чат")}
+                }
+            }else if(initial!=0L)TextButton(enabled=!pending,onClick={pid=initial;quote=source}){Text("К исходной публикации")}
+            if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(error.isNotEmpty())Text(error,Modifier.padding(12.dp),color=Color(0xffffa5a5))
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,reverseLayout=true,contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                if(loaded && comments.isEmpty())item{Text(if(pid==0L)"Начните обсуждение канала" else "Оставьте первый комментарий",color=Color.LightGray)}
+                items(comments.size){i->
+                    val r=comments[i]
+                    val mine=r.optInt("mine")==1
+                    val user=if(r.isNull("username"))"Участник" else "@"+r.getString("username")
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
+                        Column(Modifier.widthIn(max=300.dp).background(if(mine)Color(0xff354c64)else Color(0xff1a1d22),RoundedCornerShape(14.dp)).padding(11.dp)){
+                            Text(user,color=Color(0xffabd6ff),fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+                            if(r.optLong("pid")>0){
+                                val preview=ChannelPost.read(r.optString("quote")).text.ifBlank{"Публикация"}
+                                Text(preview,Modifier.fillMaxWidth().background(Color(0x33000000)).clickable(enabled=!pending){quote=preview;pid=r.getLong("pid")}.padding(8.dp),maxLines=2,overflow=TextOverflow.Ellipsis,color=Color(0xffabc8e4),fontSize=13.sp)
+                            }
+                            MessageText(r.optString("body"),color=Color.White,fontSize=16.sp)
+                            Text(java.text.SimpleDateFormat("dd.MM  HH:mm",java.util.Locale.getDefault()).format(java.util.Date(r.optLong("stamp"))),Modifier.align(Alignment.End),fontSize=11.sp,color=Color.LightGray)
+                        }
+                    }
+                }
+                if(comments.size>=(if(pid==0L)35 else 50))item{Text("Последние сообщения · "+comments.size,color=Color.Gray)}
+            }
+            Row(Modifier.fillMaxWidth().background(Color.Black).padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                OutlinedTextField(draft,{drafts[pid]=it.take(200)},Modifier.weight(1f),enabled=loaded,maxLines=4,shape=RoundedCornerShape(24.dp),placeholder={Text(if(pid==0L)"Сообщение…" else "Комментарий…")})
+                IconButton(enabled=!pending && loaded && draft.isNotBlank(),onClick={load(true)}){Icon(Icons.Default.Send,"Отправить")}
+            }
         }
-    },confirmButton={TextButton(enabled=!pending && draft.isNotBlank(),onClick={submit("comment"+Base64.getUrlEncoder().withoutPadding().encodeToString(draft.trim().toByteArray()))}){Text("Отправить")}},dismissButton={TextButton(onClick={thread=false}){Text("Закрыть")}})
+    }
 }
 
 @Composable internal fun ConversationTools(uid:String,peer:String,rows:List<LocalMessage>,group:Boolean,deck:ChatDeck,jump:(Int)->Unit):androidx.compose.ui.graphics.ImageBitmap? {

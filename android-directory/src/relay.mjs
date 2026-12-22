@@ -98,6 +98,9 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS post_stats(post INTEGER PRIMARY KEY,views INTEGER DEFAULT 0,replies INTEGER DEFAULT 0,r1 INTEGER DEFAULT 0,r2 INTEGER DEFAULT 0,r3 INTEGER DEFAULT 0,v1 INTEGER DEFAULT 0,v2 INTEGER DEFAULT 0,v3 INTEGER DEFAULT 0,v4 INTEGER DEFAULT 0,v5 INTEGER DEFAULT 0,v6 INTEGER DEFAULT 0)");
  sql.exec("CREATE TRIGGER IF NOT EXISTS watch_post AFTER INSERT ON engagement BEGIN INSERT OR IGNORE INTO post_stats(post) VALUES(NEW.post); UPDATE post_stats SET views=views+1 WHERE post=NEW.post; END");
  sql.exec("CREATE TRIGGER IF NOT EXISTS update_post_counts AFTER UPDATE ON engagement BEGIN UPDATE post_stats SET r1=r1+(NEW.reaction=1)-(OLD.reaction=1),r2=r2+(NEW.reaction=2)-(OLD.reaction=2),r3=r3+(NEW.reaction=3)-(OLD.reaction=3),v1=v1+(NEW.vote=1)-(OLD.vote=1),v2=v2+(NEW.vote=2)-(OLD.vote=2),v3=v3+(NEW.vote=3)-(OLD.vote=3),v4=v4+(NEW.vote=4)-(OLD.vote=4),v5=v5+(NEW.vote=5)-(OLD.vote=5),v6=v6+(NEW.vote=6)-(OLD.vote=6) WHERE post=NEW.post; END");
+ sql.exec("CREATE TABLE IF NOT EXISTS feed_chat(feed TEXT, author TEXT, body TEXT, stamp INTEGER)");
+ sql.exec("CREATE INDEX IF NOT EXISTS feed_chat_order ON feed_chat(feed,stamp)");
+ sql.exec("CREATE TRIGGER IF NOT EXISTS drop_feed_chat AFTER DELETE ON feeds BEGIN DELETE FROM feed_chat WHERE feed=OLD.id; END");
  sql.exec("CREATE TABLE IF NOT EXISTS discussion(post INTEGER, author TEXT, body TEXT, stamp INTEGER)");
  sql.exec("CREATE TRIGGER IF NOT EXISTS reply_count AFTER INSERT ON discussion BEGIN INSERT OR IGNORE INTO post_stats(post) VALUES(NEW.post); UPDATE post_stats SET replies=replies+1 WHERE post=NEW.post; END");
  sql.exec("CREATE INDEX IF NOT EXISTS discussion_post ON discussion(post)");
@@ -145,7 +148,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -422,7 +425,10 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     }
     if(op==="social"){
       const pid=Number(data.split(":")[2]),act=data.split(":")[3];
-      if(sender!==recipient||!rows("SELECT 1 FROM posts p JOIN subscribers s ON s.feed=p.feed WHERE p.rowid=? AND p.feed=? AND p.stamp<=? AND s.owner=?",pid,arg,now,sender).length)return deny();
+      const chat=act==="room"||act.startsWith("say");
+      if(chat){
+        if(pid!==0||sender!==recipient||!rows("SELECT 1 FROM subscribers s JOIN feeds f ON f.id=s.feed WHERE s.feed=? AND s.owner=?",arg,sender).length)return deny();
+      }else if(sender!==recipient||!rows("SELECT 1 FROM posts p JOIN subscribers s ON s.feed=p.feed WHERE p.rowid=? AND p.feed=? AND p.stamp<=? AND s.owner=?",pid,arg,now,sender).length)return deny();
       if(act==="pin"||act==="unpin"){
         if(!(flags(arg)&2))return deny();
         if(act==="pin")sql.exec("INSERT OR REPLACE INTO highlights VALUES(?,?)",arg,pid);
@@ -438,19 +444,24 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           sql.exec("UPDATE draws SET winner=? WHERE post=?",winner,pid);
         }
         return result({ok:true});
-      }else if(act==="thread"||act.startsWith("comment")){
-        if(act!=="thread"){
+      }else if(chat||act==="thread"||act.startsWith("comment")){
+        if(act!=="thread" && act!=="room"){
           let body;
-          try{body=new TextDecoder("utf-8",{fatal:true}).decode(bytes(act.slice(7).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{}
+          try{body=new TextDecoder("utf-8",{fatal:true}).decode(bytes(act.slice(chat?3:7).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{}
           if(!body||body.length>200)return result({error:"invalid"},400);
           if(moderated(sql,arg,body))return result({error:"bot_filter"},400);
           const policy=rules(arg);
           if(policy.filtering && /(?:^|[^а-яё])(?:ху[йеяию]|пизд|бля[дт]|еб[ауё]|ёб|сука|мудак)/iu.test(body))return result({error:"language"},400);
           if(policy.slow && rows("SELECT 1 FROM last_reply WHERE feed=? AND person=? AND stamp>?",arg,sender,now-policy.slow*1000).length)return result({error:"slow"},429);
           sql.exec("INSERT OR REPLACE INTO last_reply VALUES(?,?,?)",arg,sender,now);
-          sql.exec("INSERT INTO discussion VALUES(?,?,?,?)",pid,sender,body,now);
+          if(chat)sql.exec("INSERT INTO feed_chat VALUES(?,?,?,?)",arg,sender,body,now);
+          else sql.exec("INSERT INTO discussion VALUES(?,?,?,?)",pid,sender,body,now);
         }
-        return result({comments:rows("SELECT username,body,stamp FROM discussion LEFT JOIN names ON fingerprint=author WHERE post=? ORDER BY discussion.rowid DESC LIMIT 50",pid)});
+        if(chat)return result({comments:rows(`SELECT n.username,m.body,m.stamp,m.pid,m.quote,m.author=? mine FROM (
+          SELECT author,body,stamp,0 pid,NULL quote FROM feed_chat WHERE feed=?
+          UNION ALL SELECT d.author,d.body,d.stamp,d.post,substr(p.body,1,400) FROM discussion d JOIN posts p ON p.rowid=d.post WHERE p.feed=? AND p.stamp<=?
+          ) m LEFT JOIN names n ON n.fingerprint=m.author ORDER BY m.stamp DESC LIMIT 35`,sender,arg,arg,now)});
+        return result({comments:rows("SELECT username,body,stamp,author=? mine FROM discussion LEFT JOIN names ON fingerprint=author WHERE post=? ORDER BY discussion.rowid DESC LIMIT 50",sender,pid)});
       }else{
         const n=Number(act.at(-1));
         if(act.startsWith("vote")&&n>JSON.parse(rows("SELECT choices FROM polls WHERE post=?",pid)[0]?.choices||"[]").length)return result({error:"invalid"},400);
@@ -471,7 +482,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         if(sender!==root)return deny();
         sql.exec("DELETE FROM relay_items");
         sql.exec("DELETE FROM relay_receipts");
-        sql.exec("DELETE FROM posts");
+        sql.exec("DELETE FROM feed_chat");sql.exec("DELETE FROM posts");
         sql.exec("DELETE FROM bulletin");sql.exec("DELETE FROM helper_mail");
         sql.exec("INSERT OR REPLACE INTO wipe_marker VALUES(1,?)",now);
         logAction("wipe");return result({ok:true});
@@ -587,6 +598,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           d.post IS NOT NULL raffle,d.winner,
           (SELECT count(*) FROM entrants WHERE post=p.rowid) participants,
           EXISTS(SELECT 1 FROM entrants WHERE post=p.rowid AND person=?) entered,
+          (SELECT group_concat(username, ',') FROM (SELECT DISTINCT n.username FROM discussion c JOIN names n ON c.author=n.fingerprint WHERE c.post=p.rowid ORDER BY c.rowid DESC LIMIT 3)) commenters,
           t.*,e.person IS NOT NULL seen,e.reaction mineReaction,e.vote mineVote
           FROM posts p LEFT JOIN draws d ON d.post=p.rowid LEFT JOIN highlights h ON h.feed=p.feed AND h.post=p.rowid
           LEFT JOIN post_stats t ON t.post=p.rowid LEFT JOIN engagement e ON e.post=p.rowid AND e.person=?
