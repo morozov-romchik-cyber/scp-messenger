@@ -2,6 +2,7 @@
 // credit share a durable operation ID, including after the client reconnects.
 export function initCredits(sql){
  for(const query of [
+  "CREATE TABLE IF NOT EXISTS shifts248(day INTEGER,owner TEXT,unit INTEGER,PRIMARY KEY(day,owner))",
   "CREATE TABLE IF NOT EXISTS sc_ops(actor TEXT,ref TEXT,command TEXT,PRIMARY KEY(actor,ref))",
   "CREATE TABLE IF NOT EXISTS sc_codes(code TEXT PRIMARY KEY,amount INTEGER,used TEXT)",
   "CREATE TABLE IF NOT EXISTS sc_gifts(serial INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT,sender TEXT,design INTEGER,stamp INTEGER)",
@@ -29,6 +30,27 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
  const user=name=>rows("SELECT fingerprint FROM names WHERE username=?",name)[0]?.fingerprint;
  const cursor=v=>/^[0-9]{1,15}$/.test(v??"");
  const save=(who,what)=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,who,what,now);
+ if(op==="shift"){
+  const day=Math.floor(now/86400000);
+  const division=rows("SELECT division FROM scp_cards WHERE owner=?",sender)[0]?.division||0;
+  const event=day%3;
+  const challenge=(day+division)%4;
+  let feedback="";
+  if(args.length){
+   if(!division||args[0]!==String(day)||args[1]!==String(division)||!/^[0-2]$/.test(args[2]))return result({error:"refresh"},409);
+   if(Number(args[2])!==[1,2,0,1][challenge])feedback="Ответ неверный. Проверьте протокол.";
+   else sql.exec("INSERT OR IGNORE INTO shifts248(day,owner,unit) VALUES(?,?,?)",day,sender,division);
+  }
+  const tally=rows("SELECT unit,COUNT(*) n FROM shifts248 WHERE day=? GROUP BY unit",day);
+  const count=tally.reduce((s,x)=>s+x.n,0);
+  const mine=rows("SELECT unit FROM shifts248 WHERE day=? AND owner=?",day,sender)[0];
+  const scores=`WITH won AS (SELECT day FROM shifts248 GROUP BY day HAVING COUNT(*)>=2),
+    scores AS (SELECT owner,COUNT(*) points,COUNT(DISTINCT unit) units FROM shifts248 JOIN won USING(day) GROUP BY owner)`;
+  const me=rows(scores+" SELECT * FROM scores WHERE owner=?",sender)[0];
+  const top=rows(scores+" SELECT username,points FROM scores JOIN names ON fingerprint=owner ORDER BY points DESC,username LIMIT 20");
+  return result({day,event,division,challenge,count,feedback,submitted:mine?.unit||0,points:me?.points||0,units:me?.units||0,top,
+    teams:rows("SELECT division,COUNT(*) n FROM scp_cards JOIN names ON fingerprint=owner WHERE division>0 GROUP BY division").map(t=>({...t,done:tally.find(x=>x.unit===t.division)?.n||0}))});
+ }
  if(op==="history" && cursor(args[0])){
   const offset=Number(args[0]);
   return result({items:rows(`SELECT * FROM (

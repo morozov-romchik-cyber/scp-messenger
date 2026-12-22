@@ -470,5 +470,14 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.ok(penalty.change.includes("Тест"));
   assert.equal((await wallet(a,"penalties:wallet245:"+penalty.pos)).body.items.length,0);
   assert.equal((await wallet(reader,"audit:all:0")).status,403);
+  const solve=async(actor,unit)=>{
+    await run(actor,"unit:"+unit);
+    const x=(await wallet(actor,"shift")).body;
+    return (await wallet(actor,"shift:"+x.day+":"+unit+":"+[1,2,0,1][x.challenge])).body;
+  };
+  assert.equal((await solve(reader,1)).points,0);
+  assert.equal((await solve(reader,2)).count,1);
+  assert.equal((await solve(target245,3)).points,1);
+  assert.equal((await wallet(reader,"shift")).body.top.length,2);
   db.close();
 });

@@ -37,6 +37,7 @@ private val prices=listOf(0,50,100,150)
     var record by remember{mutableStateOf<JSONObject?>(null)}
     var busy by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf("")}
+    var flipped by remember{mutableStateOf(false)}
     var tab by remember{mutableIntStateOf(0)}
     var draft by remember{mutableStateOf("")}
     var pending by remember{mutableStateOf("")}
@@ -90,6 +91,7 @@ private val prices=listOf(0,50,100,150)
                 tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(label)})}
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(tab==9,{tab=9},{Text("Смена")})
                 FilterChip(tab==7,{tab=7},{Text("Кошелёк · SC")})
                 FilterChip(tab==8,{tab=8},{Text("✦ Premium")})
             }
@@ -98,15 +100,23 @@ private val prices=listOf(0,50,100,150)
             key(tab){
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     if(tab!=2){
-                        Column(Modifier.fillMaxWidth().background(Color(0xff15181d),RoundedCornerShape(16.dp)).border(1.dp,accent.copy(alpha=.5f),RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        Column(Modifier.fillMaxWidth().background(Color(0xff15181d),RoundedCornerShape(16.dp)).border(1.dp,accent.copy(alpha=.5f),RoundedCornerShape(16.dp)).clickable{flipped=!flipped}.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                             Text(if(serial>0)"SCP-"+serial.toString().padStart(6,'0') else "Ожидание номера",fontFamily=FontFamily.Monospace,color=accent)
+                            if(flipped){
+                                Text("ОБОРОТ   //   "+divisions[prefs.getInt("division",0).coerceIn(0,4)],color=accent)
+                                Text(listOf("Подразделение не выбрано","Анализ объектов","Охрана периметра","Поддержка персонала","Локализация угроз")[prefs.getInt("division",0).coerceIn(0,4)])
+                                TextButton(onClick={tab=9;flipped=false}){Text("К совместному заданию →")}
+                            }else{
                             Text("@"+name,fontWeight=FontWeight.Bold,fontSize=24.sp)
                             Text(divisions[prefs.getInt("division",0).coerceIn(0,4)])
-                            Text((if(level>0)"L$level" else "L—")+"   /   $xp XP   /   "+(balance?.toString()?:"—")+" SC",color=accent)
+                            Text((if(level>0)"L$level" else "L—")+"   /   $xp XP   /   "+(balance?.toString()?:"—")+" SC",color=accent) 
+                            Text("Нажмите, чтобы перевернуть",fontSize=12.sp,color=Color.LightGray)
+                            }
                         }
                     }
                     val s=stats
                     when(tab){
+                        9->Shift248(uid){tab=1}
                         8->Premium246(uid,record){send("foundation")}
                         7->Wallet245(uid,record){send("foundation")}
                         0->{
