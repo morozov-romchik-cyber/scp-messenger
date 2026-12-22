@@ -167,6 +167,7 @@ private data class Chat(val name: String, val id: String = "", val message: Stri
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
+    val lite500=LocalLite500.current
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
     var query by remember { mutableStateOf("") }
@@ -793,8 +794,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             modifier = Modifier.fillMaxSize().clipToBounds(),
             transitionSpec = {
                 val direction = if (targetState != null) 1 else -1
-                (slideInHorizontally(tween(if(look.motion)255 else 0)) { it * direction / 2 } + androidx.compose.animation.fadeIn(tween(if(look.motion)195 else 0))) togetherWith
-                    (slideOutHorizontally(tween(if(look.motion)230 else 0)) { -it * direction / 3 } + androidx.compose.animation.fadeOut(tween(if(look.motion)165 else 0)))
+                (slideInHorizontally(tween(if(look.motion && !lite500)255 else 0)) { it * direction / 2 } + androidx.compose.animation.fadeIn(tween(if(look.motion && !lite500)195 else 0))) togetherWith
+                    (slideOutHorizontally(tween(if(look.motion && !lite500)230 else 0)) { -it * direction / 3 } + androidx.compose.animation.fadeOut(tween(if(look.motion && !lite500)165 else 0)))
             },
             label = "chat-screen-slide"
         ) { screenChat ->
@@ -824,8 +825,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                     transitionSpec = {
                         val direction = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(tween(if(look.motion)210 else 0)) { it * direction / 5 } + androidx.compose.animation.fadeIn(tween(if(look.motion)180 else 0))) togetherWith
-                            (slideOutHorizontally(tween(if(look.motion)180 else 0)) { -it * direction / 5 } + androidx.compose.animation.fadeOut(tween(if(look.motion)130 else 0)))
+                        (slideInHorizontally(tween(if(look.motion && !lite500)210 else 0)) { it * direction / 5 } + androidx.compose.animation.fadeIn(tween(if(look.motion && !lite500)180 else 0))) togetherWith
+                            (slideOutHorizontally(tween(if(look.motion && !lite500)180 else 0)) { -it * direction / 5 } + androidx.compose.animation.fadeOut(tween(if(look.motion && !lite500)130 else 0)))
                     },
                     label = "main-tab-slide"
                 ) { tab ->
@@ -1080,7 +1081,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 else Image(painterResource(R.drawable.scp_chat_background), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(if(look.light)Color.White.copy(alpha=.64f) else Color.Black.copy(alpha = 0.26f)))
                 SignalWall(Modifier.matchParentSize())
-                WeatherLayer(Modifier.matchParentSize(), weather)
+                if(!LocalLite500.current)WeatherLayer(Modifier.matchParentSize(), weather)
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.Bottom, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
@@ -1234,7 +1235,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             }
         }
         }
-        if(selectedChat == null) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
+        if(selectedChat == null && !LocalLite500.current) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
         roundBytes?.let{ bytes-> androidx.compose.runtime.key(bytes){
             RoundPlayback(bytes,if(roundItem?.peer==selectedChat?.id)roundAnchor else null,roundScroll){
                 roundBytes=null;roundItem=null;roundAnchor=null;roundScroll=null
@@ -1586,6 +1587,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             }
         }
         val uid = user.getString("id")
+        Beta500(uid)
         RequestDesk(uid)
         SyncPanel258(uid,store)
         BackupPanel(uid)
@@ -1643,7 +1645,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
             Text(tr("Снег и дождь • все экраны"), color = White, fontWeight = FontWeight.SemiBold)
             Box(Modifier.fillMaxWidth().height(100.dp).background(Color.Black, RoundedCornerShape(6.dp)).border(1.dp, Line, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                WeatherLayer(Modifier.matchParentSize(), weather)
+                if(!LocalLite500.current)WeatherLayer(Modifier.matchParentSize(), weather)
                 Text(when(weather) { "snow" -> tr("СНЕГ"); "rain" -> tr("ДОЖДЬ"); else -> tr("ЭФФЕКТЫ ВЫКЛ.") }, color = White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

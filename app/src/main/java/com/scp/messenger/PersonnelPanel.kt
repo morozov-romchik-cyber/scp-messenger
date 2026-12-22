@@ -217,7 +217,10 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     personnel(id,null,"ledger:lookup:"+number).getString("username")
                 }else query
                 val entry=if(action=="inspect") DirectoryClient().lookup(resolved) ?: kotlin.error("Пользователь не найден") else requireNotNull(selected)
-                entry to personnel(id,entry.fingerprint,action)
+                if(action.startsWith("beta500:")){
+                    personnel(id,entry.fingerprint,action)
+                    entry to personnel(id,entry.fingerprint,"inspect")
+                }else entry to personnel(id,entry.fingerprint,action)
             } }
             result.onSuccess { (entry,row) ->
                 if(action=="erase"){target=null;card=null;search="";error="Сетевой аккаунт удалён";return@onSuccess}
@@ -282,6 +285,10 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 if(showLog)Log247(id,row.getString("username"))
                 if(actor=="sysadmin"){
                     if(row.optBoolean("canDelegate")){
+                        val tester=row.optBoolean("beta500")
+                        OutlinedButton(enabled=!busy && !blocked,onClick={confirm=if(tester)"beta500:0" else "beta500:1"}){
+                            Text(if(tester)"Исключить из беты" else "Добавить в закрытую бету")
+                        }
                         val revoke=row.optString("role")=="sysadmin"
                         OutlinedButton(enabled=!busy && (revoke || !blocked),onClick={confirm=if(revoke)"sysadmin:0" else "sysadmin:1"}){
                             Text(if(revoke)"Снять права SYSADMIN" else "Назначить SYSADMIN")
@@ -349,6 +356,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
     }
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
+            "beta500:1" -> "Открыть доступ к бета-тестированию для @"+card?.optString("username")+"?"
+            "beta500:0" -> "Закрыть доступ к бета-тестированию для @"+card?.optString("username")+"?"
             "sysadmin:1" -> "Назначить @"+card?.optString("username")+" сисадмином L5? Будут доступны управление персоналом, наградами и магазином. Назначать других сисадминов может только владелец."
             "sysadmin:0" -> "Снять права SYSADMIN с @"+card?.optString("username")+" и вернуть роль USER L1?"
             "erase" -> "Удалить сетевую запись, каналы и очередь? Ключ будет закрыт для новой регистрации. Локальные данные на телефоне останутся."

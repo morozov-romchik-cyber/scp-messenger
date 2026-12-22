@@ -30,6 +30,7 @@ private val palettes=listOf(
 )
 private val faces=listOf("Стандарт","Системный","Книжный","Терминал")
 private val families=listOf(null,FontFamily.SansSerif,FontFamily.Serif,FontFamily.Monospace)
+internal val LocalLite500=staticCompositionLocalOf{false}
 internal val LocalEffects=staticCompositionLocalOf{true}
 private val LocalPattern=staticCompositionLocalOf{0}
 
@@ -39,7 +40,7 @@ private val LocalPattern=staticCompositionLocalOf{0}
     var revision by remember(prefs){mutableIntStateOf(0)}
     DisposableEffect(prefs){
         val observer=SharedPreferences.OnSharedPreferenceChangeListener{_,k->
-            if(k==null||k in listOf("palette","face","pattern","motion","premiumEnd"))revision++
+            if(k==null||k in listOf("palette","face","pattern","motion","premiumEnd","lite500"))revision++
         }
         prefs.registerOnSharedPreferenceChangeListener(observer)
         onDispose{prefs.unregisterOnSharedPreferenceChangeListener(observer)}
@@ -49,7 +50,8 @@ private val LocalPattern=staticCompositionLocalOf{0}
     LaunchedEffect(until){kotlinx.coroutines.delay((until-System.currentTimeMillis()).coerceAtLeast(0));premium=active246(prefs)}
     val style=palettes[prefs.getInt("palette",0).takeIf{it in 0..4 || (premium && it in 5..6)}?:0]
     val face=families[prefs.getInt("face",0).coerceIn(0,3)]
-    val motion=prefs.getBoolean("motion",true)
+    val lite=prefs.getBoolean("lite500",ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice==true)
+    val motion=!lite && prefs.getBoolean("motion",true)
     val accent by animateColorAsState(style.ink,tween(if(motion)220 else 0),label="accent")
     val base=MaterialTheme.typography
     val typography=remember(base,face){
@@ -63,7 +65,7 @@ private val LocalPattern=staticCompositionLocalOf{0}
     val scheme=MaterialTheme.colorScheme.copy(primary=accent,secondary=accent,surface=style.panel,
         surfaceVariant=style.panel,secondaryContainer=accent.copy(alpha=.18f).compositeOver(style.panel),
         onSecondaryContainer=accent,outline=accent.copy(alpha=.52f),surfaceTint=accent)
-    CompositionLocalProvider(LocalEffects provides motion,LocalPattern provides prefs.getInt("pattern",0)){
+    CompositionLocalProvider(LocalLite500 provides lite,LocalEffects provides motion,LocalPattern provides (if(lite)0 else prefs.getInt("pattern",0))){
         MaterialTheme(colorScheme=scheme,typography=typography,shapes=MaterialTheme.shapes.copy(
             medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(20.dp),extraLarge=RoundedCornerShape(24.dp)),content=content)
     }

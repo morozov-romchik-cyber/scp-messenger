@@ -103,6 +103,15 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   assert.equal((await call(c,"poll")).status,503);
   now+=900001;
   assert.equal((await call(c,"poll")).status,200);
+  const feedback="feedback500:"+encode("Чаты · проверка");
+  assert.equal((await staff(c,c,feedback)).status,403);
+  assert.equal((await staff(c,b,"beta500:1")).status,403);
+  assert.equal((await staff(a,c,"beta500:1")).body.allowed,true);
+  assert.equal((await staff(c,c,"beta500")).body.allowed,true);
+  assert.equal((await staff(c,c,feedback)).status,200);
+  assert.ok((await staff(a,a,"council")).body.items.some(x=>x.detail.includes("[BETA 0.5.0.0]")));
+  assert.equal((await staff(a,c,"beta500:0")).body.allowed,false);
+  assert.equal((await staff(c,c,feedback)).status,403);
   const grant="grantxp:100:"+"a".repeat(32);
   assert.equal((await staff(a,a,grant)).body.granted,100);
   assert.equal((await staff(a,a,grant)).body.granted,100);
