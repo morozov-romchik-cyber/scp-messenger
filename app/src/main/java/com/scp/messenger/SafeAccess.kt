@@ -160,7 +160,8 @@ internal fun pinSet(c:Context,uid:String,key:String)=access(c,uid).contains("loc
     var code by remember{mutableStateOf("")}
     var error by remember{mutableStateOf("")}
     val label=when{!setup->"Введите PIN чата";existing!=null->"Введите PIN для снятия защиты";first.isEmpty()->"Новый PIN · 4–8 цифр";else->"Повторите PIN"}
-    AlertDialog(onDismissRequest=back,title={Text(label)},text={Column{
+    OnBackground{code="";first="";error=""}
+    AlertDialog(properties=androidx.compose.ui.window.DialogProperties(securePolicy=androidx.compose.ui.window.SecureFlagPolicy.SecureOn),onDismissRequest=back,title={Text(label)},text={Column{
         OutlinedTextField(code,{code=it.filter{ch->ch in '0'..'9'}.take(8)},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword))
         if(error.isNotEmpty())Text(error,color=Color(0xffff9898))
         if(setup && existing==null)Text("Запомните PIN. Для снятия защиты понадобится этот код.",fontSize=13.sp)

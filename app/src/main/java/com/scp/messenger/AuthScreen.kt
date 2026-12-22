@@ -48,12 +48,12 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
     var showPrivacy by remember { mutableStateOf(false) }
     var privacyAccepted by remember { mutableStateOf(false) }
     val result = completed
-    DisposableEffect(result != null,recovering) {
+    DisposableEffect(context) {
         val window = (context as? android.app.Activity)?.window
         val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = ((window?.attributes?.flags ?: 0) and secure) != 0
-        if (result != null || recovering) window?.addFlags(secure)
-        onDispose { if ((result != null || recovering) && !alreadySecure) window?.clearFlags(secure) }
+        window?.addFlags(secure)
+        onDispose { if (!alreadySecure) window?.clearFlags(secure) }
     }
     var remaining by remember(result) { mutableStateOf(30) }
     fun finishRegistration() {

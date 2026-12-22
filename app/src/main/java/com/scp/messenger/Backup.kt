@@ -27,7 +27,7 @@ private class Archive(password:String, salt:ByteArray) {
     }
 }
 
-private fun LocalStore.backup(out:DataOutputStream,password:String,uid:String):Int {
+private fun LocalStore.backup(out:DataOutputStream,password:String,uid:String,ctx:android.content.Context):Int {
     out.writeUTF("SCP-TEXT-1")
     val salt=ByteArray(32).also { SecureRandom().nextBytes(it) }
     out.write(salt)
@@ -47,6 +47,8 @@ private fun LocalStore.backup(out:DataOutputStream,password:String,uid:String):I
         if(page.isEmpty())break
         for((row,m) in page) {
             cursor=row
+            val lockKey=(if(m.kind=="group")"g-" else "d-")+m.peer
+            if(pinSet(ctx,uid,lockKey))continue
             require(count<500000)
             val group=if(m.kind=="group") JSONObject(m.body) else null
             val chat=names[m.peer] ?: if(m.peer=="local-favorites") "Избранное" else m.peer.take(12)
@@ -118,7 +120,7 @@ internal fun BackupPanel(uid:String,recovery:Boolean=false) {
                 val count=withContext(Dispatchers.IO) {
                     LocalStore(app,session.dbKey).use { db ->
                         val resolver=app.contentResolver
-                        if(export) DataOutputStream(checkNotNull(resolver.openOutputStream(uri,"wt")).buffered()).use { db.backup(it,secret,uid) }
+                        if(export) DataOutputStream(checkNotNull(resolver.openOutputStream(uri,"wt")).buffered()).use { db.backup(it,secret,uid,app) }
                         else DataInputStream(checkNotNull(resolver.openInputStream(uri)).buffered()).use { db.restore(it,secret,uid,app,originalChats) }
                     }
                 }
@@ -131,7 +133,7 @@ internal fun BackupPanel(uid:String,recovery:Boolean=false) {
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { runArchive(it,false) }
     TextButton(enabled=!busy,onClick={opened=!opened;password=""}) { Text("Резервная копия переписки") }
     if(opened) {
-        Text("Тексты личных и групповых чатов и избранное. Без вложений и ключей аккаунта. По умолчанию записи попадут в Избранное. Для новых копий на исходном устройстве можно вернуть личные сообщения известных контактов в чаты с пометкой «Из копии».")
+        Text("Тексты личных и групповых чатов и избранное. Чаты с PIN, вложения и ключи аккаунта не входят в новую копию. По умолчанию записи попадут в Избранное. Для новых копий на исходном устройстве можно вернуть личные сообщения известных контактов в чаты с пометкой «Из копии».")
         TextButton(enabled=!busy,onClick={originalChats=!originalChats}){Text(if(originalChats)"✓ Вернуть личные сообщения в чаты" else "○ Вернуть личные сообщения в чаты")}
         OutlinedTextField(password,{password=it},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),label={Text("Пароль от 12 символов")})
         if(!recovery)TextButton(enabled=!busy && password.length>=12,onClick={save.launch("SCP-history.scp")}) { Text("Сохранить копию") }

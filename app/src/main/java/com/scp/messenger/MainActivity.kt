@@ -618,12 +618,6 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 .onFailure { android.widget.Toast.makeText(context, it.message?.take(160) ?: "Не удалось выполнить действие", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
-    LaunchedEffect(activeChatId, historyRevision,LiveCall.logRevision) {
-        if (activeChatId != null) {
-            val result = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) } }
-            result.onSuccess { sent = it; selectionIds = selectionIds.intersect(it.map { m -> m.id }.toSet()); storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
-        }
-    }
     LaunchedEffect(transport) {
         val channel = transport ?: return@LaunchedEffect
         while (true) {
@@ -693,6 +687,12 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     if(activeChatId!=null && LockedChat(session.uid,deck.key){
         selectedChat=null;profileTarget=null;actionItem=null;message="";selectionIds=emptySet();replyItem=null;editingItem=null
     })return
+    LaunchedEffect(activeChatId, historyRevision,LiveCall.logRevision) {
+        if (activeChatId != null) {
+            val result = withContext(Dispatchers.IO) { runCatching { store.history(activeChatId) } }
+            result.onSuccess { sent = it; selectionIds = selectionIds.intersect(it.map { m -> m.id }.toSet()); storageError = "" }.onFailure { storageError = "Не удалось открыть историю (" + it.javaClass.simpleName + ")" }
+        }
+    }
     DisposableEffect(selectedChat?.id) {
         MessageAlerts.openPeer = selectedChat?.id
         selectedChat?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id,1) }

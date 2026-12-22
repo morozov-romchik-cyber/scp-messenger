@@ -30,6 +30,10 @@ internal object Sync258{
 }
 @Composable internal fun SyncPanel258(uid:String,store:LocalStore){
     val ctx=LocalContext.current
+    if(pinSet(ctx,uid,"d-local-favorites")){
+        Text("Избранное защищено PIN. Синхронизация отключена.")
+        return
+    }
     var show by remember(uid){mutableStateOf(false)}
     TextButton(onClick={show=!show}){Text("Синхронизация устройств")}
     if(!show)return
