@@ -524,7 +524,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         for(peer in trusted){
             val k="removed-"+peer.id
             if(deck.prefs.getBoolean(k,false)){
-                val empty=withContext(Dispatchers.IO){store.history(peer.id).isEmpty()}
+                val empty=withContext(Dispatchers.IO){!store.hasHistory700(peer.id)}
                 if(!empty||activeChatId==peer.id)deck.prefs.edit().remove(k).apply()
                 hiddenChats[peer.id]=empty && activeChatId!=peer.id
             }
@@ -627,7 +627,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     LaunchedEffect(transport) {
         val channel = transport ?: return@LaunchedEffect
         while (true) {
-            val available = nearby.filter { it.id in trusted.map { p -> p.id }.toSet() }
+            val known700=trusted.map{it.id}.toSet()
+            val available = nearby.filter { it.id in known700 }
             for (peer in available) {
                 val updated = withContext(Dispatchers.IO) {
                     runCatching { store.pending(peer.id).take(5).count { channel.send(peer, it) } + store.downloads(peer.id).take(1).count { channel.download(peer,it) } }.getOrDefault(0)

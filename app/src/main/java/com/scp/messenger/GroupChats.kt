@@ -258,7 +258,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=0.32f)))
                 SignalWall(Modifier.matchParentSize())
-                WeatherLayer(Modifier.matchParentSize(),weather)
+                if(!LocalLite500.current)WeatherLayer(Modifier.matchParentSize(),weather)
                 LazyColumn(Modifier.fillMaxSize(),state=scroll,contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp,Alignment.Bottom)) {
                     item {Text("SCP   //   ГРУППА  •  "+current.members.size,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,textAlign=androidx.compose.ui.text.style.TextAlign.Center,fontSize=11.sp)}
                     items(rows,key={it.id}) { row ->

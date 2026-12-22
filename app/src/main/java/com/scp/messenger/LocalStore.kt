@@ -129,6 +129,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.execSQL("CREATE TRIGGER IF NOT EXISTS erase_edits AFTER DELETE ON messages BEGIN DELETE FROM edits WHERE mid=OLD.id; END")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS hide_edits AFTER UPDATE OF state ON messages WHEN NEW.state IN ('hidden','revoked','file_deleted') BEGIN DELETE FROM edits WHERE mid=NEW.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS drafts(peer TEXT PRIMARY KEY,content TEXT NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS outbox700 ON messages(peer,created_at,id) WHERE outgoing=1 AND state='pending'")
+            db.execSQL("CREATE INDEX IF NOT EXISTS inbox700 ON messages(peer,kind,state,id) WHERE outgoing=0 AND state IN ('delivered','offered','download_requested','download_unavailable')")
             db.execSQL("CREATE TABLE IF NOT EXISTS seen_media(id TEXT PRIMARY KEY)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_media AFTER DELETE ON messages WHEN OLD.kind='file' BEGIN DELETE FROM seen_media WHERE id=OLD.id; END")
         }
@@ -889,6 +891,14 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally { db.endTransaction() }
         if(added) alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,sender,room.id,Room.parse(JSONObject(checkNotNull(message("rooms",room.id)).body)).display) } }
     }
+    internal fun pendingPeers700():Set<String>{
+        val peers=mutableSetOf<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT peer FROM messages WHERE outgoing=1 AND state='pending'",null).use{c->
+            while(c.moveToNext())peers.add(c.getString(0))
+        }
+        return peers
+    }
+    internal fun hasHistory700(peer:String)=readableDatabase.rawQuery("SELECT 1 FROM messages WHERE peer=? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked') LIMIT 1",arrayOf(peer)).use{it.moveToFirst()}
     internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
     fun receivedGifts():List<Pair<Int,Int>>{
         val collection=mutableListOf<Pair<Int,Int>>()
@@ -989,7 +999,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
 
     internal fun unread600():Map<String,Int>{
         val counts=mutableMapOf<String,Int>()
-        readableDatabase.rawQuery("""SELECT peer,COUNT(*) FROM messages m WHERE outgoing=0 AND
+        readableDatabase.rawQuery("""SELECT peer,COUNT(*) FROM messages m WHERE outgoing=0 AND state IN ('delivered','offered','download_requested','download_unavailable') AND
             ((kind='text' AND state='delivered') OR (kind='file' AND state IN ('offered','download_requested','download_unavailable','delivered')
             AND NOT EXISTS(SELECT 1 FROM seen_media s WHERE s.id=m.id)))
             AND NOT EXISTS(SELECT 1 FROM timers t WHERE t.id=m.id AND t.deadline<=CAST(? AS INTEGER)) GROUP BY peer""",
@@ -1003,19 +1013,24 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         var changed = false
         db.beginTransaction()
         try {
-            for (id in ids.distinct().take(100)) {
-                val item = message(peer, id) ?: continue
-                if(item.outgoing)continue
-                // A visible attachment may still be waiting for a download.
-                if(item.kind=="file"){
-                    if(item.state in setOf("offered","download_requested","download_unavailable","delivered") &&
-                        db.insertWithOnConflict("seen_media",null,ContentValues().apply{put("id",id)},SQLiteDatabase.CONFLICT_IGNORE)!=-1L){
+            val keys=ids.distinct().take(100)
+            val rows=mutableListOf<Pair<String,String>>()
+            if(keys.isNotEmpty()){
+                val slots=keys.joinToString(","){"?"}
+                db.rawQuery("""SELECT id,kind FROM messages WHERE peer=? AND outgoing=0 AND id IN ($slots)
+                  AND ((kind='text' AND state='delivered') OR (kind='file' AND state IN ('offered','download_requested','download_unavailable','delivered')
+                  AND NOT EXISTS(SELECT 1 FROM seen_media WHERE seen_media.id=messages.id)))""",(listOf(peer)+keys).toTypedArray()).use{c->
+                    while(c.moveToNext())rows.add(c.getString(0) to c.getString(1))
+                }
+            }
+            for ((id,kind) in rows) {
+                if(kind=="file"){
+                    if(db.insertWithOnConflict("seen_media",null,ContentValues().apply{put("id",id)},SQLiteDatabase.CONFLICT_IGNORE)!=-1L){
                         queueControl(peer,"read",id)
                         changed=true
                     }
                     continue
                 }
-                if(item.kind!="text" || item.state!="delivered")continue
                 if (db.update("messages", ContentValues().apply { put("state", "read") },
                         "id = ? AND peer = ? AND outgoing = 0 AND state = 'delivered'", arrayOf(id, peer)) == 1) {
                     queueControl(peer, "read", id)

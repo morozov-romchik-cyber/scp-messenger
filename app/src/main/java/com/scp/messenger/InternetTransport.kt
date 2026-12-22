@@ -682,6 +682,7 @@ internal class InternetTransport(
         directPending.entries.removeAll { now-it.value>86400000L }
         submitted.entries.removeAll { now - it.value > 86400000L }
         val contacts = trust.list()
+        val pending700=store.pendingPeers700()
         val start = contacts.indexOfFirst { it.id == lastSentPeer } + 1
         for(peer in contacts.drop(start) + contacts.take(start)){
             if (trust.isBlocked(peer.id)) continue
@@ -690,6 +691,7 @@ internal class InternetTransport(
                 continue
             }
             if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
+            if(peer.id !in pending700)continue
             val item = store.relayPending(peer.id).asSequence()
                 .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
                 .filter { LiveCall.pipe==null || now - (directPending[it.id] ?: -300000L) > 3000L }
