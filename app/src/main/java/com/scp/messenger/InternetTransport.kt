@@ -37,6 +37,7 @@ internal class InternetTransport(
     private val encoder=Base64.getEncoder()
     private val decoder=Base64.getDecoder()
     private val oaep=OAEPParameterSpec("SHA-256","MGF1",MGF1ParameterSpec.SHA1,PSource.PSpecified.DEFAULT)
+    private var throttle252=0
     private val keys=mutableMapOf<String,java.security.PublicKey>()
     companion object { const val MAX_VOICE = 88000L }
     val typingUntil = mutableMapOf<String,Long>()
@@ -160,6 +161,7 @@ internal class InternetTransport(
                 error("Доступ закрыт")
             }
         }
+        if(result.first in 200..299)throttle252=0
         recent.addLast(clock())
         while (recent.isNotEmpty() && clock() - recent.first > 60000L) recent.removeFirst()
         if (result.first == 429 && result.second.optString("error") == "mailbox_full") {
@@ -167,7 +169,8 @@ internal class InternetTransport(
             error("Очередь сервера заполнена")
         }
         if (result.first == 429) {
-            blockedUntil = clock() + 6000L
+            blockedUntil = clock() + (6000L shl throttle252.coerceAtMost(3)) + kotlin.random.Random.nextLong(1000L)
+            throttle252=(throttle252+1).coerceAtMost(3)
             error(if (result.second.optString("error") == "mailbox_full") "Очередь сервера заполнена" else "Лимит запросов сервера, повторим автоматически")
         }
         return result
@@ -334,7 +337,7 @@ internal class InternetTransport(
         store.updateGrants(response.optLong("granted"))
         sessions=response.optBoolean("sessionsSupported")
         supportsPrivacy=response.optBoolean("privacySupported")
-        fullSyncAt=if(response.optBoolean("liteSupported"))clock()+12000L else 0L
+        fullSyncAt=if(response.optBoolean("liteSupported"))clock()+(if(background)60000L else 12000L) else 0L
         quietSupported = response.optBoolean("quietSupported")
         RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")
         val limits=response.optJSONObject("bans")
