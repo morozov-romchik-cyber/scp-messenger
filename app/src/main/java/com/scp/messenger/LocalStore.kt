@@ -1006,6 +1006,18 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return insert(item)
     }
 
+    internal fun unreadCounts():Map<String,Int>{
+        val sql="""SELECT peer,COUNT(*) FROM messages m WHERE outgoing=0 AND
+          ((kind='text' AND state='delivered') OR
+           (kind='file' AND state IN ('offered','download_requested','download_unavailable','delivered')
+             AND NOT EXISTS(SELECT 1 FROM seen_media s WHERE s.id=m.id)))
+          AND NOT EXISTS(SELECT 1 FROM timers t WHERE t.id=m.id AND t.deadline<=?)
+          GROUP BY peer"""
+        return readableDatabase.rawQuery(sql,arrayOf(System.currentTimeMillis().toString())).use{c->
+            buildMap<String,Int>{while(c.moveToNext())put(c.getString(0),c.getInt(1))}
+        }
+    }
+
     @Synchronized fun markVisibleRead(peer: String, ids: List<String>): Boolean {
         if (peer == "local-favorites") return false
         val db = writableDatabase

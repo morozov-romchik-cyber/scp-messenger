@@ -28,6 +28,8 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     val expelled=MutableStateFlow(0L)
     val announcement=MutableStateFlow("")
     val view = MutableStateFlow(RelayView())
+    private val retryRequested=java.util.concurrent.atomic.AtomicBoolean(false)
+    fun retryNow(){retryRequested.set(true);wake.trySend(Unit)}
     val wake = Channel<Unit>(Channel.CONFLATED)
     private val typingRequest = java.util.concurrent.atomic.AtomicReference<Pair<String,Long>?>(null)
     private val avatarQueue=java.util.concurrent.ArrayBlockingQueue<String>(48)
@@ -125,6 +127,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                 val pause = try {
                     val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
                     if (reconnect.getAndSet(false)){failures=0;relay.reconnect()}
+                    if(retryRequested.getAndSet(false))relay.retryNow()
                     val bg = !MessageAlerts.visible
                     val type = typingRequest.getAndSet(null)
                     val ask = profileRequest.getAndSet(null) ?: if(!bg && !DirectoryRoute.offline)avatarQueue.poll() else null

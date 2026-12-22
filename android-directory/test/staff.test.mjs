@@ -36,6 +36,18 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
+  const hell=device("hellfire");
+  const matches=(await staff(c,c,"find243:hel")).body.items;
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].username,"hellfire");
+  assert.equal(matches[0].fingerprint,hell.id);
+  assert.equal(createHash("sha256").update(Buffer.from(matches[0].key,"base64")).digest("hex"),hell.id);
+  assert.equal((await staff(hell,hell,"find243:hellfire")).body.items.length,0);
+  assert.equal((await staff(c,b,"find243:hel")).status,403);
+  assert.equal((await call(hell,"poll","","","lite")).status,200);
+  assert.equal((await staff(c,hell,"member")).body.online,true);
+  sql.exec("DELETE FROM names WHERE fingerprint=?",hell.id);
+  sql.exec("DELETE FROM relay_presence WHERE owner=?",hell.id);
   assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:""});
   assert.equal((await call(b,"poll")).body.liteSupported,true);
   for(const action of ["poll","quiet"]){

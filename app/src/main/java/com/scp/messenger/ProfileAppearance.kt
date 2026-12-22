@@ -152,14 +152,15 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
     }
 }
 
-@Composable internal fun rememberMemberCard(uid:String,username:String,peerId:String,initial:DirectoryEntry?=null):MemberCard?{
+@Composable internal fun rememberMemberCard(uid:String,username:String,peerId:String,initial:DirectoryEntry?=null,fast:Boolean=false):MemberCard?{
+    val interval=if(fast)12000L else 45000L
     val key="$uid/$peerId/$badgeRefresh"
-    var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<45000})}
-    LaunchedEffect(key,badgeRefresh){
+    var card by remember(key){mutableStateOf(cards.get(key)?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<interval})}
+    LaunchedEffect(key,badgeRefresh,interval){
         while(true){
             val cached=cards.get(key)
             val age=android.os.SystemClock.elapsedRealtime()-(cached?.at?:0L)
-            if(cached==null || age>=45000){
+            if(cached==null || age>=interval){
                 if(!MessageAlerts.resumed){kotlinx.coroutines.delay(1000);continue}
                 if(MessageAlerts.resumed){
                     val value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
@@ -176,10 +177,10 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
                     if(value!=null){cards.put(key,value);card=value}
                     else card=card?.copy(online=null)
                 }
-                kotlinx.coroutines.delay(45000)
+                kotlinx.coroutines.delay(interval)
             }else{
                 card=cached
-                kotlinx.coroutines.delay(45000-age)
+                kotlinx.coroutines.delay(interval-age)
             }
         }
     }
@@ -188,7 +189,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
 
 @Composable internal fun MemberStatus(uid:String,username:String,peerId:String,near:Boolean=false,
     note:String?=null,compact:Boolean=false,initial:DirectoryEntry?=null,header:Boolean=false,profileView:Boolean=false) {
-    val member=rememberMemberCard(uid,username,peerId,initial)
+    val member=rememberMemberCard(uid,username,peerId,initial,header)
     val role=member?.role?:initial?.role.orEmpty()
     val title=member?.badge?:initial?.badge.orEmpty()
     val level=member?.clearance?:initial?.clearance

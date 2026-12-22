@@ -500,11 +500,33 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val contactsScroll = rememberLazyListState()
 
     val globalDirectory = remember { DirectoryClient() }
-    var globalResult by remember { mutableStateOf<DirectoryEntry?>(null) }
+    var foundPeople by remember { mutableStateOf(emptyList<DirectoryEntry>()) }
     var globalStatus by remember { mutableStateOf("") }
-    val search = if (selected == 1) query.trim().removePrefix("@") else ""
-    LaunchedEffect(search, selected) { globalResult = null; globalStatus = "" }
-    val matches = remember(nearby, search) { nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) } }
+    var searchAttempt by remember { mutableStateOf(0) }
+    val search = if (selected == 1) query.trim().removePrefix("@").trim().lowercase(java.util.Locale.ROOT) else ""
+    val unread by produceState<Map<String,Int>>(emptyMap(),store,historyRevision){
+        value=withContext(Dispatchers.IO){runCatching{store.unreadCounts()}.getOrDefault(emptyMap())}
+    }
+    LaunchedEffect(search,selected,searchAttempt){
+        foundPeople=emptyList()
+        globalStatus=""
+        if(search.isBlank() || selected!=1)return@LaunchedEffect
+        if(!search.matches(Regex("[a-z0-9_]{3,32}"))){
+            globalStatus="Введите от 3 до 32 символов · латиница, цифры и _"
+            return@LaunchedEffect
+        }
+        delay(450)
+        globalStatus="Ищем в сети…"
+        val result=withContext(Dispatchers.IO){runCatching{globalDirectory.findPeople(session.uid,search)}}
+        result.onSuccess{people->
+            foundPeople=people
+            globalStatus=when{
+                people.isNotEmpty()->"Найдено · "+people.size
+                search==session.name.lowercase()->"Это ваш ник"
+                else->"Совпадений нет. Проверьте полный сетевой адрес."
+            }
+        }.onFailure{globalStatus=it.message?.take(140)?:"Сервер поиска недоступен"}
+    }
     val shownTrusted = remember(trusted, search) { trusted.filter { search.isBlank() || it.username.contains(search, ignoreCase = true) } }
     val trustedIds = trusted.map { it.id }.toSet()
     LaunchedEffect(selected, historyRevision) {
@@ -675,6 +697,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         runCatching { trust.approveIdentity(peer) }.onSuccess {
             trusted = trust.list()
+            wakeRelay.trySend(Unit)
             trustError = ""
             message = ""
             sent = emptyList()
@@ -768,14 +791,14 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(appearance.name(user.optString("username"))+" "+profile.emoji,fontSize=20.sp,maxLines=2)
-                    Text("@"+user.optString("username"),color=accent,fontSize=14.sp)
+                    Text(if(globalTransportStatus.startsWith("Ваш адрес: @"))globalTransportStatus.substringAfter("Ваш адрес: ").substringBefore(" •") else "@"+user.optString("username"),color=accent,fontSize=14.sp)
                     Spacer(Modifier.height(10.dp))
                     Text((points?:0L).toString()+" XP   /   SCP FOUNDATION",color=Muted,fontSize=11.sp,letterSpacing=1.sp)
                 }
                 listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
                     Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(6,"Фонд SCP",Icons.Default.Star),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
                     if(n==6)HorizontalDivider(Modifier.padding(horizontal=18.dp,vertical=10.dp),color=Line)
-                    NavigationDrawerItem(modifier=Modifier.padding(horizontal=10.dp,vertical=2.dp).press239(),shape=RoundedCornerShape(16.dp),label={Text(label)},selected=selected==n,icon={Icon(icon,null,tint=if(selected==n)accent else Muted)},onClick={
+                    NavigationDrawerItem(modifier=Modifier.padding(horizontal=10.dp,vertical=2.dp).press239(),shape=RoundedCornerShape(16.dp),label={Text(if(n==0 && unread.values.sum()>0)"Чаты · "+unread.values.sum() else label)},selected=selected==n,icon={Icon(icon,null,tint=if(selected==n)accent else Muted)},onClick={
                         if(n>=4)options=n else selected=n;query="";scope.launch{drawer.close()}
                     })
                 }
@@ -822,7 +845,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     },
                     label = "main-tab-slide"
                 ) { tab ->
-                val search = if (tab == 1) query.trim().removePrefix("@") else ""
+                val search = if (tab == 1) query.trim().removePrefix("@").trim() else ""
                 val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
                 val folders=remember(trusted,layoutRevision){trusted.associate{it.id to shelves.getString("folder-"+it.id,"").orEmpty()}}
                 val archiveIds=remember(trusted,layoutRevision){trusted.filter{shelves.getBoolean("archive-"+it.id,false)}.map{it.id}.toSet()}
@@ -851,34 +874,16 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск людей и ботов"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (tab == 1 && globalDirectory.configured) {
                             BotResults(session.uid,search,points,earnedLevel)
-                            OutlinedButton(onClick = {
-                                val requested = search.trim().removePrefix("@")
-                                globalResult = null
-                                globalStatus = "Поиск в глобальном реестре…"
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching {
-                                        val entry = globalDirectory.lookup(requested)
-                                        entry to (entry != null && entry.fingerprint == PeerIdentity(user.getString("id")).fingerprint)
-                                    } }
-                                    if (selected == 1 && query.trim().removePrefix("@") == requested) {
-                                        result.onSuccess { (entry, self) ->
-                                            globalResult = if (self) null else entry
-                                            globalStatus = when {
-                                                self -> "Это ваш адрес"
-                                                entry == null -> "Пользователь с таким адресом не найден"
-                                                else -> "Пользователь найден"
-                                            }
-                                        }
-                                            .onFailure { globalStatus = "Глобальный поиск недоступен" }
+                            if(globalStatus.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
+                                Text(globalStatus,Modifier.weight(1f),color=Muted,fontSize=12.sp)
+                                TextButton(onClick={searchAttempt++}){Text("Повторить")}
+                            }
+                            if(foundPeople.isNotEmpty())LazyColumn(Modifier.fillMaxWidth().heightIn(max=206.dp)){
+                                items(foundPeople,key={it.fingerprint}){entry->
+                                    Row(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(8.dp)).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+                                        Text("@"+entry.username,Modifier.weight(1f),color=White,fontWeight=FontWeight.Bold)
+                                        TextButton(onClick={startConversation(TrustedPeer(entry.fingerprint,entry.username))}){Text("Написать")}
                                     }
-                                }
-                            }, enabled = search.matches(Regex("[a-zA-Z0-9_]{3,32}")), modifier = Modifier.fillMaxWidth()) { Text(tr("Поиск по всему миру")) }
-                            if (globalStatus.isNotBlank()) Text(globalStatus, color = Muted, fontSize = 12.sp)
-                            globalResult?.let { entry ->
-                                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp)) {
-                                    Text("@" + entry.username, color = White, fontWeight = FontWeight.Bold)
-                                    MemberStatus(session.uid,entry.username,entry.fingerprint,initial=entry)
-                                    TextButton(onClick = { startConversation(TrustedPeer(entry.fingerprint, entry.username)) }) { Text("Написать") }
                                 }
                             }
                         }
@@ -891,8 +896,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if(globalTransportStatus.isNotBlank()) Text(globalTransportStatus, color=Muted, fontSize=11.sp)
                         Text("КОНТАКТЫ: " + trusted.size + "  /  РЯДОМ: " + nearby.size, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Line)
-                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
-                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в интернете или в сети Wi-Fi" else if(archived)"В архиве пока нет чатов" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
+                        if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в интернете или в сети Wi-Fi" else if(archived)"В архиве пока нет чатов" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if(tab==0 && (archived || archiveIds.isNotEmpty() || folder.isNotEmpty() || folders.values.any{it.isNotBlank()})){
                             androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -934,6 +938,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         MemberStatus(session.uid,peer.username,peer.id,online,
                                             bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
                                     }
+                                    val count=unread[peer.id]?:0
+                                    if(count>0)Text(if(count>99)"99+" else count.toString(),Modifier.background(Green,CircleShape).padding(horizontal=9.dp,vertical=4.dp),fontWeight=FontWeight.Bold,color=Color.Black,fontSize=13.sp)
                                     if(tab==0)IconButton(onClick={organizing=peer.id}){
                                         if(shelves.getBoolean("pin-"+peer.id,false))Text("📌") else Icon(Icons.Default.MoreVert,"Папка и закрепление")
                                     }
@@ -1005,7 +1011,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val queued by produceState(0,chat.id,historyRevision){
                     value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id)}.getOrDefault(0)}
                 }
-                if(queued>0)Text("В очереди · $queued   /   Повторить",Modifier.fillMaxWidth().clickable{session.wake.trySend(Unit)}.padding(8.dp),color=Muted,fontSize=12.sp)
+                if(queued>0)Text((globalPeerStatuses[chat.id]?: "Ждут подтверждения · $queued")+"   /   Повторить",Modifier.fillMaxWidth().clickable{session.retryNow()}.padding(8.dp),color=Muted,fontSize=12.sp)
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"

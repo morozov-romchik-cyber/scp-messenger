@@ -43,7 +43,7 @@ export class Registry extends DurableObject {
       try {name=normalize(url.searchParams.get("username"));} catch {return json({error:"invalid_username"},400);}
       const row=this.sql.exec("SELECT username, fingerprint, public_key AS key FROM names WHERE username=?",name).toArray()[0];
       if (!row) return json({error:"not_found"},404);
-      purgeRelay(this.sql,Date.now());
+      if(this.sql.exec("SELECT 1 FROM removed_accounts WHERE owner=?",row.fingerprint).toArray().length)return json({error:"not_found"},404);
       return json({...row,...publicBadge(this.sql,row.fingerprint,ownerFingerprint(this.env.ADMIN_FINGERPRINT))});
     }
     if(request.method==="POST" && url.pathname==="/v1/bot"){
@@ -110,7 +110,7 @@ export class Registry extends DurableObject {
         const row=this.sql.exec("SELECT fingerprint FROM names WHERE username=?",claim.username).toArray()[0];
         if(row) return row.fingerprint===claim.fingerprint ? json(claim) : json({error:"username_taken"},409);
         const existing=this.sql.exec("SELECT username FROM names WHERE fingerprint=?",claim.fingerprint).toArray()[0];
-        if(existing) return json({error:"key_already_registered"},409);
+        if(existing) return json({error:"key_already_registered",username:existing.username},409);
         this.sql.exec("INSERT INTO names (username,fingerprint,public_key) VALUES (?,?,?)",claim.username,claim.fingerprint,claim.key);
         return json(claim,201);
       });

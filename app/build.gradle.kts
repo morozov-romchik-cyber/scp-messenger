@@ -30,7 +30,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = scpVersionCode
-        versionName = scpVersionName
+        versionName = if(scpVersionCode==244) "0.2.4.3-fix" else scpVersionName
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"" + supabaseAnon + "\"")
         buildConfigField("String", "DIRECTORY_ORIGIN", "\"" + directoryOrigin + "\"")
     }

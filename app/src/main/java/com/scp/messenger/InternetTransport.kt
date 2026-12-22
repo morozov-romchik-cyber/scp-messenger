@@ -251,6 +251,10 @@ internal class InternetTransport(
     private var supportsPrivacy=true
     private var fullSyncAt=0L
     private var pollFailures=0
+    fun retryNow(){
+        reconnect()
+        submitted.clear()
+    }
     fun reconnect() {
         fullSyncAt=0L
         pollFailures=0
@@ -373,8 +377,11 @@ internal class InternetTransport(
             if (!name.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { if(!direct)request("ack",sender,id); return false }
             val text = payload.optString("body")
             if (text.isBlank() || text.toByteArray(Charsets.UTF_8).size > LanTransport.MAX_BYTES) { if(!direct)request("ack",sender,id); return false }
-            val registered = directory.lookup(name)
-            if (registered?.fingerprint != sender || !trust.addIncoming(TrustedPeer(sender,name))) {
+            // consume() already verified the sender key, signature and encrypted envelope.
+            // The HTTPS relay joins the account name to this key. Older relays need lookup.
+            val verifiedName=if(item.optString("username").isNotBlank())name else
+                directory.lookup(name)?.takeIf{it.fingerprint==sender}?.username
+            if (verifiedName==null || !trust.addIncoming(TrustedPeer(sender,verifiedName))) {
                 warning = "Проверьте ключ контакта @$name"
                 if(!direct)request("defer",sender,id); return false
             }
@@ -542,6 +549,7 @@ internal class InternetTransport(
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
+        while(recent.isNotEmpty() && clock()-recent.first>60000L)recent.removeFirst()
         if (background != wasBackground) { fullSyncAt=0L; wasBackground=background; nextPoll=0L; idlePolls=0 }
         if (typing != null) typed=typing
         if (profile != null) profilePending=profile
@@ -563,7 +571,8 @@ internal class InternetTransport(
             }
         }
         var sent = 0
-        if (flushOne()) sent++
+        // Drain inbound packets before spending the remaining request budget on retries.
+        if (clock()<nextPoll && recent.size<108 && flushOne()) sent++
         if (!background) runCatching { sendSignals() }.onFailure {
             if (profilePending != null) {
                 profilePending = null
@@ -595,7 +604,7 @@ internal class InternetTransport(
                 pollFailures=0
                 changed = changed || historyChanged
                 if (received) activeUntil = clock() + 15000L
-                if (!received) syncContacts()
+                if (!received || incomingRequests.isNotEmpty() && recent.size<85) syncContacts()
             } catch (e: Exception) {
                 pollFailures=(pollFailures+1).coerceAtMost(5)
                 warning = (e.message ?: "Ошибка приёма").take(120)
@@ -619,9 +628,10 @@ internal class InternetTransport(
                 else -> 1500L
             }
         }
+        if(sent==0 && clock()>=blockedUntil && recent.size<108 && flushOne()){sent++;activeUntil=clock()+15000L;nextPoll=minOf(nextPoll,clock()+300L)}
         deliverReceipt()
         requestBlock()
-        if (sent > 0 && prefetched == null) {
+        if (sent > 0 && prefetched == null && recent.size<95) {
             while (sent < 3 && flushOne()) sent++
         }
         sleepMs = when {
