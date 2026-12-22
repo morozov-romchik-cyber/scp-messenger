@@ -811,7 +811,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (tab == 0) {
                             GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
                             HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
-                            BotFather(session.uid)
+                            BotFather(session.uid,points,earnedLevel)
                             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { selectedChat = favorite; sent = emptyList(); message = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, tr("Избранное"), tint = White, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.width(12.dp))
@@ -822,7 +822,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                         if (tab == 1) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tr("Поиск людей и ботов"), color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Line, focusedBorderColor = Cyan, unfocusedContainerColor = Panel, focusedContainerColor = Panel))
                         if (tab == 1 && globalDirectory.configured) {
-                            BotResults(session.uid,search)
+                            BotResults(session.uid,search,points,earnedLevel)
                             OutlinedButton(onClick = {
                                 val requested = search.trim().removePrefix("@")
                                 globalResult = null

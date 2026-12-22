@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 
-private fun thumbnail(ctx:android.content.Context,uri:android.net.Uri):String{
+internal fun thumbnail(ctx:android.content.Context,uri:android.net.Uri,cover:Boolean=false):String{
     val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
     fun decode()=ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,opts)}
     decode()
@@ -25,9 +25,11 @@ private fun thumbnail(ctx:android.content.Context,uri:android.net.Uri):String{
     while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize>768)opts.inSampleSize*=2
     val src=checkNotNull(decode())
     val side=minOf(src.width,src.height)
-    val square=Bitmap.createBitmap(src,(src.width-side)/2,(src.height-side)/2,side,side)
-    for(size in listOf(128,96,64)){
-        val img=Bitmap.createScaledBitmap(square,size,size,true)
+    val w=if(cover)minOf(src.width,src.height*3) else side
+    val h=if(cover)maxOf(1,w/3) else side
+    val square=Bitmap.createBitmap(src,(src.width-w)/2,(src.height-h)/2,w,h)
+    for(size in (if(cover)listOf(384,288,192,128) else listOf(128,96,64))){
+        val img=Bitmap.createScaledBitmap(square,size,if(cover)size/3 else size,true)
         for(quality in listOf(82,60,40)){
             val out=ByteArrayOutputStream()
             check(img.compress(Bitmap.CompressFormat.JPEG,quality,out))
@@ -37,18 +39,20 @@ private fun thumbnail(ctx:android.content.Context,uri:android.net.Uri):String{
     error("Размер")
 }
 
-@Composable internal fun CommunityAvatar(data:String,size:Int=44){
+@Composable internal fun CommunityAvatar(data:String,size:Int=44,cover:Boolean=false){
     val picture=remember(data){
         runCatching{
             require(data.length in 1..8000)
             val bytes=Base64.decode(data,Base64.URL_SAFE or Base64.NO_WRAP)
             val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
             BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
-            require(bounds.outWidth in 1..128 && bounds.outHeight in 1..128)
+            require(bounds.outWidth in 1..(if(cover)384 else 128) && bounds.outHeight in 1..128)
             BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
         }.getOrNull()
     }
-    ProfileAvatar(picture,Modifier.size(size.dp))
+    if(cover){
+        if(picture!=null)androidx.compose.foundation.Image(picture,"Обложка",Modifier.fillMaxWidth().aspectRatio(3f),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+    }else ProfileAvatar(picture,Modifier.size(size.dp))
 }
 
 @Composable internal fun CommunityEditor(avatar:String,title:String?,enabled:Boolean,save:(String,String)->Unit){

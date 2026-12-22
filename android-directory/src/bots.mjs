@@ -1,10 +1,13 @@
 // Bot identities use a separate namespace from directory keys and staff roles.
 export function initBots(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS bot_audience(handle TEXT,person TEXT,sub INTEGER DEFAULT 0,uses INTEGER DEFAULT 0,PRIMARY KEY(handle,person))");
+ sql.exec("CREATE TABLE IF NOT EXISTS bot_art(handle TEXT PRIMARY KEY,avatar TEXT DEFAULT '',cover TEXT DEFAULT '',sent INTEGER DEFAULT 0)");
  sql.exec("CREATE TABLE IF NOT EXISTS mod_log(feed TEXT,person TEXT,actor TEXT,reason TEXT,strikes INTEGER,kind TEXT,until_ms INTEGER,stamp INTEGER)");
  sql.exec("CREATE INDEX IF NOT EXISTS mod_feed ON mod_log(feed,stamp)");
  sql.exec("CREATE TABLE IF NOT EXISTS mod_rate(feed TEXT,person TEXT,recent TEXT,PRIMARY KEY(feed,person))");
  sql.exec("CREATE TABLE IF NOT EXISTS bot_strikes(feed TEXT,person TEXT,strikes INTEGER,kind TEXT,until_ms INTEGER,PRIMARY KEY(feed,person))");
  sql.exec("CREATE TABLE IF NOT EXISTS bots(handle TEXT PRIMARY KEY,owner TEXT NOT NULL,config TEXT NOT NULL,secret TEXT UNIQUE,revision INTEGER NOT NULL)");
+ sql.exec("CREATE TRIGGER IF NOT EXISTS bot_cleanup AFTER DELETE ON bots BEGIN DELETE FROM bot_art WHERE handle=OLD.handle; DELETE FROM bot_audience WHERE handle=OLD.handle; END");
  sql.exec("CREATE INDEX IF NOT EXISTS bot_owner ON bots(owner)");
  sql.exec("CREATE TABLE IF NOT EXISTS bot_channels(feed TEXT PRIMARY KEY,handle TEXT)");
  sql.exec("CREATE INDEX IF NOT EXISTS bot_binding ON bot_channels(handle)");
@@ -27,7 +30,8 @@ function parseConfig(c){
  const rules=[],seen=new Set();
  for(const r of c.rules){
    if(!r||!valid(r.trigger,50)||!valid(r.answer,400)||!valid(r.button,32)||!norm(r.trigger)||!r.answer.trim()||seen.has(norm(r.trigger)))return;
-   rules.push({trigger:r.trigger.trim(),answer:r.answer.trim(),button:r.button.trim()});
+   if(!valid(r.parent??"",50))return;
+   rules.push({parent:(r.parent??"").trim(),trigger:r.trigger.trim(),answer:r.answer.trim(),button:r.button.trim()});
    seen.add(norm(r.trigger));
  }
  if(!c.words.every(w=>valid(w,32)&&norm(w)))return;
@@ -35,7 +39,16 @@ function parseConfig(c){
  if(!["mute","ban"].includes(penalty)||!Number.isInteger(minutes)||minutes>525600||minutes<(penalty==="ban"?0:1))return;
  const limit=c.limit??3;
  if(!Number.isInteger(limit)||limit<1||limit>10)return;
- const config=JSON.stringify({limit,spam:c.spam===true,flood:c.flood===true,raid:c.raid===true,links:c.links===true,ads:c.ads===true,exempt:c.exempt!==false,penalty,minutes,title:c.title.trim(),welcome:c.welcome.trim(),fallback:c.fallback.trim(),rules,words:c.words.map(norm),external:c.external===true});
+ const description=c.description??"",intro=c.intro??"";
+ if(!valid(description,240)||!valid(intro,400))return;
+ for(const r of rules){
+   let node=r,depth=0;
+   while(node.parent){
+     node=rules.find(x=>norm(x.trigger)===norm(node.parent));
+     if(!node||!node.button||++depth>rules.length)return;
+   }
+ }
+ const config=JSON.stringify({description,intro,limit,spam:c.spam===true,flood:c.flood===true,raid:c.raid===true,links:c.links===true,ads:c.ads===true,exempt:c.exempt!==false,penalty,minutes,title:c.title.trim(),welcome:c.welcome.trim(),fallback:c.fallback.trim(),rules,words:c.words.map(norm),external:c.external===true});
  if(new TextEncoder().encode(config).length<=10000)return config;
 }
 const get=(sql,q,...args)=>sql.exec(q,...args).toArray()[0];
@@ -131,6 +144,22 @@ function save(sql,b,c,rev){
  if(!JSON.parse(value).external)sql.exec("DELETE FROM bot_events WHERE handle=?",b.handle);
  return ok({revision:rev+1});
 }
+function stats(sql,h){
+ return get(sql,"SELECT count(*) users,coalesce(sum(uses),0) messages,coalesce(sum(sub),0) subscribers FROM bot_audience WHERE handle=?",h);
+}
+function broadcast(sql,h,text,now){
+ if(!valid(text,400)||!text.trim())return fail();
+ if((get(sql,"SELECT sent FROM bot_art WHERE handle=?",h)?.sent||0)>now-3600000)return fail("bot_limit",429);
+ const count=stats(sql,h).subscribers;
+ if(!count)return ok({sent:0});
+ sql.exec("INSERT INTO helper_mail SELECT lower(hex(randomblob(16))),person,NULL,?,? FROM bot_audience WHERE handle=? AND sub=1","Рассылка @"+h+"\n"+text.trim(),now,h);
+ sql.exec("INSERT INTO bot_art(handle,sent) VALUES(?,?) ON CONFLICT(handle) DO UPDATE SET sent=excluded.sent",h,now);
+ return ok({sent:count});
+}
+function render(sql,user,text){
+ return text.replace(/\{(username|balance)\}/g,(_,k)=>k==="username"?get(sql,"SELECT username FROM names WHERE fingerprint=?",user)?.username||"":
+ get(sql,"SELECT coalesce((SELECT sum(amount) FROM scp_awards WHERE owner=?),0)+coalesce((SELECT sum(amount) FROM scp_sales WHERE owner=?),0)-coalesce((SELECT sum(cost) FROM scp_skins WHERE owner=?),0) n",user,user,user).n);
+}
 export function botStaff(sql,user,encoded,now){
  let req;
  try{req=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(encoded.replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0))))}catch{return fail()}
@@ -169,20 +198,32 @@ export function botStaff(sql,user,encoded,now){
  }
  if(!b)return fail("bot_missing",404);
  const c=JSON.parse(b.config);
+ if(op==="subscribe"){
+   if(typeof req.enabled!=="boolean")return fail();
+   sql.exec("INSERT INTO bot_audience(handle,person,sub) VALUES(?,?,?) ON CONFLICT(handle,person) DO UPDATE SET sub=excluded.sub",handle,user,Number(req.enabled));
+   return ok({subscribed:req.enabled});
+ }
  if(op==="chat"||op==="send"){
-   const view={title:c.title,mine:b.owner===user,commands:c.rules.filter(r=>r.trigger.startsWith("/")).map(({trigger,button})=>({trigger,button})),external:c.external,buttons:c.rules.filter(r=>r.button).map(({trigger,button})=>({trigger,button}))};
-   if(op==="chat")return ok(view);
+   const root=c.rules.filter(r=>r.button&&!r.parent);
+
+   const view={title:c.title,mine:b.owner===user,commands:c.rules.filter(r=>r.trigger.startsWith("/")).map(({trigger,button})=>({trigger,button})),external:c.external,buttons:root.map(({trigger,button})=>({trigger,button}))};
+   if(op==="chat")return ok({...view,...get(sql,"SELECT avatar,cover FROM bot_art WHERE handle=?",handle),description:c.description||"",intro:render(sql,user,c.intro||""),subscribed:!!get(sql,"SELECT sub FROM bot_audience WHERE handle=? AND person=?",handle,user)?.sub});
    if(!valid(req.text,400)||!req.text.trim())return fail();
    const match=c.rules.find(r=>norm(r.trigger)===norm(req.text));
-   if(match)return ok({...view,answer:match.answer});
+   const record=()=>sql.exec("INSERT INTO bot_audience(handle,person,uses) VALUES(?,?,1) ON CONFLICT(handle,person) DO UPDATE SET uses=uses+1",handle,user);
+   if(match){
+     record();
+     const children=c.rules.filter(r=>r.button&&r.parent&&norm(r.parent)===norm(match.trigger));
+     return ok({...view,buttons:(children.length?children:root).map(({trigger,button})=>({trigger,button})),nested:!!children.length,answer:render(sql,user,match.answer)});
+   }
    if(c.external&&b.secret){
      if(req.consent!==true)return fail("bot_consent",409);
      if(get(sql,"SELECT COUNT(*) n FROM bot_events WHERE person=? AND stamp>?",user,now-86400000).n>=25||
         get(sql,"SELECT COUNT(*) n FROM bot_events WHERE handle=? AND stamp>?",handle,now-86400000).n>=250)return fail("bot_limit",429);
-     sql.exec("INSERT INTO bot_events VALUES(?,?,?,?,?)",crypto.randomUUID(),handle,user,req.text,now);
+     record();sql.exec("INSERT INTO bot_events VALUES(?,?,?,?,?)",crypto.randomUUID(),handle,user,req.text,now);
      return ok({...view,answer:"Сообщение передано разработчику. Ответ придёт в SCP-Helper."});
    }
-   return ok({...view,answer:c.fallback||"Команда не найдена. Попробуйте /start."});
+   record();return ok({...view,answer:render(sql,user,c.fallback)||"Команда не найдена. Попробуйте /start."});
  }
  if(b.owner!==user)return fail("forbidden",403);
  if(op==="delete"){
@@ -192,7 +233,14 @@ export function botStaff(sql,user,encoded,now){
    sql.exec("DELETE FROM bots WHERE handle=?",handle);
    return ok({deleted:true});
  }
- if(op==="get")return ok({config:c,revision:b.revision,hasKey:!!b.secret});
+ if(op==="broadcast")return broadcast(sql,handle,req.text,now);
+ if(op==="art"){
+   const field=req.field;
+   if(!["avatar","cover"].includes(field)||typeof req.image!=="string"||! /^(?:_9j_[a-zA-Z0-9_-]{1,7996})?$/.test(req.image))return fail();
+   sql.exec("INSERT INTO bot_art(handle,"+field+") VALUES(?,?) ON CONFLICT(handle) DO UPDATE SET "+field+"=excluded."+field,handle,req.image);
+   return ok({saved:true});
+ }
+ if(op==="get")return ok({...get(sql,"SELECT avatar,cover FROM bot_art WHERE handle=?",handle),stats:stats(sql,handle),config:c,revision:b.revision,hasKey:!!b.secret});
  if(op==="save")return save(sql,b,req.config,req.revision);
  if(op==="bind"){sql.exec("INSERT OR REPLACE INTO bot_channels VALUES(?,?)",feed,handle);return ok({handle})}
  if(op==="key"){
@@ -209,6 +257,8 @@ export function botApi(sql,hash,req,now){
  const b=get(sql,"SELECT * FROM bots b WHERE secret=? AND "+active,hash);
  if(!b)return fail("unauthorized",401);
  const c=JSON.parse(b.config);
+ if(req?.method==="getStats")return ok(stats(sql,b.handle));
+ if(req?.method==="broadcast")return broadcast(sql,b.handle,req.text,now);
  if(req?.method==="getMe")return ok({handle:b.handle,revision:b.revision,config:c});
  if(req?.method==="setCommands")return save(sql,b,{...c,rules:req.rules},req.revision);
  if(!c.external)return fail("external_disabled",403);

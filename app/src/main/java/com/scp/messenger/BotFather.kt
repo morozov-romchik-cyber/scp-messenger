@@ -85,15 +85,15 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     }
     if(notice.isNotBlank())Text(notice)
 }
-@Composable internal fun BotFather(uid:String){
+@Composable internal fun BotFather(uid:String,xp:Long?,level:Int){
     var opened by remember(uid){mutableStateOf(false)}
     TextButton(onClick={opened=true},modifier=Modifier.fillMaxWidth()){
         Icon(Icons.Default.SmartToy,null);Spacer(Modifier.width(10.dp));Text("SCP-BotFather")
         Spacer(Modifier.weight(1f));Text("Мои боты  ›")
     }
-    if(opened)ChatWindow({opened=false}){BotDesk(uid){opened=false}}
+    if(opened)ChatWindow({opened=false}){BotDesk(uid,xp,level){opened=false}}
 }
-@Composable private fun BotDesk(uid:String,initial:String="",exit:()->Unit){
+@Composable private fun BotDesk(uid:String,xp:Long?,level:Int,initial:String="",exit:()->Unit){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var screen by remember{mutableStateOf("home")}
@@ -111,6 +111,10 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     var input by remember{mutableStateOf("")}
     var chat by remember{mutableStateOf(JSONObject())}
     var log by remember{mutableStateOf(listOf<Pair<Boolean,String>>())}
+    var details by remember{mutableStateOf(JSONObject())}
+    var rootButtons by remember{mutableStateOf(JSONArray())}
+    var bulletin by remember(handle){mutableStateOf("")}
+    fun personal(text:String)=text.replace("{xp}",xp?.toString()?:"—").replace("{level}","L$level")
     fun call(op:String,h:String="",args:JSONObject=JSONObject(),done:(JSONObject)->Unit){
         if(busy)return
         busy=true;status=""
@@ -125,11 +129,11 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
         call("mine"){robots=it.getJSONArray("items")}
     }
     fun open(h:String){
-        call("chat",h){handle=h;chat=it;screen="chat";input="";log=emptyList();secret=""}
+        call("chat",h){handle=h;chat=it;rootButtons=it.getJSONArray("buttons");screen="chat";input="";log=emptyList();secret=""}
     }
     fun send(text:String,consent:Boolean=false){
         call("send",handle,JSONObject().put("text",text).put("consent",consent)){
-            chat=it;log=(log+listOf(true to text,false to it.getString("answer"))).takeLast(100)
+            chat=JSONObject(chat.toString()).put("buttons",it.getJSONArray("buttons")).put("nested",it.optBoolean("nested"));log=(log+listOf(true to text,false to personal(it.getString("answer")))).takeLast(100)
             if(input.trim()==text)input=""
         }
     }
@@ -143,7 +147,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     LaunchedEffect(uid){if(initial.isEmpty())home() else open(initial)}
     fun edit(h:String){
         call("get",h){
-            config=it.getJSONObject("config");rev=it.getInt("revision")
+            details=it;config=it.getJSONObject("config");rev=it.getInt("revision")
             keyed=it.optBoolean("hasKey");handle=h;screen="edit";secret=""
         }
     }
@@ -162,7 +166,9 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(enabled=!busy,onClick={if(screen=="home" || initial.isNotEmpty())exit() else home()}){Icon(Icons.Default.ArrowBack,"Назад")}
-            if(screen=="chat")BotIcon(handle)
+            if(screen=="chat"){
+                if(chat.optString("avatar").isEmpty())BotIcon(handle) else {CommunityAvatar(chat.optString("avatar"),40);Spacer(Modifier.width(8.dp))}
+            }
             Column(Modifier.weight(1f)){
                 Text(if(screen=="chat")chat.optString("title") else "SCP-BotFather",fontSize=21.sp,maxLines=1)
                 TerminalCode(if(screen=="chat")"ПОЛЬЗОВАТЕЛЬСКИЙ БОТ  •  @$handle" else "FOUNDATION  //  BOT STUDIO")
@@ -176,7 +182,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
         when(screen){
             "home"->Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Button(enabled=!busy,onClick={
-                    handle="";rev=0;screen="edit";status="";keyed=false
+                    details=JSONObject();handle="";rev=0;screen="edit";status="";keyed=false
                     config=JSONObject("""{"title":"","welcome":"","words":[],"external":false,"fallback":"Выберите команду в меню.","rules":[{"trigger":"/start","answer":"Добро пожаловать!","button":"Начать"}]}""")
                 }){Text("+ Создать бота")}
                 BotField("@имя бота",query,29){query=it}
@@ -194,7 +200,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                         }
                         IconButton(enabled=!busy,onClick={copyMessage(ctx,"@$h");status="Адрес скопирован"}){Icon(Icons.Default.ContentCopy,"Копировать имя")}
                         IconButton(enabled=!busy,onClick={call("get",h){
-                            config=it.getJSONObject("config");rev=it.getInt("revision")
+                            details=it;config=it.getJSONObject("config");rev=it.getInt("revision")
                             keyed=it.optBoolean("hasKey");handle=h;screen="edit"
                         }}){Icon(Icons.Default.Settings,"Настроить")}
                     }
@@ -205,6 +211,27 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                 if(rev==0)BotField("Адрес, например news_bot",handle,28){handle=botName(it)} else Text("@$handle")
                 fun change(k:String,v:Any){config=JSONObject(config.toString()).put(k,v)}
                 BotField("Название",config.optString("title"),36){change("title",it)}
+                BotField("Описание профиля",config.optString("description"),240){change("description",it)}
+                BotField("Приветствие при открытии",config.optString("intro"),400){change("intro",it)}
+                if(rev==0)Text("После создания откройте настройки для загрузки фото и просмотра статистики.",fontSize=13.sp)
+                if(rev>0){
+                    val stats=details.optJSONObject("stats")
+                    OutlinedCard(Modifier.fillMaxWidth()){
+                        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                            Text("Аудитория",style=MaterialTheme.typography.titleMedium)
+                            Text("Пользователей · "+(stats?.optInt("users")?:0)+"    Сообщений · "+(stats?.optInt("messages")?:0))
+                            Text("Подписчиков · "+(stats?.optInt("subscribers")?:0),color=Color(0xff9acaef))
+                            androidx.compose.runtime.key(handle){BotArt(details,busy){field,image->
+                                call("art",handle,JSONObject().put("field",field).put("image",image)){
+                                    details=JSONObject(details.toString()).put(field,image);status="Изображение сохранено"
+                                }
+                            }}
+                            BotField("Рассылка через SCP-Helper",bulletin,400){bulletin=it}
+                            OutlinedButton(enabled=!busy&&bulletin.isNotBlank(),onClick={confirm="broadcast"}){Text("Проверить рассылку")}
+                        }
+                    }
+                }
+                Text("В ответах и приветствии можно использовать {username}, {xp}, {level}, {balance}.",fontSize=13.sp)
                 Text("Команды и автоответы · "+config.getJSONArray("rules").length()+"/20",style=MaterialTheme.typography.titleMedium)
                 Text("Начните команду с / для меню. Добавьте подпись, чтобы показать кнопку под ответом.",fontSize=13.sp,color=Color(0xff9bbada))
                 val rules=config.getJSONArray("rules")
@@ -218,6 +245,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                             BotField("Команда или фраза",rule.optString("trigger"),50){update("trigger",it)}
                             BotField("Автоответ",rule.optString("answer"),400){update("answer",it)}
                             BotField("Кнопка · по желанию",rule.optString("button"),32){update("button",it)}
+                            BotField("Родительская команда · например /shop",rule.optString("parent"),50){update("parent",it)}
                             TextButton(onClick={val next=JSONArray(rules.toString());next.remove(i);change("rules",next)}){Text("Убрать команду")}
                         }
                     }
@@ -302,8 +330,16 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)){
                     item{
                         Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xff172b44),Color(0xff141821))),RoundedCornerShape(18.dp)).padding(16.dp)){
+                            if(chat.optString("cover").isNotEmpty())CommunityAvatar(chat.optString("cover"),cover=true)
                             Text(chat.optString("title"),style=MaterialTheme.typography.titleLarge)
                             Text("@$handle  ·  Команд "+commands.length()+"  ·  Кнопок "+buttons.length(),color=Color(0xffa6cbef),fontSize=13.sp)
+                            if(chat.optString("description").isNotBlank())Text(chat.optString("description"),Modifier.padding(vertical=6.dp))
+                            if(chat.optString("intro").isNotBlank())Text(personal(chat.optString("intro")),color=Color(0xffb9dbfa))
+                            TextButton(enabled=!busy,onClick={
+                                call("subscribe",handle,JSONObject().put("enabled",!chat.optBoolean("subscribed"))){
+                                    chat=JSONObject(chat.toString()).put("subscribed",it.getBoolean("subscribed"))
+                                }
+                            }){Text(if(chat.optBoolean("subscribed"))"Отписаться от рассылки" else "Подписаться · SCP-Helper")}
                             if(chat.optBoolean("external"))Text("Подключён внешний API",fontSize=12.sp)
                             if(log.isEmpty()&&options.any{it.optString("trigger")=="/start"})TextButton(enabled=!busy,onClick={send("/start")}){Text("Начать диалог →")}
                         }
@@ -315,7 +351,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                                 color=if(mine)Color(0xff385776) else Color(0xff181e26),contentColor=Color.White){
                                 Text(text,Modifier.widthIn(max=290.dp).padding(12.dp))
                             }
-                            if(!mine)for(pair in (0 until buttons.length()).chunked(2)){
+                            if(!mine&&i==log.lastIndex)for(pair in (0 until buttons.length()).chunked(2)){
                                 Row(Modifier.fillMaxWidth(.91f).padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                     for(n in pair){
                                         val button=buttons.getJSONObject(n)
@@ -327,6 +363,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                         }
                     }
                 }
+                if(chat.optBoolean("nested"))TextButton(onClick={chat=JSONObject(chat.toString()).put("nested",false).put("buttons",rootButtons)}){Text("← Главное меню")}
                 androidx.compose.animation.AnimatedVisibility(visible=menu||input.startsWith("/")){
                     Column(Modifier.fillMaxWidth().heightIn(max=210.dp).background(Color(0xff151c26),RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState())){
                         val shown=options.filter{menu||it.optString("trigger").startsWith(input,true)}
@@ -354,7 +391,16 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
             }
         }
     }
-    if(confirm!="")AlertDialog(onDismissRequest={confirm=""},title={Text(if(confirm=="send")"Отправить боту?" else "Изменить ключ API?")},
+    if(confirm=="broadcast")AlertDialog(onDismissRequest={confirm=""},title={Text("Отправить подписчикам?")},
+        text={Column(Modifier.verticalScroll(rememberScrollState())){Text(bulletin);Text("Через SCP-Helper · одна рассылка в час",color=Color(0xff9acaef))}},
+        confirmButton={TextButton(enabled=!busy,onClick={
+            confirm=""
+            call("broadcast",handle,JSONObject().put("text",bulletin)){
+                status="В очереди SCP-Helper · "+it.optInt("sent")
+                if(it.optInt("sent")>0)bulletin=""
+            }
+        }){Text("Отправить")}},dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
+    else if(confirm!="")AlertDialog(onDismissRequest={confirm=""},title={Text(if(confirm=="send")"Отправить боту?" else "Изменить ключ API?")},
         text={Text(if(confirm=="send")"Если команда не задана, разработчик получит текст через API. Не отправляйте пароли и коды." else "Старый ключ и очередь необработанных запросов перестанут быть доступны.")},
         confirmButton={TextButton(onClick={val action=confirm;confirm="";if(action=="send")send(input.trim(),true) else key(action=="key")}){Text("Продолжить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
@@ -365,6 +411,11 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
             Text("3. Сохраните и откройте бота. Поделитесь @именем. Друг найдёт бота через Контакты по названию или @адресу. Меню рядом с вводом показывает команды. Карандаш открывает редактор владельца, корзина удаляет бота. История диалога хранится до выхода.")
             Text("4. Для канала задайте приветствие и до 24 стоп-слов через запятую. Сохраните. В профиле своего канала выберите «Бот-модератор» и подключите бота. Он отклоняет комментарии со стоп-словами даже внутри слов. Приветствие приходит новым подписчикам в SCP-Helper.")
             Text("5. API необязателен. В настройках получите ключ. Для ответов из программы включите «Неизвестные фразы в API» и сохраните. Запрашивайте getUpdates, ответьте через reply за 24 часа. Ключ нельзя публиковать.")
+            Text("6. В редакторе добавьте описание и приветствие. Пример — Привет, @{username}! У тебя {xp} XP, уровень {level}, баланс {balance} SC. После создания нажмите «Аватар» или «Обложка». Выбранное фото сохраняется сразу.")
+            Text("7. Сделайте /shop с кнопкой «Магазин» и ответом «Выбери раздел». Добавьте /items с кнопкой «Товары», ответом и родителем /shop. Сохраните. Кнопка «Товары» появится после /shop. У верхнего уровня родитель пустой. Циклы запрещены.")
+            Text("8. Подписка включается в карточке бота. В редакторе введите текст, нажмите «Проверить рассылку» и подтвердите. Не чаще раза в час. Выпуск доступен в SCP-Helper до 24 часов. Отписка там же, где подписка.")
+            Text("9. Статистика обновляется при открытии редактора. Считаются уникальные собеседники и подписчики, принятые сообщения и активные подписки. Рассылки не подставляют переменные.")
+            Text("10. Для модерации задайте порог, фильтры и срок. В чате владелец может отправить /warn @имя, /mute @имя 60, /ban @имя или /unban @имя. Журнал находится в профиле канала → Бот-модератор.")
             TextButton(onClick={copyMessage(ctx,BuildConfig.DIRECTORY_ORIGIN+"/v1/bot")}){Text("Скопировать адрес API")}
         }
     },confirmButton={TextButton(onClick={help=false}){Text("Закрыть")}})
@@ -376,7 +427,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
         contentAlignment=Alignment.Center){Icon(Icons.Default.SmartToy,null,tint=Color.White)}
 }
 
-@Composable internal fun BotResults(uid:String,q:String){
+@Composable internal fun BotResults(uid:String,q:String,xp:Long?,level:Int){
     if(q.length !in 2..36)return
     var items by remember(uid,q){mutableStateOf(JSONArray())}
     var active by remember{mutableStateOf("")}
@@ -391,7 +442,7 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     if(error)TextButton(onClick={refresh++}){Text("Поиск ботов недоступен · Повторить")}
     if(active!=""){
         fun close(){active="";items=JSONArray();refresh++}
-        ChatWindow({close()}){BotDesk(uid,active){close()}}
+        ChatWindow({close()}){BotDesk(uid,xp,level,active){close()}}
     }
     Column(Modifier.fillMaxWidth().animateContentSize().heightIn(max=185.dp).verticalScroll(rememberScrollState())){
         for(i in 0 until items.length()){
@@ -438,4 +489,31 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
             }
         }
     }
+}
+
+@Composable private fun BotArt(details:JSONObject,busy:Boolean,save:(String,String)->Unit){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var field by remember{mutableStateOf("avatar")}
+    var processing by remember{mutableStateOf(false)}
+    var failed by remember{mutableStateOf(false)}
+    val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
+        if(uri!=null)scope.launch{
+            processing=true;failed=false
+            try{save(field,withContext(Dispatchers.IO){thumbnail(ctx,uri,field=="cover")})}
+            catch(e:Exception){failed=true}
+            finally{processing=false}
+        }
+    }
+    if(details.optString("cover").isNotBlank())CommunityAvatar(details.optString("cover"),cover=true)
+    if(details.optString("avatar").isNotBlank())CommunityAvatar(details.optString("avatar"),56)
+    Row(Modifier.horizontalScroll(rememberScrollState())){
+        for((id,label) in listOf("avatar" to "Аватар","cover" to "Обложка")){
+            OutlinedButton(enabled=!busy&&!processing,onClick={field=id;picker.launch("image/*")}){Text(label)}
+            if(details.optString(id).isNotEmpty())IconButton(enabled=!busy&&!processing,onClick={save(id,"")}){Icon(Icons.Default.Close,"Убрать · $label")}
+        }
+    }
+    Text("Фото сохраняется сразу. Обложка обрезается по центру в формате 3:1.",fontSize=12.sp)
+    if(processing)LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(failed)Text("Не удалось подготовить фото")
 }
