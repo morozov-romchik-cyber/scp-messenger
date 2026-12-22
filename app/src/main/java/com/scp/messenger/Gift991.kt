@@ -46,13 +46,14 @@ internal class Inbox991 {
     suspend fun read(uid:String):List<Parcel991>{
         val now=android.os.SystemClock.elapsedRealtime()
         if(now-last<60000)return rows
-        last=now
-        val fresh=withContext(Dispatchers.IO){
+        val fresh=try { withContext(Dispatchers.IO){
             listOf("history","collection").flatMap { query->
                 val items=personnel(uid,null,"ledger:$query:0").getJSONArray("items")
                 (0 until items.length()).mapNotNull{receipt991(items.getJSONObject(it))}
             }
-        }
+        } } catch(e:CancellationException){throw e}
+        catch(e:Exception){last=now;return rows}
+        last=now
         rows=fresh
         return rows
     }

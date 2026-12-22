@@ -1122,7 +1122,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         else MessageBubble(store,item, sender991=chat.name, queuedOnServer = item.id in onRelay, playing = playingVoice == item.id, paused = voicePaused && playingVoice == item.id, audioPosition = if (playingVoice == item.id) voicePosition else 0, audioDuration = knownDurations[item.id] ?: 0, onSeek = { if (playingVoice == item.id) player.seek(it) }, selected = item.id in selectionIds, selecting = selectionIds.isNotEmpty(),
                             onLongPress = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem = item },
                             onTap = { if(selectionIds.isNotEmpty()) toggleSelection(item) else actionItem=item },
-                            onReplyJump = { target -> val index = timeline.indexOfFirst { it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
+                            onReplyJump = { target -> val index = timeline.indexOfFirst { it is LocalMessage && it.id == target }; if(index >= 0) scope.launch { listState.animateScrollToItem(index+1) } },
                             onExport = { if(selectionIds.isNotEmpty()) toggleSelection(item) else openOrExport(item) })
                         }
                         }
