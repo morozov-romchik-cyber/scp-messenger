@@ -194,6 +194,7 @@ internal object LiveCall {
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
+        if(body.optString("event")=="sync258"){Sync258.receive(uid,sender,body);return}
         if(body.optString("event")=="radio257"){Radio257.receive(uid,sender,body);return}
         val token=UUID.fromString(body.getString("call")).toString()
         val event=body.getString("event")

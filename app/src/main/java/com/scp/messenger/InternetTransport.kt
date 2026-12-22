@@ -569,10 +569,10 @@ internal class InternetTransport(
         ensureReady()
         warning = null
         // Wake-ups from the composer flush immediately, without an extra poll.
-        (LiveCall.next() ?: Radio257.next(accountId))?.let { packet ->
+        (LiveCall.next() ?: Sync258.next(accountId) ?: Radio257.next(accountId))?.let { packet ->
             if(!trust.isBlocked(packet.peer) && trust.list().any{it.id==packet.peer}) {
                 runCatching { sendEnvelope(packet.peer,UUID.randomUUID().toString(),packet.payload) }
-                    .onFailure { if(packet.payload.optString("event")!="radio257")LiveCall.retry(packet) }
+                    .onFailure { if(packet.payload.optString("event") !in setOf("radio257","sync258"))LiveCall.retry(packet) }
                 activeUntil=clock()+15000L
                 nextPoll=clock()
             }

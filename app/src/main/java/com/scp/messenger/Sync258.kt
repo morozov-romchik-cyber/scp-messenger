@@ -1,0 +1,126 @@
+package com.scp.messenger
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.json.JSONArray
+import java.util.UUID
+
+internal object Sync258{
+    @Volatile var route=""
+    val incoming=java.util.concurrent.ArrayBlockingQueue<JSONObject>(4)
+    val outgoing=java.util.concurrent.ArrayBlockingQueue<CallPacket>(4)
+    fun close(){route="";incoming.clear();outgoing.clear()}
+    fun receive(uid:String,sender:String,b:JSONObject){
+        if(route==uid+"/"+sender && b.optLong("time") in (System.currentTimeMillis()-90000)..(System.currentTimeMillis()+15000))
+            incoming.offer(b)
+    }
+    fun next(uid:String):CallPacket?{
+        val p=outgoing.poll()?:return null
+        return p.takeIf{route==uid+"/"+it.peer && System.currentTimeMillis()-it.payload.optLong("time")<60000}
+    }
+    fun packet(peer:String,type:String,nonce:String,items:JSONArray=JSONArray()){
+        outgoing.offer(CallPacket(peer,JSONObject().put("kind","rtc").put("event","sync258").put("type",type)
+            .put("nonce",nonce).put("items",items).put("time",System.currentTimeMillis())))
+        RelaySession.current()?.wake?.trySend(Unit)
+    }
+}
+@Composable internal fun SyncPanel258(uid:String,store:LocalStore){
+    val ctx=LocalContext.current
+    var show by remember(uid){mutableStateOf(false)}
+    TextButton(onClick={show=!show}){Text("Синхронизация устройств")}
+    if(!show)return
+    val contacts=remember(uid){TrustedPeers(ctx,uid).list()}
+    var selected by remember{mutableStateOf<TrustedPeer?>(null)}
+    val device=selected
+    if(device==null){
+        Text("На каждом телефоне выберите контакт второго телефона. Используйте только свои аккаунты.")
+        contacts.forEach{p->TextButton(onClick={selected=p}){Text("@"+p.username+"  ·  "+p.id.take(12))}}
+        return
+    }
+    val peer=device.id
+    var connected by remember{mutableStateOf("")}
+    var sent by remember{mutableStateOf(false)}
+    var received by remember{mutableIntStateOf(-1)}
+    var confirm by remember{mutableStateOf(false)}
+    var status by remember{mutableStateOf("Ожидание второго телефона…")}
+    val nonce=remember{UUID.randomUUID().toString()}
+    DisposableEffect(uid,peer){
+        Sync258.route=uid+"/"+peer
+        onDispose{Sync258.close()}
+    }
+    LaunchedEffect(peer){
+        var next=0L
+        while(isActive){
+            val now=System.currentTimeMillis()
+            if(now>=next && received<0){Sync258.packet(peer,"hello",nonce);next=now+12000}
+            val p=Sync258.incoming.poll()
+            if(p!=null)when(p.optString("type")){
+                "hello"->{
+                    val remote=p.optString("nonce")
+                    if(remote.length==36 && remote!=connected){
+                        connected=remote
+                        sent=false
+                        Sync258.packet(peer,"hello",nonce)
+                    }
+                }
+                "notes"->if(p.optString("nonce")==nonce){
+                    val list=p.optJSONArray("items")?:JSONArray()
+                    runCatching{withContext(Dispatchers.IO){
+                        require(list.length()<=50)
+                        val db=store.writableDatabase
+                        db.beginTransaction()
+                        try{
+                            var n=0
+                            for(i in 0 until list.length()){
+                                val entry=list.getJSONObject(i)
+                                val id=UUID.fromString(entry.getString("id")).toString()
+                                val text=entry.getString("text")
+                                require(text.isNotBlank())
+                                if(store.insert(LocalMessage(id,"local-favorites",text,true,entry.getLong("time"),"saved")))n++
+                            }
+                            db.setTransactionSuccessful()
+                            n
+                        }finally{db.endTransaction()}
+                    }}.onSuccess{received=it;Sync258.packet(peer,"ok",nonce)}.onFailure{status="Ошибка импорта"}
+                }
+                "ok"->if(p.optString("nonce")==connected)status="Второй телефон подтвердил получение"
+            }
+            delay(300)
+        }
+    }
+    Text("Приём из @"+device.username+" включён, пока раздел открыт. Новые записи добавляются в Избранное. Удаления и изменения не переносятся.")
+    if(received>=0)Text("Получено новых записей · $received")
+    if(connected.isEmpty() || sent)Text(status)
+    Button(enabled=connected.isNotEmpty(),onClick={confirm=true}){Text("Передать Избранное")}
+    TextButton(onClick={selected=null}){Text("Отключить")}
+    val scope=rememberCoroutineScope()
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Передать @"+device.username+"?")},
+        text={Text("На этот аккаунт отправятся последние 50 текстовых записей Избранного в пределах 64 КиБ. Убедитесь, что это ваш второй телефон.")},
+        dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}},
+        confirmButton={TextButton(onClick={
+            confirm=false
+            val remote=connected
+            scope.launch{
+                runCatching{withContext(Dispatchers.IO){
+                    val list=JSONArray()
+                    var size=0
+                    for(m in store.history("local-favorites").asReversed().filter{it.kind=="text"}.take(50)){
+                        val item=JSONObject().put("id",m.id).put("time",m.createdAt).put("text",m.body)
+                        size+=item.toString().toByteArray().size
+                        if(size>65536)break
+                        list.put(item)
+                    }
+                    list
+                }}.onSuccess{
+                    if(remote==connected && Sync258.route==uid+"/"+peer){
+                        Sync258.packet(peer,"notes",remote,it)
+                        sent=true;status="Отправлено в очередь · "+it.length()
+                    }
+                }.onFailure{sent=true;status="Ошибка чтения"}
+            }
+        }){Text("Передать")}})
+}

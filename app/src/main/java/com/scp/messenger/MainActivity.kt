@@ -1562,6 +1562,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         }
         val uid = user.getString("id")
         RequestDesk(uid)
+        SyncPanel258(uid,store)
         BackupPanel(uid)
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
