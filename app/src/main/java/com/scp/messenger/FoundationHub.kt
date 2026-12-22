@@ -47,7 +47,10 @@ private val prices=listOf(0,50,100,150)
     var pack by remember{mutableIntStateOf(50)}
     var stats by remember{mutableStateOf<List<Long>?>(null)}
     var xp by remember{mutableLongStateOf(0L)}
-    LaunchedEffect(revision){
+    val session260=remember(uid){RelaySession.current()?.takeIf{it.uid==uid}}
+    val grants260=session260?.xp260?.collectAsState()?.value
+    val currentSC=session260?.credits260?.collectAsState()?.value
+    LaunchedEffect(revision,grants260){
         while(isActive){
             val result=withContext(Dispatchers.IO){runCatching{store.missionStats() to store.experience()}}
             result.onSuccess{stats=it.first;xp=it.second}
@@ -62,6 +65,7 @@ private val prices=listOf(0,50,100,150)
         scope.launch{
             val result=withContext(Dispatchers.IO){runCatching{personnel(uid,null,action)}}
             result.onSuccess{r->
+                session260?.rewards260(r)
                 record=r
                 prefs.edit().putLong("premiumEnd",r.optLong("premiumEnd")).putLong("serial",r.getLong("serial")).putInt("uniform",r.getInt("skin")).putInt("division",r.getInt("division")).apply()
                 changed()
@@ -78,7 +82,7 @@ private val prices=listOf(0,50,100,150)
     val serial=prefs.getLong("serial",0)
     val root=record?.optBoolean("root")==true
     val level=record?.optInt("clearance")?:0
-    val balance=record?.optLong("credits")
+    val balance=currentSC?:record?.optLong("credits")
     val tabs=listOf("Задания","Отделы","Каналы","Магазин","Коллекция")+if(root)listOf("Оплаты","Выдача SC")else emptyList()
     ChatWindow(close){
         Column(Modifier.fillMaxSize().background(Color(0xff08090b)).padding(horizontal=16.dp)){
@@ -183,7 +187,7 @@ private val prices=listOf(0,50,100,150)
                                 HorizontalDivider()
                             }
                         }
-                        6->if(root){CreditGrant(uid,name,true){record=it}}
+                        6->if(root){CreditGrant(uid,record?.optString("address")?.ifBlank{name}?:name,true){record=it}}
                         5->if(root){
                             Text("Подтверждение внешней оплаты",fontWeight=FontWeight.Bold)
                             Text("Сначала проверьте поступление средств у платёжного оператора. Используйте уникальный номер операции без персональных данных.")
@@ -228,7 +232,14 @@ private val prices=listOf(0,50,100,150)
             val action="credit:"+recipient+":"+value.toInt()+":"+token
             scope.launch{
                 val r=withContext(Dispatchers.IO){runCatching{personnel(uid,null,action)}}
-                r.onSuccess{status="Начислено "+value.toInt()+" SC · @$recipient";token="";value="";updated(it)}
+                r.onSuccess{
+                    RelaySession.current()?.takeIf{s->s.uid==uid}?.rewards260(it)
+                    if(it.optString("creditRef")==token && it.has("recipientCredits")){
+                        status="Начислено "+value.toInt()+" SC · @$recipient · баланс "+it.getLong("recipientCredits")+" SC"
+                        token="";value=""
+                    }else status="Сервер не подтвердил баланс. Повторите с тем же номером операции."
+                    updated(it)
+                }
                     .onFailure{status=it.message?:"Ошибка выдачи"}
                 busy=false
             }

@@ -221,6 +221,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             } }
             result.onSuccess { (entry,row) ->
                 if(action=="erase"){target=null;card=null;search="";error="Сетевой аккаунт удалён";return@onSuccess}
+                if(row.optBoolean("self"))RelaySession.current()?.takeIf{it.uid==id}?.rewards260(row)
+                if(action.startsWith("grantxp:"))error="Начислено "+action.split(":")[1]+" XP · @"+row.optString("username")
                 target=entry
                 card=row
                 badgeId=row.optString("badgeId")
@@ -279,12 +281,19 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 OutlinedButton(onClick={showLog=!showLog}){Text(if(showLog)"Скрыть историю" else "История наказаний")}
                 if(showLog)Log247(id,row.getString("username"))
                 if(actor=="sysadmin"){
+                    if(row.optBoolean("canDelegate")){
+                        val revoke=row.optString("role")=="sysadmin"
+                        OutlinedButton(enabled=!busy && (revoke || !blocked),onClick={confirm=if(revoke)"sysadmin:0" else "sysadmin:1"}){
+                            Text(if(revoke)"Снять права SYSADMIN" else "Назначить SYSADMIN")
+                        }
+                    }
                     Grant246(id,row.getString("username"))
                     key(row.getString("username")){CreditGrant(id,row.getString("username"))}
+                    var grantRef by remember(row){mutableStateOf(ref245())}
                     var xp by remember(row){mutableStateOf("")}
                     Text("Выдано вручную · "+row.optLong("granted")+" XP")
-                    OutlinedTextField(xp,{xp=it.filter(Char::isDigit).take(6)},label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)
-                    Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()}){Text("Выдать опыт")}
+                    OutlinedTextField(xp,{xp=it.filter{c->c in '0'..'9'}.take(6);grantRef=ref245()},enabled=!busy,label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)
+                    Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()+":"+grantRef}){Text("Выдать опыт")}
                 }
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
@@ -311,7 +320,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     OutlinedTextField(minutes,{minutes=it.take(8)},label={Text("Минуты или −1 навсегда")},singleLine=true)
                     val duration=minutes.trim().replace('−','-').toIntOrNull() ?: 0
                     Button(enabled=!busy && (duration == -1 || duration>0),onClick={confirm="ban:"+duration}){Text("Заблокировать на указанный срок")}
-                    if(actor=="sysadmin")OutlinedButton(enabled=!busy,onClick={confirm="erase"}){Text("Удалить сетевой аккаунт")}
+                    if(self.optBoolean("owner"))OutlinedButton(enabled=!busy,onClick={confirm="erase"}){Text("Удалить сетевой аккаунт")}
                     if(!blocked) {
                         Text("Временная блокировка")
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -340,11 +349,13 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
     }
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
         text={Text("@"+target?.username+" • "+when(confirm) {
+            "sysadmin:1" -> "Назначить @"+card?.optString("username")+" сисадмином L5? Будут доступны управление персоналом, наградами и магазином. Назначать других сисадминов может только владелец."
+            "sysadmin:0" -> "Снять права SYSADMIN с @"+card?.optString("username")+" и вернуть роль USER L1?"
             "erase" -> "Удалить сетевую запись, каналы и очередь? Ключ будет закрыт для новой регистрации. Локальные данные на телефоне останутся."
             "ban:-1" -> "Заблокировать навсегда?"
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
-            else -> if(confirm.startsWith("grantxp:"))"Начислить "+confirm.substringAfter(":")+" XP?" else if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
+            else -> if(confirm.startsWith("grantxp:"))"Начислить "+confirm.split(":")[1]+" XP для @"+card?.optString("username")+"?" else if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
         })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
         dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
 }

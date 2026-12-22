@@ -201,7 +201,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val earnedLevel=profileLevel(points?:0L,user)
     SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
-    val grants by store.grantTotal.collectAsState()
+    val grants by session.xp260.collectAsState()
     LaunchedEffect(store,historyRevision,grants) {
         runCatching { withContext(Dispatchers.IO){store.experience()} }.onSuccess { points=it }
     }
@@ -1657,7 +1657,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(tr("История обновлений"), color = White, fontWeight = FontWeight.SemiBold)
-                    Text("Последние 6 версий • журнал изменений", color = Muted, fontSize = 11.sp)
+                    Text("Все версии • журнал изменений", color = Muted, fontSize = 11.sp)
                 }
                 Icon(Icons.Default.ChevronRight, null, tint = White)
             }

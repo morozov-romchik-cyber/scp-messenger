@@ -328,13 +328,14 @@ internal class InternetTransport(
             request("poll")
         } else first
         require(status==200) { "Приём: " + response.optString("error", "HTTP $status") }
+        RelaySession.current()?.takeIf{it.uid==accountId}?.rewards260(response)
         if(response.optBoolean("lite")){
             if(store.clearBefore(response.optLong("wipe")))historyChanged=true
             canChain=response.optBoolean("ackNext")
             return consume(response.optJSONObject("item") ?: return false)
         }
         if(response.has("premiumEnd"))store.syncPremium(response.optLong("premiumEnd"))
-        store.updateGrants(response.optLong("granted"))
+
         sessions=response.optBoolean("sessionsSupported")
         supportsPrivacy=response.optBoolean("privacySupported")
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+(if(background)60000L else 12000L) else 0L

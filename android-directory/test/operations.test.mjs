@@ -103,6 +103,28 @@ test("temporary staff, restrictions, appeals and maintenance", async () => {
   assert.equal((await call(c,"poll")).status,503);
   now+=900001;
   assert.equal((await call(c,"poll")).status,200);
+  const grant="grantxp:100:"+"a".repeat(32);
+  assert.equal((await staff(a,a,grant)).body.granted,100);
+  assert.equal((await staff(a,a,grant)).body.granted,100);
+  assert.equal((await staff(a,c,grant)).status,409);
+  assert.equal((await staff(a,c,"grantxp:100:"+"b".repeat(32))).body.granted,615);
+  assert.equal((await call(c,"poll","","","lite")).body.granted,615);
+  const beforeC=(await staff(c,c,"foundation")).body.credits, beforeA=(await staff(a,a,"foundation")).body.credits;
+  const sc="credit:ccc:47:"+"f".repeat(32);
+  assert.equal((await staff(a,a,sc)).body.recipientCredits,beforeC+47);
+  assert.equal((await staff(a,a,sc)).body.recipientCredits,beforeC+47);
+  assert.equal((await call(c,"poll")).body.credits,beforeC+47);
+  assert.equal((await staff(a,a,"credit:aaa:80:"+"d".repeat(32))).body.credits,beforeA+80);
+  assert.equal((await staff(a,a,"sysadmin:0")).status,403);
+  assert.equal((await staff(c,b,"sysadmin:1")).status,403);
+  assert.equal((await staff(a,b,"sysadmin:1")).body.role,"sysadmin");
+  assert.equal((await staff(b,c,"sysadmin:1")).status,403);
+  assert.equal((await staff(b,a,"sysadmin:0")).status,403);
+  assert.equal((await staff(b,c,"grantxp:5")).body.granted,620);
+  assert.equal((await staff(b,b,"credit:ccc:3:"+"e".repeat(32))).body.recipientCredits,beforeC+50);
+  assert.equal((await staff(a,b,"sysadmin:0")).body.role,"user");
+  assert.equal((await staff(b,c,"grantxp:5")).status,403);
+  assert.equal((await staff(b,b,sc)).status,403);
 });
 
 import {metered} from "../src/meter.mjs";

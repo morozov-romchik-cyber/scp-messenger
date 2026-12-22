@@ -23,7 +23,7 @@ export function settings(rows){
 export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balance,removed,personnel,deny,result,ttl}){
  if(sender!==recipient)return deny();
  const [,op,...args]=data.split(":");
- const isRoot=sender===root, cfg=settings(rows);
+ const isRoot=rank===5, cfg=settings(rows);
  const invalid=()=>result({error:"sc_invalid"},400);
  const closed=()=>result({error:"sc_closed"},409);
  const missing=()=>result({error:"missing_staff"},404);

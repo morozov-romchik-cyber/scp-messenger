@@ -200,13 +200,6 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             END""")
     }
 
-    internal val grantTotal=kotlinx.coroutines.flow.MutableStateFlow(cards.getLong("granted-xp",0L))
-    @Synchronized internal fun updateGrants(total:Long){
-        if(total>grantTotal.value){
-            cards.edit().putLong("granted-xp",total).apply()
-            grantTotal.value=total
-        }
-    }
     private val missionStart=cards.getLong("missions-from",0L).takeIf{it>0} ?: (System.currentTimeMillis()/86400000L).also{cards.edit().putLong("missions-from",it).apply()}
     internal fun missionStats():List<Long>{
         val now=System.currentTimeMillis()/86400000L
@@ -219,7 +212,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return readableDatabase.rawQuery("""SELECT COALESCE(SUM(MIN(300,10+5*MIN(n,58)+CASE WHEN day<$missionStart THEN 0 WHEN n>=20 THEN 60 WHEN n>=10 THEN 30 WHEN n>=3 THEN 10 ELSE 0 END)),0)
             FROM (SELECT day,COUNT(*) AS n FROM activity_xp GROUP BY day)""",null).use { cursor ->
             cursor.moveToFirst()
-            cursor.getLong(0)+grantTotal.value
+            cursor.getLong(0)+cards.getLong("granted-xp",0L)
         }
     }
 

@@ -3,8 +3,8 @@ package com.scp.messenger
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +32,7 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
         UpdateNote(item.getInt("code"),item.getString("version"),item.getString("title"),
             (0 until changes.length()).map{changes.getString(it)})
     }
-    fun latest(list:List<UpdateNote>)=list.filterNot{it.code==241 || it.version.endsWith("-fix")}.sortedByDescending{it.code}.distinctBy{it.version}.take(6)
+    fun latest(list:List<UpdateNote>)=list.filterNot{it.code==241 || it.version.endsWith("-fix")}.sortedByDescending{it.code}.distinctBy{it.version}
     val local=remember(context){
         val bundled=runCatching{context.assets.open("update_history.json").bufferedReader().use{parse(JSONArray(it.readText()))}}.getOrDefault(emptyList())
         val cached=runCatching{parse(JSONArray(prefs.getString("latest","[]")?:"[]"))}.getOrDefault(emptyList())
@@ -43,19 +43,20 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
     LaunchedEffect(context){
         val fetched=withContext(Dispatchers.IO){
             runCatching{
-                val (status,response)=DirectoryClient().request("/v1/updates",null,65536)
+                val (status,response)=DirectoryClient().request("/v1/updates",null,262144)
                 check(status==200)
                 val items=response.getJSONArray("items")
                 val fresh=parse(items)
-                check(latest(fresh).size==6)
+                check(fresh.isNotEmpty())
                 if(fresh.maxOf{it.code}>=(local.maxOfOrNull{it.code}?:0))prefs.edit().putString("latest",items.toString()).apply()
                 fresh
             }.getOrNull()
         }
         if(fetched!=null)notes=latest(local+fetched)
-        source=if(fetched==null)"Сохранённые записи · сервер недоступен" else "Последние 6 версий"
+        source=if(fetched==null)"Сохранённые записи · сервер недоступен" else "Все записи · "+notes.size
     }
     AlertDialog(
+        modifier=Modifier.fillMaxWidth().widthIn(max=480.dp),
         onDismissRequest = onClose,
         containerColor = Color(0xFF111111),
         titleContentColor = Color.White,
@@ -67,8 +68,8 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                notes.forEach { note ->
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(notes,key={it.version}) { note ->
                     Column(Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(8.dp))
                         .border(1.dp, Color(0xFF444444), RoundedCornerShape(8.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
