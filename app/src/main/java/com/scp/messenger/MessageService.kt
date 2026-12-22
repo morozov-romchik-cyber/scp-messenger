@@ -18,6 +18,7 @@ internal object MessageAlerts {
     fun channels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel("incoming", "Сообщения", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel("calls253","Звонки",NotificationManager.IMPORTANCE_HIGH).apply{setSound(null,null)})
         nm.createNotificationChannel(NotificationChannel("sync", "Фоновый приём", NotificationManager.IMPORTANCE_LOW))
     }
     fun open(c: Context, peer: String? = null): PendingIntent {
@@ -31,18 +32,19 @@ internal object MessageAlerts {
     fun post(c: Context,id: String,peer: String,chat:String=peer,group:String?=null,call:Boolean=false) {
         if (RelaySession.current()?.uid != id) return
         val p = prefs(c,id)
-        if ((visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
+        if ((!call && visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val name = TrustedPeers(c,id).list().find { it.id == peer }?.username ?: return
+        val name = TrustedPeers(c,id).list().find { it.id == peer }?.username ?: peer.take(10)
         channels(c)
         val sender = RelaySession.current()?.view?.value?.profiles?.get(peer)?.name?.let {
             if (it.equals(name,true)) "@"+name else it+" (@"+name+")"
         } ?: "@"+name
-        val note = Notification.Builder(c,"incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
+        val note = Notification.Builder(c,if(call)"calls253" else "incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(group ?: sender).setContentText((if(call)"Входящий звонок от @" else "Новое сообщение от @")+name)
             .setCategory(if(call) Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
+            .setTimeoutAfter(if(call)75000L else 0L)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,chat)).build()
-        c.getSystemService(NotificationManager::class.java)?.notify(chat,1,note)
+        c.getSystemService(NotificationManager::class.java)?.notify(chat,if(call)253 else 1,note)
     }
     fun start(c: Context,id: String) {
         channels(c)
@@ -104,3 +106,4 @@ class MessageService : Service() {
         super.onDestroy()
     }
 }
+

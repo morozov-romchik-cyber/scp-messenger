@@ -41,6 +41,7 @@ internal object LiveCall {
     private var tone:android.media.ToneGenerator?=null
     private val writer=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private fun silence() {
+        appContext?.getSystemService(android.app.NotificationManager::class.java)?.cancel(peer,253)
         runCatching { ring?.stop() };ring=null
         runCatching { tone?.stopTone();tone?.release() };tone=null
     }
