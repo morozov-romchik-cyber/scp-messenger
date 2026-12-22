@@ -118,7 +118,7 @@ internal object LiveCall {
             val frames=received("video")
             main.post{
                 if(id==token){
-                    reception="Получено • звук "+audio/1024+" КБ"+(if(video)" • видео "+frames/1024+" КБ" else "")
+                    reception=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" с • Получено • звук "+audio/1024+" КБ"+(if(video)" • видео "+frames/1024+" КБ" else "")
                     main.postDelayed({monitor(token)},2000)
                 }
             }
@@ -290,6 +290,12 @@ internal object LiveCall {
                                     monitor(token)
                                 }
                             }
+                            if(!direct){
+                                connection?.setAudioPlayout(true)
+                                connection?.setAudioRecording(true)
+                                track?.setEnabled(!muted)
+                                manager?.let{ if(!it.isBluetoothScoOn && !it.isWiredHeadsetOn)it.isSpeakerphoneOn=loud }
+                            }
                             stage="Соединено"
                         }
                         PeerConnection.PeerConnectionState.DISCONNECTED -> if(started>0L){
@@ -316,7 +322,11 @@ internal object LiveCall {
             if(video && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
                 manager?.isSpeakerphoneOn=true;loud=true
             }
-            val audio=engine.createAudioSource(MediaConstraints())
+            val constraints=MediaConstraints().apply{
+                for(option in listOf("googEchoCancellation","googNoiseSuppression","googAutoGainControl"))
+                    optional.add(MediaConstraints.KeyValuePair(option,"true"))
+            }
+            val audio=engine.createAudioSource(constraints)
             source=audio
             val mic=engine.createAudioTrack("scp-mic",audio)
             track=mic
@@ -360,7 +370,10 @@ internal object LiveCall {
         if(stage!="Соединено" && sdp.type==SessionDescription.Type.OFFER)stage="Вызов…"
     }
     fun mute() { muted=!muted;track?.setEnabled(!muted) }
-    fun speaker() { loud=!loud;manager?.isSpeakerphoneOn=loud }
+    fun speaker() {
+        val audio=manager?:return
+        runCatching{audio.isSpeakerphoneOn=!loud;loud=audio.isSpeakerphoneOn}
+    }
     fun end(notify:Boolean=true) {
         silence()
         if(!direct && id.isNotEmpty() && (incoming || localSent)) {
