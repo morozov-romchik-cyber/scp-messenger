@@ -48,12 +48,12 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
     var showPrivacy by remember { mutableStateOf(false) }
     var privacyAccepted by remember { mutableStateOf(false) }
     val result = completed
-    DisposableEffect(result != null) {
+    DisposableEffect(result != null,recovering) {
         val window = (context as? android.app.Activity)?.window
         val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = ((window?.attributes?.flags ?: 0) and secure) != 0
-        if (result != null) window?.addFlags(secure)
-        onDispose { if (result != null && !alreadySecure) window?.clearFlags(secure) }
+        if (result != null || recovering) window?.addFlags(secure)
+        onDispose { if ((result != null || recovering) && !alreadySecure) window?.clearFlags(secure) }
     }
     var remaining by remember(result) { mutableStateOf(30) }
     fun finishRegistration() {
@@ -100,8 +100,8 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             Text("Прокрутите список, чтобы увидеть все 12 кодов.", color = Color(0xFFB8C0CC), fontSize = 11.sp)
             Button(onClick = { finishRegistration() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text(tr("Я СОХРАНИЛ КОДЫ")) }
         } else if (recovering) {
-            OutlinedTextField(recoveryCode, { recoveryCode = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Код восстановления")) }, singleLine = true, enabled = !busy && result == null)
-            Text("Введите новый пароль и один неиспользованный код.", color = Color.White)
+            OutlinedTextField(recoveryCode, { recoveryCode = it.trim() }, visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false), modifier = Modifier.fillMaxWidth(), label = { Text(tr("Код восстановления")) }, singleLine = true, enabled = !busy && result == null)
+            Text("Введите новый пароль и один неиспользованный код. Восстановление входа работает на исходном телефоне с сохранёнными данными приложения. После входа можно открыть копию переписки.", color = Color.White)
         } else if (register) {
             Text(if (DirectoryClient().configured) "Для глобального поиска никнейм и публичный ключ регистрируются в общем реестре. Пароль и коды восстановления не отправляются в реестр. Для обычной регистрации нужен интернет. Локальный @admin подтверждается отдельно." else "Аккаунт создаётся только на этом устройстве. Глобальная уникальность никнейма пока не проверяется.", color = Color(0xFFB8C0CC))
             OutlinedButton(onClick = { showPrivacy = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
@@ -137,6 +137,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
                     }
                     password = ""
                     recoveryCode = ""
+                    if(resetting)access(context,auth.user.getString("id")).edit().putBoolean("recovered259",true).apply()
                     if (auth.recoveryCodes.isNotEmpty() || !auth.warning.isNullOrBlank()) completed = origin to auth
                     else onAuthenticated(origin, auth)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }

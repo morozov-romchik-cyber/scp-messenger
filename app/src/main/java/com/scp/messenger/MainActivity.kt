@@ -212,6 +212,17 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
     CallWindow(context)
+    val recoveryPrefs=remember(session.uid){access(context,session.uid)}
+    var recovered259 by remember(session.uid){mutableStateOf(recoveryPrefs.getBoolean("recovered259",false))}
+    if(recovered259)AlertDialog(onDismissRequest={},title={Text("Доступ восстановлен")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            Text("Локальная история сохранена. Если записей не хватает, выберите зашифрованную копию.")
+            BackupPanel(session.uid,true)
+        }
+    },confirmButton={TextButton(onClick={
+        recoveryPrefs.edit().remove("recovered259").apply()
+        recovered259=false
+    }){Text("К чатам")}})
     val announcement by session.announcement.collectAsState()
     if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={ComplexAlert()},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }

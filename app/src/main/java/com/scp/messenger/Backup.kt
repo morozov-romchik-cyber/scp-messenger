@@ -27,7 +27,7 @@ private class Archive(password:String, salt:ByteArray) {
     }
 }
 
-private fun LocalStore.backup(out:DataOutputStream,password:String):Int {
+private fun LocalStore.backup(out:DataOutputStream,password:String,uid:String):Int {
     out.writeUTF("SCP-TEXT-1")
     val salt=ByteArray(32).also { SecureRandom().nextBytes(it) }
     out.write(salt)
@@ -39,6 +39,7 @@ private fun LocalStore.backup(out:DataOutputStream,password:String):Int {
         out.writeInt(data.size)
         out.write(data)
     }
+    val owner=PeerIdentity(uid).fingerprint
     val names=rooms().associate { it.id to it.title }
     var cursor=0L
     while(true) {
@@ -51,7 +52,7 @@ private fun LocalStore.backup(out:DataOutputStream,password:String):Int {
             val chat=names[m.peer] ?: if(m.peer=="local-favorites") "Избранное" else m.peer.take(12)
             val author=if(m.outgoing)"Я" else group?.getString("sender")?.take(12) ?: "Собеседник"
             val body=group?.getString("text") ?: m.body
-            frame(JSONObject().put("time",m.createdAt).put("key",m.peer+"/"+m.id)
+            frame(JSONObject().put("owner259",owner).put("mine259",m.outgoing).put("direct259",m.kind=="text").put("body259",if(m.kind=="text")m.body else "").put("time",m.createdAt).put("key",m.peer+"/"+m.id)
                 .put("text",if(m.peer=="local-favorites")body else "[$chat • $author]\n$body").toString().toByteArray())
             count++
         }
@@ -60,7 +61,9 @@ private fun LocalStore.backup(out:DataOutputStream,password:String):Int {
     return count
 }
 
-private fun LocalStore.restore(input:DataInputStream,password:String):Int {
+private fun LocalStore.restore(input:DataInputStream,password:String,uid:String,ctx:android.content.Context,originalChats:Boolean):Int {
+    val owner=PeerIdentity(uid).fingerprint
+    val contacts=TrustedPeers(ctx,uid).list().map{it.id}.toSet()
     require(input.readUTF()=="SCP-TEXT-1")
     val archive=Archive(password,ByteArray(32).also { input.readFully(it) })
     val db=writableDatabase
@@ -78,6 +81,13 @@ private fun LocalStore.restore(input:DataInputStream,password:String):Int {
             }
             val item=JSONObject(String(bytes,Charsets.UTF_8))
             val original=item.getString("key")
+            val peer=original.substringBefore("/")
+            if(originalChats && peer in contacts && item.optString("owner259")==owner && item.optBoolean("direct259")){
+                val mid=UUID.fromString(original.substringAfter("/")).toString()
+                val raw=item.getString("body259")
+                if(insert(LocalMessage(mid,peer,"[Из копии] "+raw,item.getBoolean("mine259"),item.getLong("time"),"saved",forwarded=true)))added++
+                continue
+            }
             val id=if(original.startsWith("local-favorites/")) UUID.fromString(original.substringAfter('/'))
                 else UUID.nameUUIDFromBytes(("scp-archive/"+original).toByteArray())
             if(insert(LocalMessage(id.toString(),"local-favorites",item.getString("text"),true,item.getLong("time"),"saved")))added++
@@ -87,13 +97,14 @@ private fun LocalStore.restore(input:DataInputStream,password:String):Int {
 }
 
 @Composable
-internal fun BackupPanel(uid:String) {
+internal fun BackupPanel(uid:String,recovery:Boolean=false) {
     val app=LocalContext.current.applicationContext
     val scope=rememberCoroutineScope()
     var password by remember(uid){ mutableStateOf("") }
     var busy by remember(uid){ mutableStateOf(false) }
     var status by remember(uid){ mutableStateOf("") }
-    var opened by remember(uid){ mutableStateOf(false) }
+    var opened by remember(uid){ mutableStateOf(recovery) }
+    var originalChats by remember(uid){mutableStateOf(false)}
     fun runArchive(uri:android.net.Uri?,export:Boolean) {
         val session=RelaySession.current()?.takeIf { it.uid==uid }
         if(uri==null || busy)return
@@ -107,11 +118,11 @@ internal fun BackupPanel(uid:String) {
                 val count=withContext(Dispatchers.IO) {
                     LocalStore(app,session.dbKey).use { db ->
                         val resolver=app.contentResolver
-                        if(export) DataOutputStream(checkNotNull(resolver.openOutputStream(uri,"wt")).buffered()).use { db.backup(it,secret) }
-                        else DataInputStream(checkNotNull(resolver.openInputStream(uri)).buffered()).use { db.restore(it,secret) }
+                        if(export) DataOutputStream(checkNotNull(resolver.openOutputStream(uri,"wt")).buffered()).use { db.backup(it,secret,uid) }
+                        else DataInputStream(checkNotNull(resolver.openInputStream(uri)).buffered()).use { db.restore(it,secret,uid,app,originalChats) }
                     }
                 }
-                status=if(export)"Сохранено сообщений — $count" else "Добавлено в «Избранное» — $count"
+                status=if(export)"Сохранено сообщений — $count" else "Восстановлено записей — $count"
             } catch(e:Exception) { status=if(export)"Не удалось записать копию" else "Проверьте пароль и целостность файла" }
             finally { busy=false }
         }
@@ -120,9 +131,10 @@ internal fun BackupPanel(uid:String) {
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { runArchive(it,false) }
     TextButton(enabled=!busy,onClick={opened=!opened;password=""}) { Text("Резервная копия переписки") }
     if(opened) {
-        Text("Тексты личных и групповых чатов и избранное. Без вложений и ключей аккаунта. Импорт добавляет записи в «Избранное». Сохраните пароль отдельно.")
+        Text("Тексты личных и групповых чатов и избранное. Без вложений и ключей аккаунта. По умолчанию записи попадут в Избранное. Для новых копий на исходном устройстве можно вернуть личные сообщения известных контактов в чаты с пометкой «Из копии».")
+        TextButton(enabled=!busy,onClick={originalChats=!originalChats}){Text(if(originalChats)"✓ Вернуть личные сообщения в чаты" else "○ Вернуть личные сообщения в чаты")}
         OutlinedTextField(password,{password=it},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),label={Text("Пароль от 12 символов")})
-        TextButton(enabled=!busy && password.length>=12,onClick={save.launch("SCP-history.scp")}) { Text("Сохранить копию") }
+        if(!recovery)TextButton(enabled=!busy && password.length>=12,onClick={save.launch("SCP-history.scp")}) { Text("Сохранить копию") }
         TextButton(enabled=!busy && password.length>=12,onClick={open.launch(arrayOf("*/*"))}) { Text("Восстановить") }
         Text(status)
     }
