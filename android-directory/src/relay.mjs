@@ -470,7 +470,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           try{body=new TextDecoder("utf-8",{fatal:true}).decode(bytes(act.slice(chat?3:7).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{}
           if(!body||body.length>200)return result({error:"invalid"},400);
         }
-        const moderation=checkDiscussion(sql,arg,sender,now,body);
+        const moderation=checkDiscussion(sql,arg,sender,now,body,!!body&&owns(arg),!!body&&!!(flags(arg)&2));
         if(moderation.kind==="ban")return result({moderation,comments:[]});
         if(body&&!moderation.rejected){
           const policy=rules(arg);

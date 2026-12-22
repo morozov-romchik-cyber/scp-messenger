@@ -54,6 +54,18 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     OutlinedButton(onClick={if(opened)opened=false else load(null)},enabled=!busy){Text("Бот-модератор")}
     if(opened){
         Text(if(selected.isEmpty())"Бот отключён" else "Подключён @$selected")
+        var journal by remember(feed){mutableStateOf<JSONArray?>(null)}
+        OutlinedButton(enabled=!busy,onClick={
+            busy=true
+            scope.launch{
+                try{journal=withContext(Dispatchers.IO){requestBot(uid,"history","",JSONObject().put("feed",feed)).getJSONArray("items")}}
+                catch(e:Exception){notice=e.message.orEmpty()}
+                finally{busy=false}
+            }
+        }){Icon(Icons.Default.History,null);Text(" Журнал наказаний")}
+        journal?.let{events->ModJournal(events){journal=null}}
+        Text("Команды владельца в чате канала",style=MaterialTheme.typography.titleSmall)
+        Text("/warn @имя  ·  /unban @имя\n/mute @имя 60  ·  /ban @имя 1440\nСрок в минутах. Без срока мут длится час, бан действует до снятия. /unban также сбрасывает предупреждения.",fontSize=13.sp)
         var pardon by remember(feed){mutableStateOf("")}
         BotField("@имя участника",pardon,33){pardon=it}
         TextButton(enabled=!busy&&pardon.trim().removePrefix("@").matches(Regex("[a-zA-Z0-9_]{3,32}")),onClick={
@@ -222,7 +234,27 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                 val durationOk=duration in (if(ban)0 else 1)..525600
                 OutlinedCard(Modifier.fillMaxWidth().animateContentSize()){
                     Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                        Text("После 3 предупреждений",style=MaterialTheme.typography.titleMedium)
+                        Text("Защита обсуждений",style=MaterialTheme.typography.titleMedium)
+                        for((key,label,hint) in listOf(
+                            Triple("spam","Повторы","Третье совпадение за 30 секунд"),
+                            Triple("flood","Антифлуд","Больше 5 сообщений за 10 секунд"),
+                            Triple("raid","Защита от рейдов","От 5 вступлений за минуту · новички временно только читают"),
+                            Triple("links","Ссылки","Веб-адреса и домены"),
+                            Triple("ads","Реклама","Типовые рекламные фразы. Другие добавьте в стоп-слова."),
+                            Triple("exempt","Исключения","Владелец и помощники с правом управления публикациями")
+                        )){
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                Column(Modifier.weight(1f).padding(end=8.dp)){
+                                    Text(label,style=MaterialTheme.typography.titleSmall)
+                                    Text(hint,fontSize=12.sp,lineHeight=16.sp,color=Color(0xff9daec1))
+                                }
+                                Switch(config.optBoolean(key,key=="exempt"),{change(key,it)})
+                            }
+                        }
+                        HorizontalDivider()
+                        val threshold=config.optInt("limit",3)
+                        Text("Порог предупреждений · $threshold",style=MaterialTheme.typography.titleMedium)
+                        Slider(value=threshold.toFloat(),onValueChange={change("limit",Math.round(it))},valueRange=1f..10f,steps=8)
                         Text("Каждое сообщение со стоп-словом удаляется до публикации. Чат и комментарии одного канала имеют общий счётчик.",fontSize=13.sp)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             FilterChip(!ban,{change("penalty","mute");if(duration==0)change("minutes",60)},{Text("Мут")})
@@ -372,6 +404,37 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                     Text("@$h · "+if(entry.optBoolean("mine"))"Ваш бот" else "Бот",fontSize=13.sp,color=Color(0xff94bbe0))
                 }
                 Icon(Icons.Default.ChevronRight,"Открыть бота")
+            }
+        }
+    }
+}
+
+@Composable private fun ModJournal(events:JSONArray,close:()->Unit){
+    val format=remember{java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault())}
+    ChatWindow(close){
+        Column(Modifier.fillMaxSize().padding(horizontal=14.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=close){Icon(Icons.Default.ArrowBack,"Назад")}
+                Text("Журнал наказаний",style=MaterialTheme.typography.titleLarge)
+            }
+            Text("Последние 100 действий · без текста сообщений",fontSize=13.sp,color=Color(0xff9daec1))
+            if(events.length()==0)Text("Нарушений пока нет",Modifier.padding(18.dp))
+            LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                items(events.length()){i->
+                    val item=events.getJSONObject(i)
+                    val kind=item.optString("kind")
+                    val count=item.optInt("strikes")
+                    val until=item.optLong("until_ms")
+                    val title=when(kind){"mute"->"Мут";"ban"->"Бан";else->if(count>0)"Предупреждение №$count" else "Снятие ограничений"}
+                    val actor=if(item.isNull("actor"))"Бот" else "@"+item.optString("actor")
+                    val name=if(item.isNull("username"))"Участник" else "@"+item.optString("username")
+                    Column(Modifier.fillMaxWidth().background(Color(0xff151d26),RoundedCornerShape(16.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text("$name · $title",color=if(kind.isNotEmpty())Color(0xffffa19a) else Color(0xffacd3fc))
+                        Text(item.optString("reason"),color=Color.White)
+                        if(kind.isNotEmpty())Text(if(until==0L)"Бессрочно" else "До "+format.format(java.util.Date(until)),fontSize=13.sp,color=Color.LightGray)
+                        Text(actor+" · "+format.format(java.util.Date(item.optLong("stamp"))),fontSize=12.sp,color=Color(0xff9daec1))
+                    }
+                }
             }
         }
     }

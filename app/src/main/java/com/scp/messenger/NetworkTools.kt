@@ -684,6 +684,8 @@ internal fun banLabel(until:Long)=when(until){
     var comments by remember(pid){mutableStateOf(emptyList<JSONObject>())}
     var moderation by remember(feed){mutableStateOf(JSONObject())}
     val strikes=moderation.optInt("strikes")
+    val threshold=moderation.optInt("limit",3).coerceIn(1,10)
+    val modNote=moderation.optString("notice")
     val restriction=moderation.optString("kind","")
     val drafts=remember{mutableStateMapOf<Long,String>()}
     val draft=drafts[pid].orEmpty()
@@ -738,21 +740,22 @@ internal fun banLabel(until:Long)=when(until){
             }else if(initial!=0L)TextButton(enabled=!pending,onClick={pid=initial;quote=source}){Text("К исходной публикации")}
             if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotEmpty())Text(error,Modifier.padding(12.dp),color=Color(0xffffa5a5))
+            if(modNote.isNotBlank())Text(modNote,Modifier.fillMaxWidth().background(Color(0xff17293b)).padding(12.dp),color=Color(0xffb7d8f9))
             androidx.compose.animation.AnimatedVisibility(visible=strikes>0){
-                val accent=if(strikes<3)Color(0xffffc675) else Color(0xffff9292)
+                val accent=if(strikes<threshold)Color(0xffffc675) else Color(0xffff9292)
                 Column(Modifier.fillMaxWidth().padding(10.dp).background(Color(0xff211e22),RoundedCornerShape(16.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    Text("Бот-модератор  ·  Предупреждения $strikes/3",color=accent,fontWeight=FontWeight.Bold)
+                    Text("Бот-модератор  ·  Предупреждения $strikes/$threshold",color=accent,fontWeight=FontWeight.Bold)
                     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                        repeat(3){Box(Modifier.weight(1f).height(4.dp).background(if(it<strikes)accent else Color.DarkGray,RoundedCornerShape(3.dp)))}
+                        repeat(threshold){Box(Modifier.weight(1f).height(4.dp).background(if(it<strikes)accent else Color.DarkGray,RoundedCornerShape(3.dp)))}
                     }
                     val until=moderation.optLong("until_ms")
                     val expiry=if(until>0)"до "+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(until)) else "бессрочно"
                     Text(when(restriction){
                         "mute"->"Мут $expiry · доступно только чтение"
                         "ban"->"Бан в обсуждении $expiry"
-                        else->"Стоп-слово · до ограничения осталось ${3-strikes}"
+                        else->moderation.optString("reason","Предупреждение")+" · до ограничения осталось ${(threshold-strikes).coerceAtLeast(1)}"
                     },fontSize=13.sp,color=Color.White)
-                    if(moderation.optBoolean("rejected"))Text("Сообщение удалено до публикации",color=accent,fontSize=12.sp)
+                    if(modNote.isBlank()&&moderation.optBoolean("rejected"))Text("Сообщение удалено до публикации",color=accent,fontSize=12.sp)
                 }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xff111923),Color(0xff090b10)))),state=scroll,reverseLayout=true,contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

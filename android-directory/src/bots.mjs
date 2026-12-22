@@ -1,5 +1,8 @@
 // Bot identities use a separate namespace from directory keys and staff roles.
 export function initBots(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS mod_log(feed TEXT,person TEXT,actor TEXT,reason TEXT,strikes INTEGER,kind TEXT,until_ms INTEGER,stamp INTEGER)");
+ sql.exec("CREATE INDEX IF NOT EXISTS mod_feed ON mod_log(feed,stamp)");
+ sql.exec("CREATE TABLE IF NOT EXISTS mod_rate(feed TEXT,person TEXT,recent TEXT,PRIMARY KEY(feed,person))");
  sql.exec("CREATE TABLE IF NOT EXISTS bot_strikes(feed TEXT,person TEXT,strikes INTEGER,kind TEXT,until_ms INTEGER,PRIMARY KEY(feed,person))");
  sql.exec("CREATE TABLE IF NOT EXISTS bots(handle TEXT PRIMARY KEY,owner TEXT NOT NULL,config TEXT NOT NULL,secret TEXT UNIQUE,revision INTEGER NOT NULL)");
  sql.exec("CREATE INDEX IF NOT EXISTS bot_owner ON bots(owner)");
@@ -30,7 +33,9 @@ function parseConfig(c){
  if(!c.words.every(w=>valid(w,32)&&norm(w)))return;
  const penalty=c.penalty??"mute",minutes=c.minutes??60;
  if(!["mute","ban"].includes(penalty)||!Number.isInteger(minutes)||minutes>525600||minutes<(penalty==="ban"?0:1))return;
- const config=JSON.stringify({penalty,minutes,title:c.title.trim(),welcome:c.welcome.trim(),fallback:c.fallback.trim(),rules,words:c.words.map(norm),external:c.external===true});
+ const limit=c.limit??3;
+ if(!Number.isInteger(limit)||limit<1||limit>10)return;
+ const config=JSON.stringify({limit,spam:c.spam===true,flood:c.flood===true,raid:c.raid===true,links:c.links===true,ads:c.ads===true,exempt:c.exempt!==false,penalty,minutes,title:c.title.trim(),welcome:c.welcome.trim(),fallback:c.fallback.trim(),rules,words:c.words.map(norm),external:c.external===true});
  if(new TextEncoder().encode(config).length<=10000)return config;
 }
 const get=(sql,q,...args)=>sql.exec(q,...args).toArray()[0];
@@ -50,20 +55,73 @@ export function moderated(sql,feed,text){
  const b=channelBot(sql,feed);
  return b?.words.some(word=>norm(text).includes(word));
 }
-export function checkDiscussion(sql,feed,person,now,text){
- const prev=get(sql,"SELECT strikes,kind,until_ms FROM bot_strikes WHERE feed=? AND person=?",feed,person);
- if(prev?.kind){
-   if(!prev.until_ms||prev.until_ms>now)return {...prev,rejected:!!text};
+function audit(sql,feed,person,actor,reason,strikes,kind,until,now){
+ sql.exec("INSERT INTO mod_log VALUES(?,?,?,?,?,?,?,?)",feed,person,actor,reason,strikes,kind,until,now);
+ sql.exec("DELETE FROM mod_log WHERE rowid IN (SELECT rowid FROM mod_log WHERE feed=? ORDER BY stamp DESC,rowid DESC LIMIT -1 OFFSET 100)",feed);
+}
+function clearPenalty(sql,feed,person,actor,now){
+ sql.exec("DELETE FROM bot_strikes WHERE feed=? AND person=?",feed,person);
+ const cleared=get(sql,"SELECT changes() n").n>0;
+ sql.exec("DELETE FROM mod_rate WHERE feed=? AND person=?",feed,person);
+ if(cleared)audit(sql,feed,person,actor,"Ограничения сняты",0,"",0,now);
+ return cleared;
+}
+function current(sql,feed,person,now){
+ const row=get(sql,"SELECT strikes,kind,until_ms FROM bot_strikes WHERE feed=? AND person=?",feed,person);
+ if(row?.kind&&row.until_ms&&row.until_ms<=now){
    sql.exec("DELETE FROM bot_strikes WHERE feed=? AND person=?",feed,person);
+   return {strikes:0};
  }
- const count=prev?.kind?0:(prev?.strikes||0);
- if(!text)return {strikes:count};
- const bot=channelBot(sql,feed);
- if(!bot?.words.some(w=>norm(text).includes(w)))return {strikes:count};
- const strikes=count+1,kind=strikes===3?(bot.penalty||"mute"):"";
- const mins=bot.minutes??60,until_ms=kind&&mins?now+mins*60000:0;
+ return row||{strikes:0};
+}
+function strike(sql,feed,person,actor,now,bot,reason,forced="",minutes=bot.minutes??60){
+ const before=current(sql,feed,person,now),limit=bot.limit??3;
+ if(before.kind)return {...before,limit,rejected:true,notice:"Участник уже ограничен"};
+ const strikes=forced?limit:Math.min(limit,before.strikes+1);
+ const kind=forced||(strikes>=limit?(bot.penalty||"mute"):"");
+ const until_ms=kind&&minutes?now+minutes*60000:0;
  sql.exec("INSERT OR REPLACE INTO bot_strikes VALUES(?,?,?,?,?)",feed,person,strikes,kind,until_ms);
- return {strikes,kind,until_ms,rejected:true};
+ audit(sql,feed,person,actor,reason,strikes,kind,until_ms,now);
+ return {strikes,limit,kind,until_ms,rejected:true,reason};
+}
+export function checkDiscussion(sql,feed,person,now,text,owner=false,editor=false){
+ const prev=current(sql,feed,person,now);
+ if(prev.kind)return {...prev,rejected:!!text,limit:prev.strikes};
+ if(!text&&!prev.strikes)return prev;
+ const bot=channelBot(sql,feed);
+ const state={...prev,limit:bot?.limit??3};
+ if(!text)return state;
+ if(/^\/(warn|mute|ban|unban)(?:\s|$)/i.test(text)){
+   const stop=notice=>({...state,rejected:true,notice});
+   if(!owner)return stop("Команды доступны только владельцу канала");
+   if(!bot)return stop("Сначала подключите бота-модератора");
+   const m=/^\/(warn|mute|ban|unban)\s+@?(\w{3,32})(?:\s+(\d{1,6}))?$/i.exec(text);
+   if(!m)return stop("Пример команды /mute @username 60");
+   const cmd=m[1].toLowerCase(),minutes=Number(m[3]??(cmd==="ban"?0:60));
+   if(minutes>525600||(cmd==="mute"&&!minutes)||(m[3]&&["warn","unban"].includes(cmd)))return stop("Укажите корректный срок в минутах");
+   const target=get(sql,"SELECT fingerprint id FROM names JOIN subscribers ON owner=fingerprint WHERE feed=? AND username=? COLLATE NOCASE",feed,m[2])?.id;
+   if(!target)return stop("Участник не найден");
+   if(cmd==="unban")return stop(clearPenalty(sql,feed,target,person,now)?"Ограничения сняты":"Нет ограничений");
+   if(person===target||(bot.exempt!==false&&get(sql,"SELECT 1 FROM editors LEFT JOIN privileges USING(feed,person) WHERE feed=? AND person=? AND (coalesce(flags,3) & 2)<>0",feed,target)))return stop("Нельзя ограничить администратора");
+   const r=strike(sql,feed,target,person,now,bot,"/"+cmd,cmd==="warn"?"":cmd,cmd==="warn"?(bot.minutes??60):minutes);
+   return stop(r.notice||("@"+m[2]+" · "+(r.kind==="mute"?"Мут":r.kind==="ban"?"Бан":"Предупреждение "+r.strikes+"/"+r.limit)));
+ }
+ if(!bot||((owner||editor)&&bot.exempt!==false))return state;
+ if(bot.raid&&get(sql,"SELECT 1 FROM arrivals WHERE feed=? AND person=? AND stamp>? AND (SELECT count(*) FROM arrivals WHERE feed=? AND stamp>?)>=5",feed,person,now-60000,feed,now-60000))
+   return {...state,rejected:true,notice:"Защита от рейда · повторите отправку через минуту"};
+ const clean=norm(text).replace(/[\u200b-\u200f\ufeff]/gu,"");
+ let reason=bot.words.some(w=>clean.includes(w))?"Стоп-слово":
+   bot.links&&/(?:https?:\/\/|www\.|(?:[\p{L}\d-]+\.)+(?:[a-z]{2,24}|рф)(?![\p{L}\d]))/u.test(clean)?"Ссылка":
+   bot.ads&&/(?:быстрый заработок|заработок без вложений|подпишись на мой канал|купить рекламу|промокод на скидку|easy money)/u.test(clean)?"Реклама":"";
+ if(!reason&&(bot.flood||bot.spam)){
+   const recent=JSON.parse(get(sql,"SELECT recent FROM mod_rate WHERE feed=? AND person=?",feed,person)?.recent||"[]").filter(([t])=>t>now-30000);
+   let tag=0;
+   for(let i=0;i<clean.length;i++)tag=(Math.imul(tag,31)+clean.charCodeAt(i))|0;
+   if(bot.spam&&recent.filter(([,v])=>v===tag).length>=2)reason="Повтор сообщения";
+   else if(bot.flood&&recent.filter(([t])=>t>now-10000).length>=5)reason="Флуд";
+   if(!reason)sql.exec("INSERT OR REPLACE INTO mod_rate VALUES(?,?,?)",feed,person,JSON.stringify([...recent,[now,tag]].slice(-30)));
+ }
+ return reason?strike(sql,feed,person,null,now,bot,reason):state;
 }
 function save(sql,b,c,rev){
  const value=parseConfig(c);
@@ -88,12 +146,13 @@ export function botStaff(sql,user,encoded,now){
    return ok({items});
  }
  if(op==="mine")return ok({items:sql.exec("SELECT handle,config FROM bots WHERE owner=? ORDER BY handle",user).toArray().map(b=>({handle:b.handle,title:JSON.parse(b.config).title}))});
- if(op==="bind"||op==="binding"||op==="forgive"){
+ if(op==="bind"||op==="binding"||op==="forgive"||op==="history"){
    if(typeof feed!=="string"||!get(sql,"SELECT 1 FROM feeds WHERE id=? AND owner=?",feed,user))return fail("forbidden",403);
+   if(op==="history")return ok({items:sql.exec("SELECT m.reason,m.kind,m.strikes,m.stamp,m.until_ms,n.username,a.username actor FROM mod_log m LEFT JOIN names n ON n.fingerprint=m.person LEFT JOIN names a ON a.fingerprint=m.actor WHERE m.feed=? ORDER BY m.stamp DESC,m.rowid DESC LIMIT 100",feed).toArray()});
    if(op==="forgive"){
      if(typeof handle!=="string"||!/^\w{3,32}$/.test(handle))return fail();
-     sql.exec("DELETE FROM bot_strikes WHERE feed=? AND person=(SELECT fingerprint FROM names WHERE username=? COLLATE NOCASE)",feed,handle);
-     return ok({cleared:get(sql,"SELECT changes() n").n>0});
+     const id=get(sql,"SELECT fingerprint id FROM names WHERE username=? COLLATE NOCASE",handle)?.id;
+     return ok({cleared:!!id&&clearPenalty(sql,feed,id,user,now)});
    }
    if(op==="binding")return ok({handle:channelBot(sql,feed)?.handle||""});
    if(handle===""){sql.exec("DELETE FROM bot_channels WHERE feed=?",feed);return ok({handle})}
