@@ -236,10 +236,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    DisposableEffect(selectedChat?.id) {
-        MessageAlerts.openPeer = selectedChat?.id
-        selectedChat?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id,1) }
-        onDispose { MessageAlerts.openPeer = null }
+    var resumed600 by remember{mutableStateOf(MessageAlerts.resumed)}
+    var unread600 by remember(session.uid){mutableStateOf(emptyMap<String,Int>())}
+    LaunchedEffect(historyRevision,selectedChat?.id,resumed600){
+        if(resumed600 && selectedChat==null)withContext(Dispatchers.IO){runCatching{store.unread600()}}.onSuccess{unread600=it}
     }
     var recordMode by remember { mutableStateOf(1) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
@@ -470,8 +470,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> MessageAlerts.resumed = true
-                Lifecycle.Event.ON_PAUSE -> MessageAlerts.resumed = false
+                Lifecycle.Event.ON_RESUME -> {MessageAlerts.resumed=true;resumed600=true}
+                Lifecycle.Event.ON_PAUSE -> {MessageAlerts.resumed=false;resumed600=false}
                 Lifecycle.Event.ON_START -> start()
                 Lifecycle.Event.ON_STOP -> stop()
                 else -> Unit
@@ -692,6 +692,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     if(activeChatId!=null && LockedChat(session.uid,deck.key){
         selectedChat=null;profileTarget=null;actionItem=null;message="";selectionIds=emptySet();replyItem=null;editingItem=null
     })return
+    DisposableEffect(selectedChat?.id) {
+        MessageAlerts.openPeer = selectedChat?.id
+        selectedChat?.let { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(it.id,1) }
+        onDispose { MessageAlerts.openPeer = null }
+    }
     if(activeChatId!=null && deck.page=="pinlock")PinForm(session.uid,deck.key,true,{deck.page="";historyRevision++},{deck.page=""})
     var options by remember{mutableIntStateOf(0)}
     var revisionLook by remember{mutableIntStateOf(0)}
@@ -942,6 +947,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         MemberStatus(session.uid,peer.username,peer.id,online,
                                             bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
                                     }
+                                    val count600=unread600[peer.id]?:0
+                                    if(tab==0 && count600>0 && !pinSet(context,session.uid,"d-"+peer.id)){
+                                        Text(if(count600>99)"99+" else count600.toString(),Modifier.background(MaterialTheme.colorScheme.primary,CircleShape).padding(horizontal=8.dp,vertical=4.dp),color=Color.Black,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                                    }
                                     if(tab==0)IconButton(onClick={organizing=peer.id}){
                                         if(shelves.getBoolean("pin-"+peer.id,false))Text("📌") else Icon(Icons.Default.MoreVert,"Папка и закрепление")
                                     }
@@ -1057,8 +1066,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
                 val individual=ConversationTools(session.uid,chat.id,sent,false,deck){n->scope.launch{listState.scrollToItem(n)}}
-                LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, transport) {
-                    if (selectedChat?.id != chat.id || transport == null || chat.id == FAVORITES_ID) return@LaunchedEffect
+                LaunchedEffect(listState, chat.id, selectedChat?.id, historyRevision, resumed600) {
+                    if (selectedChat?.id != chat.id || !resumed600 || chat.id == FAVORITES_ID) return@LaunchedEffect
                     androidx.compose.runtime.snapshotFlow {
                         listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
                     }.collect { ids ->
