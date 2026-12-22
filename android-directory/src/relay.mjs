@@ -983,9 +983,16 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
-   const online=accepted.filter(peer=>peer!==root && sql.exec("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",peer,now).toArray().length>0);
+   // Only lookup accepted peers or existing outgoing requests. Never disclose presence to pending contacts.
+   const peers400=[...new Set([...accepted,...outgoing.map(x=>x.fingerprint)])].filter(peer=>peer!==root);
+   const statuses400=peers400.length?sql.exec(`SELECT j.value AS peer,p.expires,u.blocked,s.until_ms
+      FROM json_each(?) j LEFT JOIN relay_presence p ON p.owner=j.value
+      LEFT JOIN personnel u ON u.fingerprint=j.value
+      LEFT JOIN suspensions s ON s.owner=j.value`,JSON.stringify(peers400)).toArray():[];
+   const visible400=new Set(statuses400.filter(p=>!p.blocked&&p.expires>now).map(p=>p.peer));
+   const online=accepted.filter(peer=>visible400.has(peer));
    const bans={};
-   for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
+   for(const p of statuses400)if(p.blocked)bans[p.peer]=p.until_ms??-1;
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
    const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
    return result({credits:credits260(sender),premiumEnd:premiumEnd(sql,sender),sessionsSupported:true,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});

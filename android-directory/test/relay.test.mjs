@@ -6,7 +6,9 @@ import { initRelay, handleRelay, relayPayload } from "../src/relay.mjs";
 
 test("authenticated invitations, consent-scoped presence, offline relay and removal", async () => {
   const db = new DatabaseSync(":memory:");
+  let queries400=0;
   const sql = { exec(q,...args) {
+    queries400++;
     const stmt = db.prepare(q);
     const rows = stmt.columns().length ? stmt.all(...args) : (stmt.run(...args),[]);
     return {toArray:()=>rows};
@@ -107,5 +109,23 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   assert.equal(chained.body.item.id,last);
   assert.equal((await poll(a)).item.id,last);
   assert.equal((await call(a,"ackNext",c.id,last)).body.item,null);
+  queries400=0;
+  await poll(a);
+  const baseline=queries400;
+  const ids=Array.from({length:100},(_,i)=>createHash("sha256").update("contact"+i).digest("hex"));
+  for(const [i,id] of ids.entries()){
+    sql.exec("INSERT INTO names VALUES(?,?,?)","contact"+i,id,"test");
+    sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",a.id,id,i===99?"pending":"accepted",now+50000);
+    sql.exec("INSERT INTO relay_presence VALUES(?,?)",id,now+50000);
+  }
+  sql.exec("INSERT INTO personnel VALUES(?,?,?,?)",ids[0],"user",1,1);
+  queries400=0;
+  const full=await poll(a);
+  console.log("Poll SQL counts",baseline,queries400);
+  assert.ok(queries400<=baseline+1);
+  assert.equal(full.bans[ids[0]],-1);
+  assert.equal(full.online.filter(x=>ids.includes(x)).length,98);
+  assert.ok(!full.online.includes(ids[99]));
   db.close();
 });
+
