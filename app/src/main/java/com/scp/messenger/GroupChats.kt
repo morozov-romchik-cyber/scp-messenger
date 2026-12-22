@@ -31,10 +31,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 
-/** Membership is immutable. A different roster is a different conversation. */
+/** Legacy rooms retain roster-based identity. New rooms bind the owner and seed. */
 internal data class Room(val title:String,val seed:String,val members:List<String>,val created:Long=0,val firstSeen:Long=0,
-    val display:String=title,val avatar:String="",val stamp:Long=0,val editor:String="") {
+    val display:String=title,val avatar:String="",val stamp:Long=0,val editor:String="",val owner:String="",val rules:Rules242=Rules242(),val topic:String=general242) {
     init {
+        require(owner.isEmpty() || owner in members)
+        require(topic.length in 1..32 && rules.topics.size in 1..16 && general242 in rules.topics)
+        require(rules.topics.all{it.length in 1..32} && rules.log.size<=30 && rules.waiting.size<=32)
         require(display.isNotBlank() && display.length<=48 && display.none{it.isISOControl()})
         require(avatar.length<=8000 && avatar.matches(Regex("[a-zA-Z0-9_-]*")))
         require(title.length in 1..48 && title.none { it.isISOControl() })
@@ -43,13 +46,13 @@ internal data class Room(val title:String,val seed:String,val members:List<Strin
         require(members.all { it.matches(Regex("[a-f0-9]{64}")) })
     }
     val id="room-"+MessageDigest.getInstance("SHA-256").digest(
-        ("room-v1\n"+seed+"\n"+title+"\n"+members.joinToString(",")).toByteArray()
+        (if(owner.isBlank())"room-v1\n"+seed+"\n"+title+"\n"+members.joinToString(",") else "room-v2\n"+owner+"\n"+seed+"\n"+title).toByteArray()
     ).joinToString("") { "%02x".format(it.toInt() and 255) }
-    fun details()=encode().put("display",display).put("avatar",avatar).put("stamp",stamp).put("editor",editor)
-    fun encode()=JSONObject().put("title",title).put("created",created).put("seed",seed).put("members",members.joinToString(","))
+    fun details()=encode().put("rules242",rules.json()).put("display",display).put("avatar",avatar).put("stamp",stamp).put("editor",editor)
+    fun encode()=JSONObject().put("title",title).put("created",created).put("seed",seed).put("members",members.joinToString(",")).put("owner242",owner).put("topic242",topic).put("policyVersion",rules.version)
     companion object {
         fun parse(json:JSONObject)=Room(json.getString("title"),json.getString("seed"),json.getString("members").split(","),json.optLong("created"),
-            display=json.optString("display",json.getString("title")),avatar=json.optString("avatar"),stamp=json.optLong("stamp"),editor=json.optString("editor"))
+            display=json.optString("display",json.getString("title")),avatar=json.optString("avatar"),stamp=json.optLong("stamp"),editor=json.optString("editor"),owner=json.optString("owner242"),rules=Rules242.parse(json.optJSONObject("rules242")),topic=json.optString("topic242",general242))
     }
 }
 
@@ -62,7 +65,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     var room by remember { mutableStateOf<Room?>(null) }
     var draft by remember { mutableStateOf("") }
     var rooms by remember { mutableStateOf(emptyList<Room>()) }
-    var rows by remember { mutableStateOf(emptyList<LocalMessage>()) }
+    var allRows by remember { mutableStateOf(emptyList<LocalMessage>()) }
     var me by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf("") }
@@ -73,7 +76,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     LaunchedEffect(revision,room,refresh,open) {
         val current=room
         val data=withContext(Dispatchers.IO) { runCatching { store.rooms() to (current?.let { store.history(it.id) } ?: emptyList()) } }
-        data.onSuccess { rooms=it.first;rows=it.second;room=rooms.find{g->g.id==room?.id} ?: room }.onFailure { failure="Не удалось прочитать группы" }
+        data.onSuccess { rooms=it.first;allRows=it.second;room=rooms.find{g->g.id==room?.id} ?: room }.onFailure { failure="Не удалось прочитать группы" }
     }
     val fromNotification=MessageAlerts.groupTap.value
     LaunchedEffect(fromNotification,rooms) {
@@ -86,9 +89,12 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         TerminalKey("01  //  COMMS","Группы · "+rooms.size,Modifier.weight(1f)){open=true}
     }
     if(!open)return
-    val current=room
+    var topic by remember(room?.id){mutableStateOf(general242)}
+    val current=room?.copy(topic=topic)
+    val topicDrafts=remember(current?.id){mutableStateMapOf<String,String>()}
+    val rows=remember(allRows,topic){allRows.filter{JSONObject(it.body).optString("topic242",general242)==topic}}
     fun back() {
-        if(current!=null) { room=null;refresh++;draft="";rows=emptyList() }
+        if(current!=null) { room=null;refresh++;draft="";allRows=emptyList() }
         else if(creating) creating=false else open=false
         failure=""
     }
@@ -98,11 +104,29 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         if(!creating) {
             AlertDialog(onDismissRequest={back()},title={Text("Группы")},text={
                 LazyColumn(Modifier.width(280.dp).heightIn(max=260.dp)) {
+                    item{
+                        var code by remember{mutableStateOf("")}
+                        OutlinedTextField(code,{code=it.trim().take(160)},singleLine=true,label={Text("Код группы")})
+                        TextButton(enabled=!busy && me.isNotBlank() && code.isNotBlank(),onClick={
+                            val parts=code.split(":")
+                            if(parts.size!=3 || parts.first()!="SCP2" || peers.none{it.id==parts[1]})failure="Проверьте код и добавьте владельца в контакты"
+                            else{
+                                busy=true
+                                scope.launch{
+                                    runCatching{withContext(Dispatchers.IO){store.request242(parts[1],parts[2],me)}}
+                                        .onSuccess{failure="Заявка в очереди на отправку";code="";session.wake.trySend(Unit)}
+                                        .onFailure{failure="Проверьте код или список своих групп"}
+                                    busy=false
+                                }
+                            }
+                        }){Text("Подать заявку")}
+                        if(failure.isNotBlank())Text(failure)
+                    }
                     if(rooms.isEmpty())item {Text("Групп пока нет")}
                     items(rooms,key={it.id}) { g ->
                         Row(verticalAlignment=Alignment.CenterVertically){
                             CommunityAvatar(g.avatar)
-                            TerminalKey("СОСТАВ / "+g.members.size,g.display,Modifier.weight(1f)){rows=emptyList();room=g}
+                            TerminalKey("СОСТАВ / "+g.members.size,g.display,Modifier.weight(1f)){allRows=emptyList();room=g}
                         }
                     }
                 }
@@ -115,7 +139,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         LazyColumn(Modifier.weight(1f,false).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             item { TerminalCode("SCP   //   НОВАЯ ГРУППА") }
                             item { OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},singleLine=true,label={Text("Название группы")}) }
-                            item { Text("Выберите 2–15 контактов. Состав фиксированный.",fontSize=13.sp) }
+                            item { Text("Выберите 2–15 контактов. Позже можно принять заявки.",fontSize=13.sp) }
                             items(peers) { p ->
                                 val active=p.id in selected
                                 Row(Modifier.fillMaxWidth().clickable { chosen=if(active)selected-p.id else if(selected.size<15)selected+p.id else selected },verticalAlignment=Alignment.CenterVertically) {
@@ -135,10 +159,10 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                     busy=true
                                     scope.launch {
                                         runCatching { withContext(Dispatchers.IO){
-                                            val group=Room(name,UUID.randomUUID().toString(),participants,System.currentTimeMillis())
-                                            store.saveRoom(group,group.created)
+                                            val group=Room(name,UUID.randomUUID().toString(),participants,System.currentTimeMillis(),owner=me)
+                                            store.publish242(group,me,"Группа создана")
                                             group
-                                        }}.onSuccess {room=it;creating=false;rows=emptyList();failure="";refresh++}
+                                        }}.onSuccess {room=it;creating=false;allRows=emptyList();session.wake.trySend(Unit);failure="";refresh++}
                                             .onFailure {failure="Не удалось создать группу"}
                                         busy=false
                                     }
@@ -191,7 +215,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     if(deck.page=="pinlock")PinForm(session.uid,deck.key,true,{deck.page=""},{deck.page=""})
     var held by remember(current.id){mutableStateOf<LocalMessage?>(null)}
     var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
-    var quote by remember(current.id){mutableStateOf("")}
+    var quote by remember(current.id,topic){mutableStateOf("")}
     val panel=Color(0xff111111)
     val muted=Color(0xffbbbbbb)
     val time=remember { java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()) }
@@ -213,6 +237,10 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 }
                 DeckMenu(deck,silent,{silent=!silent;prefs.edit().putBoolean(current.id,silent).apply()})
             }
+            if(current.owner.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=10.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                current.rules.topics.forEach{t->FilterChip(topic==t,{topicDrafts[topic]=draft;topic=t;draft=topicDrafts[t].orEmpty()},{Text(t)})}
+                TextButton(onClick={profile=true}){Text(if(me==current.owner)"Управление" else "Досье")}
+            }
             held?.let{m->
                 AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
                     TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}
@@ -222,7 +250,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             val scroll=rememberLazyListState()
             val chatScope=rememberCoroutineScope()
             val personal=ConversationTools(session.uid,current.id,rows,true,deck){n->chatScope.launch{scroll.scrollToItem(n)}} ?: wallpaper
-            LaunchedEffect(current.id,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.size)}
+            LaunchedEffect(current.id,topic,rows.size){if(rows.isNotEmpty())scroll.scrollToItem(rows.size)}
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(personal!=null)Image(personal,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
                 else Image(painterResource(R.drawable.scp_chat_background),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
@@ -248,7 +276,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         peers[author]?.let{ChatAvatar(store,session,it,profiles[author],34)}
                                         Column{
-                                            Text(member(author)+(bans[author]?.let{" • "+banLabel(it)}?:""),fontWeight=FontWeight.Bold,color=Color.White,fontSize=13.sp)
+                                            Text(member(author)+current.job242(author).let{if(it.isEmpty())"" else " · "+it}+(bans[author]?.let{" • "+banLabel(it)}?:""),fontWeight=FontWeight.Bold,color=Color.White,fontSize=13.sp)
                                             labels[author]?.let{Text(it,color=muted,fontSize=11.sp)}
                                         }
                                     }
@@ -286,7 +314,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
             Row(Modifier.fillMaxWidth().background(panel).padding(horizontal=6.dp).padding(top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
                 var maker by remember(current.id){mutableStateOf(false)}
-                IconButton(enabled=!busy && !missing,onClick={maker=true}){Icon(Icons.Default.Face,"Стикеры и текст")}
+                IconButton(enabled=!busy && !missing && me !in current.rules.muted,onClick={maker=true}){Icon(Icons.Default.Face,"Стикеры и текст")}
                 if(maker)AlertDialog(onDismissRequest={maker=false},title={Text("Сообщение")},text={
                     Column(Modifier.verticalScroll(rememberScrollState())){
 
@@ -302,14 +330,14 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         }
                     }
                 },confirmButton={TextButton(onClick={maker=false}){Text("Закрыть")}})
-                IconButton(enabled=!busy && !missing,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
+                IconButton(enabled=!busy && !missing && me !in current.rules.noFiles,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
                 OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
-                IconButton(enabled=!busy && !missing && draft.isNotBlank(),onClick={
+                IconButton(enabled=!busy && !missing && me !in current.rules.muted && draft.isNotBlank(),onClick={
                     val text=draft;val quoted=quote
                     busy=true
                     scope.launch {
                         runCatching {withContext(Dispatchers.IO){store.sendGroup(current,me,text,quoted)}}
-                            .onSuccess {if(quote==quoted)quote="";if(draft==text)draft="";failure="";refresh++;session.wake.trySend(Unit)}
+                            .onSuccess {if(quote==quoted)quote="";if(topic==current.topic && draft==text)draft="" else if(topicDrafts[current.topic]==text)topicDrafts.remove(current.topic);failure="";refresh++;session.wake.trySend(Unit)}
                             .onFailure {failure=(it as? RankLimit)?.message ?: "Не удалось сохранить сообщение"}
                         busy=false
                     }
@@ -320,7 +348,16 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     if(profile)AlertDialog(onDismissRequest={profile=false},containerColor=panel,title={Text(current.display,color=Color.White)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             TerminalCode("SCP   //   ДОСЬЕ ГРУППЫ")
-            CommunityEditor(current.avatar,current.display,!busy && !missing){name,avatar->
+            GroupPanel242(current,me,busy,::member){next,label->
+                busy=true
+                scope.launch{
+                    runCatching{withContext(Dispatchers.IO){store.publish242(next,me,label,(current.rules.waiting-next.rules.waiting.toSet()).singleOrNull())}}
+                        .onSuccess{failure="";refresh++;session.wake.trySend(Unit)}
+                        .onFailure{failure="Настройки изменились. Откройте досье повторно.";refresh++}
+                    busy=false
+                }
+            }
+            if(current.owner.isEmpty() || current.owner==me)CommunityEditor(current.avatar,current.display,!busy && !missing){name,avatar->
                 busy=true
                 scope.launch{
                     runCatching{withContext(Dispatchers.IO){store.updateRoom(current,me,name,avatar)}}
@@ -333,7 +370,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             if(failure.isNotEmpty())Text(failure)
             val date=current.created.takeIf { it>0 } ?: current.firstSeen
             if(date>0)Text((if(current.created>0)"Создана " else "Первая запись ")+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date)),color=Color.White)
-            Text("Сообщений на устройстве · "+rows.size,color=Color.White)
+            Text("Сообщений на устройстве · "+allRows.size,color=Color.White)
             HorizontalDivider()
             TerminalCode("УЧАСТНИКИ   //   "+current.members.size)
             current.members.forEach { id->
@@ -341,6 +378,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     peers[id]?.let{ChatAvatar(store,session,it,profiles[id],38)}
                     Column{
                         Text(member(id)+(bans[id]?.let{t->" • "+banLabel(t)} ?: ""),color=Color.White)
+                        current.job242(id).takeIf{it.isNotBlank()}?.let{Text("Группа · "+it,color=Color.White,fontSize=12.sp)}
                         labels[id]?.let{Text(it,color=Color.LightGray,fontSize=12.sp)}
                     }
                 }}
