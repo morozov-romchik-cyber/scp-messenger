@@ -38,7 +38,6 @@ jobs:
           if (( number >= 75 )); then number=$((number + 5)); fi
           digits=$(printf "%04d" "$((100 + number))")
           version=$(printf "%s" "$digits" | sed 's/./&./g; s/\.$//')
-          if [[ "$digits" == "0244" ]]; then version="0.2.4.3-fix"; fi
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "### SCP Messenger $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Restore permanent signing key

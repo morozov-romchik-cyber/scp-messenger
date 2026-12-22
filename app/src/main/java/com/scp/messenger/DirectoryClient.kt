@@ -132,22 +132,6 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         return entry(body, name)
     }
 
-    fun findPeople(uid:String,query:String):List<DirectoryEntry>{
-        val prefix=normalize(query)
-        val me=PeerIdentity(uid).fingerprint
-        val matches=runCatching{
-            val rows=personnel(uid,null,"find243:"+prefix).getJSONArray("items")
-            List(rows.length()){i->
-                val row=rows.getJSONObject(i)
-                val name=normalize(row.getString("username"))
-                require(name.startsWith(prefix))
-                entry(row,name)
-            }.filter{it.fingerprint!=me}
-        }.getOrNull()
-        if(matches!=null)return matches
-        return listOfNotNull(lookup(prefix)?.takeUnless{it.fingerprint==me})
-    }
-
     private class NameUnavailable : IllegalStateException("Имя недоступно")
 
     // A display name is not authority to replace an existing signing key.
@@ -169,12 +153,7 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
         val name = normalize(username)
         val (status, body) = request("/v1/claim", identity.directoryClaim(name))
         when (status) {
-            409 -> {
-                if(body.optString("error")=="key_already_registered" && body.has("username")){
-                    lookup(body.getString("username"))?.takeIf{it.fingerprint==identity.fingerprint}?.let{return it}
-                }
-                throw NameUnavailable()
-            }
+            409 -> throw NameUnavailable()
             403 -> if(body.optString("error")=="removed") throw RemovedAccount() else if (body.optString("error") == "reserved_username") throw NameUnavailable()
                    else error("Сервер отклонил регистрацию (HTTP 403)")
         }

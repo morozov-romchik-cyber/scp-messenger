@@ -155,7 +155,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:find243:[a-z0-9_]{3,32}|devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -230,11 +230,6 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(!rows("SELECT 1 FROM relay_links WHERE state='accepted' AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))",sender,recipient,recipient,sender).length)return result({error:"forbidden"},403);
       if(op==="shared")return result({items:rows("SELECT f.title FROM subscribers a JOIN subscribers b ON a.feed=b.feed JOIN feeds f ON f.id=a.feed WHERE a.owner=? AND b.owner=? ORDER BY f.title LIMIT 100",sender,recipient)});
       return result({rtcAllowed:true});
-    }
-    if(op==="find243"){
-      if(sender!==recipient)return result({error:"forbidden"},403);
-      const items=rows("SELECT username, fingerprint, public_key AS key FROM names WHERE username GLOB ? AND fingerprint<>? AND NOT EXISTS(SELECT 1 FROM removed_accounts WHERE owner=names.fingerprint) ORDER BY username LIMIT 8",arg+"*",sender);
-      return result({items});
     }
     // Signed public card. Keep presence out of anonymous username lookups.
     if(op==="member"){
@@ -942,9 +937,6 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
        sql.exec("INSERT INTO login_devices(owner,sid,model,seen) VALUES(?,?,?,?) ON CONFLICT(owner,sid) DO UPDATE SET seen=excluded.seen,model=excluded.model",sender,sid,(decodeNote(model)||"Android").slice(0,48),now);
      }
    }
-   if(action==="poll" && sender!==root){
-    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
-   }
    if(data==="lite"||data.startsWith("lite:")){
     const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
     return result({lite:true,wipe,item:nextEnvelope(),ackNext:true});
@@ -958,6 +950,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       const ip=typeof clientIp==="string" && /^[0-9a-f:.]{2,45}$/i.test(clientIp)?clientIp:null;
       sql.exec("INSERT INTO last_visit VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,ip=excluded.ip WHERE last_visit.stamp<=excluded.stamp-10000 OR last_visit.ip IS NOT excluded.ip",sender,now,ip);
     }
+    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
    }
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();

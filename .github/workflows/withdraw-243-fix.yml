@@ -1,0 +1,21 @@
+name: Withdraw SCP Messenger 0.2.4.3-fix
+on:
+  push:
+    branches: [android-p2p-prototype]
+    paths: ['.github/workflows/withdraw-243-fix.yml']
+permissions: {}
+jobs:
+  withdraw:
+    if: github.repository == 'morozov-romchik-cyber/scp-messenger' && github.event.before == '27eade684ba54b68b9fcc0cb1de274771046c6ee'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Remove only the verified FIX archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          endpoint=repos/morozov-romchik-cyber/scp-messenger/actions/artifacts/17536942104
+          gh api "$endpoint" | jq -e '.name=="SCP-Messenger-0.2.4.3-fix" and .workflow_run.id==51034854980 and .workflow_run.head_sha=="27eade684ba54b68b9fcc0cb1de274771046c6ee"'
+          gh api --method DELETE "$endpoint"
