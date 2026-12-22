@@ -1,0 +1,121 @@
+// Called only inside the signed relay transaction. Every debit and its matching
+// credit share a durable operation ID, including after the client reconnects.
+export function initCredits(sql){
+ for(const query of [
+  "CREATE TABLE IF NOT EXISTS sc_ops(actor TEXT,ref TEXT,command TEXT,PRIMARY KEY(actor,ref))",
+  "CREATE TABLE IF NOT EXISTS sc_codes(code TEXT PRIMARY KEY,amount INTEGER,used TEXT)",
+  "CREATE TABLE IF NOT EXISTS sc_gifts(serial INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT,sender TEXT,design INTEGER,stamp INTEGER)",
+  "CREATE INDEX IF NOT EXISTS sc_collection ON sc_gifts(owner,serial)",
+  "CREATE TABLE IF NOT EXISTS sc_premium(owner TEXT PRIMARY KEY,until_ms INTEGER)",
+  "CREATE TABLE IF NOT EXISTS sc_settings(name TEXT PRIMARY KEY,value INTEGER)",
+  "CREATE INDEX IF NOT EXISTS sc_admin_timeline ON staff_log(target,stamp)",
+ ])sql.exec(query);
+}
+export const premiumEnd=(sql,id)=>sql.exec("SELECT until_ms FROM sc_premium WHERE owner=?",id).toArray()[0]?.until_ms??0;
+const defaults={giftPrice:25,premiumPrice:100,shop:1,transfers:1,gifts:1,premium:1,codes:1};
+export function settings(rows){
+ const config={...defaults};
+ for(const row of rows("SELECT name,value FROM sc_settings"))config[row.name]=row.value;
+ return config;
+}
+export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balance,removed,personnel,deny,result,ttl}){
+ if(sender!==recipient)return deny();
+ const [,op,...args]=data.split(":");
+ const isRoot=sender===root, cfg=settings(rows);
+ const invalid=()=>result({error:"sc_invalid"},400);
+ const closed=()=>result({error:"sc_closed"},409);
+ const missing=()=>result({error:"missing_staff"},404);
+ const user=name=>rows("SELECT fingerprint FROM names WHERE username=?",name)[0]?.fingerprint;
+ const cursor=v=>/^[0-9]{1,15}$/.test(v??"");
+ const save=(who,what)=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,who,what,now);
+ if(op==="history" && cursor(args[0])){
+  const offset=Number(args[0]);
+  return result({items:rows(`SELECT * FROM (
+   SELECT stamp,amount,CASE WHEN ref LIKE 'publication:%' THEN 'Публикация' WHEN ref LIKE 'op:%' THEN substr(ref,102) ELSE 'Начисление' END label,ref FROM scp_awards WHERE owner=?
+   UNION ALL SELECT stamp,amount,'Пополнение',ref FROM scp_sales WHERE owner=?
+   UNION ALL SELECT 0,-cost,'Оформление №'||skin,'skin'||skin FROM scp_skins WHERE owner=?)
+   ORDER BY stamp DESC,ref DESC LIMIT 25 OFFSET ?`,sender,sender,sender,offset).map(({ref,...entry})=>entry),credits:balance()});
+ }
+ if(op==="collection" && cursor(args[0]))return result({items:rows("SELECT serial,design,stamp,username FROM sc_gifts LEFT JOIN names ON fingerprint=sender WHERE owner=? ORDER BY serial DESC LIMIT 25 OFFSET ?",sender,Number(args[0]))});
+ if(["lookup","activity","penalties","audit"].includes(op)&&rank<3)return deny();
+ if(["penalties","audit"].includes(op)&&!(mask&32))return deny();
+ if(op==="lookup" && rank>=3 && /^[0-9]{1,15}$/.test(args[0])){
+  const row=rows("SELECT username FROM scp_cards JOIN names ON owner=fingerprint WHERE serial=?",Number(args[0]))[0];
+  return row?result(row):missing();
+ }
+ if(op==="activity" && rank>=3){
+  const first=Math.floor(now/86400000)-6;
+  return result({first,config:cfg,items:rows("SELECT CAST((expires-?)/86400000 AS INTEGER) day,count(*) n FROM relay_receipts WHERE expires>=? GROUP BY day ORDER BY day",ttl,first*86400000+ttl)});
+ }
+ if((op==="penalties"||op==="audit") && rank>=3 && (mask&32)){
+  const [name,before]=args;
+  if(!cursor(before))return invalid();
+  const target=op==="penalties"?user(name):null;
+  if(op==="penalties"&&(!target||target===root))return deny();
+  const where=target?" AND l.target=? AND (change='block' OR change LIKE 'block:%' OR change LIKE 'ban:%' OR change='unblock' OR change LIKE 'warn:%' OR change LIKE 'pardon%' OR change LIKE 'rejectban%')":"";
+  return result({items:rows("SELECT l.rowid pos,a.username actor,t.username target,l.change,l.stamp FROM staff_log l LEFT JOIN names a ON l.actor=a.fingerprint LEFT JOIN names t ON l.target=t.fingerprint WHERE l.rowid<?"+where+" ORDER BY l.rowid DESC LIMIT 25",Number(before)||Number.MAX_SAFE_INTEGER,...(target?[target]:[]))});
+ }
+ const ref=args.pop();
+ if(!/^[a-f0-9]{32}$/.test(ref??""))return invalid();
+ const old=rows("SELECT command FROM sc_ops WHERE actor=? AND ref=?",sender,ref)[0];
+ if(old)return old.command===data?result({ok:true,repeat:true,credits:balance()}):result({error:"sc_conflict"},409);
+ const award=(id,n,label)=>sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)","op:"+sender+":"+ref+":"+label,id,n,now);
+ const [name,value,option]=args, amount=Number(value);
+ const valid=/^[1-9][0-9]{0,5}$/.test(value??"");
+ const own=rows("SELECT username FROM names WHERE fingerprint=?",sender)[0].username;
+ if(op==="setting"){
+  if(!isRoot)return deny();
+  if(!Object.hasOwn(defaults,name)||!(name.endsWith("Price")?/^[1-9][0-9]{0,3}$/:/^[01]$/).test(value))return invalid();
+  sql.exec("INSERT OR REPLACE INTO sc_settings VALUES(?,?)",name,amount);
+  save(sender,"setting:"+name+":"+amount);
+ }else if(op==="issue"||op==="redeem"){
+  if(!cfg.codes)return closed();
+  if(!/^[A-Z0-9]{12,32}$/.test(name))return invalid();
+  const code=rows("SELECT amount,used FROM sc_codes WHERE code=?",name)[0];
+  if(op==="issue"){
+   if(!isRoot)return deny();
+   if(!valid||code)return invalid();
+   sql.exec("INSERT INTO sc_codes VALUES(?,?,NULL)",name,amount);
+   save(sender,"promo:"+amount);
+  }else{
+   if(!code||code.used)return result({error:"sc_used"},409);
+   sql.exec("UPDATE sc_codes SET used=? WHERE code=?",sender,name);
+   award(sender,code.amount,"Промокод");
+  }
+ }else if(op==="batch"){
+  if(!isRoot)return deny();
+  const names=name.split(",");
+  if(!valid||names.length>20||new Set(names).size!==names.length)return invalid();
+  const ids=names.map(user);
+  if(ids.some(id=>!id||removed(id)))return missing();
+  ids.forEach((id,i)=>{award(id,amount,"Награда "+i);save(id,"reward:"+amount)});
+ }else{
+  if(!["transfer","gift","premium","grant"].includes(op)||!valid)return invalid();
+  const id=user(name);
+  if(!id||removed(id)||personnel(id).blocked)return missing();
+  if(op==="grant"&&!isRoot)return deny();
+  if(op!=="grant"&&balance()<amount)return result({error:"no_credits"},409);
+  if(op==="transfer"){
+   if(!cfg.transfers)return closed();
+   if(id===sender)return invalid();
+   award(sender,-amount,"Перевод @"+name);award(id,amount,"От @"+own);
+  }else if(op==="gift"){
+   if(!cfg.shop||!cfg.gifts||amount!==cfg.giftPrice)return closed();
+   if(!/^[123]$/.test(option))return invalid();
+   award(sender,-amount,"Подарок @"+name);
+   sql.exec("INSERT INTO sc_gifts(owner,sender,design,stamp) VALUES(?,?,?,?)",id,sender,Number(option),now);
+  }else{
+   if(op==="premium"){
+    if(!cfg.shop||!cfg.premium||amount!==cfg.premiumPrice)return closed();
+    award(sender,-amount,"Premium @"+name);
+   }else{
+    if(amount>365)return invalid();
+    save(id,"premium:"+amount);
+   }
+   const end=Math.max(now,premiumEnd(sql,id))+(op==="grant"?amount:30)*86400000;
+   sql.exec("INSERT OR REPLACE INTO sc_premium VALUES(?,?)",id,end);
+  }
+ }
+ sql.exec("INSERT INTO sc_ops VALUES(?,?,?)",sender,ref,data);
+ return result({ok:true,credits:balance()});
+}

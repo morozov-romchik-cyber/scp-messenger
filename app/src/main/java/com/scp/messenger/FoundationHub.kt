@@ -89,6 +89,7 @@ private val prices=listOf(0,50,100,150)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(label)})}
             }
+            FilterChip(tab==7,{tab=7},{Text("Кошелёк · SCP Credits")})
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(status.isNotEmpty())Text(status,color=Color(0xffffcb92),fontSize=13.sp)
             key(tab){
@@ -103,6 +104,7 @@ private val prices=listOf(0,50,100,150)
                     }
                     val s=stats
                     when(tab){
+                        7->Wallet245(uid,record){send("foundation")}
                         0->{
                             Text("Ежедневные задания",fontSize=20.sp,fontWeight=FontWeight.Bold)
                             Text("Доставьте сообщения или файлы. Отправка в группу считается один раз. Избранное не учитывается.")
