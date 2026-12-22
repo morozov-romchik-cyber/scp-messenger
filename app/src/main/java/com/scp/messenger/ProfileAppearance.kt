@@ -52,6 +52,8 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
     }
     fun publicProfile(username:String,points:Long=0): org.json.JSONObject {
         val extra=extras()
+        extra.remove("earned")
+        extra.remove("track");extra.remove("sample")
         if(extra.optBoolean("display",true))extra.put("earned",awards.count{it.first<=points})
         extra.remove("display");extra.remove("music")
         val privacy=context.getSharedPreferences("scp_presence_"+id,0)
@@ -61,7 +63,7 @@ internal class ProfileAppearance(private val context: Context,accountId: String)
         extra.put("uniform",privacy.getInt("uniform",0))
         extra.put("serial",privacy.getLong("serial",0L))
         val hide=privacy.getInt("photos",0)==1
-        if(hide){extra.remove("banner");extra.remove("second")}
+        if(hide){extra.remove("banner");extra.remove("second");extra.remove("portraitLoop");extra.remove("coverLoop")}
         val image=(if(hide)null else loadAvatar())?.let { bmp ->
             val scaled=Bitmap.createScaledBitmap(bmp,192,192,true)
             ByteArrayOutputStream().use { out -> check(scaled.compress(Bitmap.CompressFormat.JPEG,60,out)); android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP) }
@@ -144,7 +146,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
         if(live==null)session.avatar(peer.id)
     }
     val photo=(live?:cached)?.bitmap
-    if(photo!=null || (live?:cached)?.showcase?.second!=null)Portrait(photo,(live?:cached)?.showcase,size)
+    if(photo!=null || (live?:cached)?.showcase?.second!=null || (live?:cached)?.showcase?.portraitLoop!=null)Portrait(photo,(live?:cached)?.showcase,size)
     else Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0xff282828)),contentAlignment=Alignment.Center){
         Text(peer.username.take(2).uppercase(),fontWeight=FontWeight.Bold,color=Color.White,fontSize=(size/3).sp)
     }

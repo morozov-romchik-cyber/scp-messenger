@@ -958,7 +958,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val profile = publicProfiles[chat.id]
                         if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name, fontWeight = FontWeight.SemiBold)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(), fontWeight = FontWeight.SemiBold,maxLines=1)
                         if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
                             bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
@@ -1227,6 +1227,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 profile?.let{Cover217(it.showcase)}
                 if(profile?.description?.isNotBlank()==true) MessageText(profile.description,color=White)
                 profile?.let{ShowcaseBody(it.showcase)}
+                SharedSpaces(store,session.uid,target.id)
                 ProfileReport(session.uid,target.id,target.name)
                 if(profile==null) Text(if (waiting) "Запрашиваем профиль…" else "Нет ответа. Убедитесь, что у собеседника установлена новая версия приложения.",color=Muted,fontSize=12.sp)
             }
@@ -1485,11 +1486,8 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 }
             }
             ShowcaseBody(card)
-            if((points?:0L)>=5L){
-                Text("ВИТРИНА ДОСТИЖЕНИЙ",color=Muted,fontSize=12.sp)
-                awards.forEach{(xp,badge)->if((points?:0L)>=xp)RolePlate("user","★ $badge · $xp XP")}
-            }
-            Studio(profileStore,extra){extra=it}
+            Studio(profileStore,extra,points?:0L){extra=it}
+            CollectionShelf(points?:0L)
             Text("ПОДАРКИ  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
             BadgeVisibility(user.getString("id")){badgeInfo=it}

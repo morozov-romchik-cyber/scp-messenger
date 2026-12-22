@@ -100,7 +100,7 @@ else:
   console.log("Video round trip OK, 5 blocks, bytes",clip.length);
   await exchange(a,b,{kind:"typing",time:now});
   await exchange(a,b,{kind:"profileRequest"});
-  await exchange(b,a,{kind:"profile",card:{username:"bbb",name:"Тест",description:"Работает 👋",avatar:Buffer.alloc(8192,63).toString("base64")}});
+  await exchange(b,a,{kind:"profile",card:{username:"bbb",name:"Тест",description:"Работает 👋",avatar:Buffer.alloc(8192,63).toString("base64"),showcase:{emoji:"🧪",portraitLoop:Buffer.alloc(23500,42).toString("base64"),coverLoop:Buffer.alloc(23500,53).toString("base64")}}});
   console.log("Typing, request and profile with avatar bytes round trip OK");
   for (const n of [0,1,88000,88001,176019]) {
     const file=Buffer.alloc(n,42);

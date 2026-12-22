@@ -19,8 +19,9 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
+private val statusIcons=listOf("🟢","🌙","🎮","🎧","🛡️","🧪","☣️","🚨","👑","🛰️","📚","☕")
 internal val awards=listOf(5L to "Первая связь",100L to "Связист",500L to "Куратор сети",2000L to "Ветеран Фонда")
-private val rims=listOf("Классика","Серебро","Аврора","Золото")
+private val rims=listOf("Классика","Серебро","Аврора","Золото","Полюс","Сигнал","Плазма","О5")
 internal val gifts=listOf("🧸 Медведь SCP-1048","🗿 Статуэтка","🛸 Артефакт","🖤 Сердце Фонда","🌹 Роза","🏆 Кубок O5")
 internal fun giftText(n:Int)="🎁 Подарок Фонда\n"+gifts[n]
 internal fun giftNumber(body:String)=gifts.indices.firstOrNull{body==giftText(it)}
@@ -35,15 +36,19 @@ private fun decodeCard(value:String):ImageBitmap? {
         BitmapFactory.decodeByteArray(b,0,b.size)?.asImageBitmap()
     }.getOrNull()
 }
-internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0){
+internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0,val portraitLoop:ImageBitmap?=null,val coverLoop:ImageBitmap?=null,val emoji:String=""){
     companion object{
         fun parse(j:JSONObject)=Showcase(j.optString("status").take(64).filterNot{it.isISOControl()},
-            j.optInt("rim").coerceIn(0,3),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
-            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"))
+            j.optInt("rim").coerceIn(0,7),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
+            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"),decodeCard(j.optString("portraitLoop")),decodeCard(j.optString("coverLoop")),j.optString("emoji").takeIf{it in statusIcons}.orEmpty())
     }
 }
 @Composable internal fun Portrait(photo:ImageBitmap?,card:Showcase?,size:Int){
-    val colors=if(card!=null && card.uniform>0)listOf(uniforms[card.uniform],Color.White,uniforms[card.uniform]) else when(card?.rim){
+    val colors=if(card!=null && card.uniform>0 && card.rim==0)listOf(uniforms[card.uniform],Color.White,uniforms[card.uniform]) else when(card?.rim){
+        4->listOf(Color(0xff85ffec),Color(0xff2977ef),Color(0xff85ffec))
+        5->listOf(Color(0xffff4040),Color(0xffffdf91),Color(0xffff4040))
+        6->listOf(Color(0xffbe7fff),Color(0xfffc5a95),Color(0xffbe7fff))
+        7->listOf(Color(0xffffbe43),Color.White,Color(0xffa66aff),Color(0xffffbe43))
         1->listOf(Color.White,Color.Gray,Color.White)
         2->listOf(Color.Cyan,Color.Magenta,Color.Cyan)
         3->listOf(Color(0xff996515),Color(0xffffedaa),Color(0xff996515))
@@ -51,7 +56,8 @@ internal data class Showcase(val status:String="",val rim:Int=0,val sample:Strin
     }
     Box(Modifier.size(size.dp).border(if(card?.rim==0 && card.uniform==0)0.dp else 3.dp,Brush.sweepGradient(colors),CircleShape).padding(3.dp)){
         ProfileAvatar(photo,Modifier.fillMaxSize())
-        card?.second?.let{second->
+        if(card?.portraitLoop!=null)LiveTile(card.portraitLoop,Modifier.fillMaxSize().clip(CircleShape))
+        else if(LocalChatLook.current.motion)card?.second?.let{second->
             val motion=rememberInfiniteTransition(label="portrait")
             val fade by motion.animateFloat(0f,1f,infiniteRepeatable(tween(1800,delayMillis=1400),RepeatMode.Reverse),label="fade")
             Box(Modifier.fillMaxSize().graphicsLayer{alpha=fade}){ProfileAvatar(second,Modifier.fillMaxSize())}
@@ -59,14 +65,15 @@ internal data class Showcase(val status:String="",val rim:Int=0,val sample:Strin
     }
 }
 @Composable internal fun Cover217(card:Showcase){
-    card.banner?.let{Image(it,"Баннер",Modifier.fillMaxWidth().height(106.dp).clip(RoundedCornerShape(14.dp)),contentScale=ContentScale.Crop)}
+    if(card.coverLoop!=null)LiveTile(card.coverLoop,Modifier.fillMaxWidth().aspectRatio(3f).clip(RoundedCornerShape(14.dp)))
+    else card.banner?.let{Image(it,"Баннер",Modifier.fillMaxWidth().height(106.dp).clip(RoundedCornerShape(14.dp)),contentScale=ContentScale.Crop)}
 }
 @Composable internal fun ShowcaseBody(card:Showcase){
-    if(card.status.isNotBlank())Text(card.status,fontSize=16.sp)
+    if(card.status.isNotBlank()||card.emoji.isNotEmpty())Text(listOf(card.emoji,card.status).filter{it.isNotEmpty()}.joinToString("  "),fontSize=16.sp)
     if(card.serial>0)Text("SCP-"+card.serial.toString().padStart(6,'0')+" · "+divisions[card.division],color=uniforms[card.uniform])
     if(card.birthday.isNotEmpty())Text("День рождения · "+card.birthday,color=Color.White)
     if(card.joined>0)Text("В Фонде с "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
-    MyTrack(card.sample,card.track)
+    else Text("Дата регистрации неизвестна",fontSize=12.sp,color=Color.Gray)
     if(card.earned>0){
         Text("ВИТРИНА ДОСТИЖЕНИЙ",fontSize=11.sp,color=Color.LightGray)
         awards.take(card.earned).chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -89,7 +96,7 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
     }
     error("Фото слишком большое")
 }
-@Composable internal fun Studio(store:ProfileAppearance,data:JSONObject,changed:(JSONObject)->Unit){
+@Composable internal fun Studio(store:ProfileAppearance,data:JSONObject,xp:Long,changed:(JSONObject)->Unit){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember{mutableStateOf(false)}
@@ -99,6 +106,12 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
     var status by remember{mutableStateOf(data.optString("status"))}
     fun save(k:String,v:Any){
         val updated=store.extras().put(k,v)
+        if(v is String && v.isNotEmpty())when(k){
+            "coverLoop"->updated.remove("banner")
+            "banner"->updated.remove("coverLoop")
+            "portraitLoop"->updated.remove("second")
+            "second"->updated.remove("portraitLoop")
+        }
         store.saveExtras(updated)
         changed(updated)
     }
@@ -106,19 +119,38 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
         if(uri!=null){
             busy=true;problem=""
             scope.launch{
-                try{save(field,withContext(Dispatchers.IO){smallPhoto(ctx,uri,field=="banner")})}
-                catch(e:Exception){problem="Не удалось подготовить фото"}
+                try{save(field,withContext(Dispatchers.IO){if(field.endsWith("Loop"))motionTile(ctx,uri,field=="coverLoop") else smallPhoto(ctx,uri,field=="banner")})}
+                catch(e:Exception){problem="Не удалось обработать файл. Попробуйте другое фото или видео от 0,3 с."}
                 finally{busy=false}
             }
         }
     }
     OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={open=!open}){Text(if(open)"Свернуть оформление" else "Оформление и статус")}
+    var guide by remember{mutableStateOf(false)}
+    TextButton(onClick={guide=true}){Text("Как оформить профиль и получить рамки")}
+    if(guide)AlertDialog(onDismissRequest={guide=false},title={Text("Профили 2.0")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Text("1. Откройте «Оформление и статус». Нажмите эмодзи для установки, повторно — для сброса. Введите текст и нажмите «Сохранить статус».")
+            Text("2. Выберите видеоаватар или видеообложку. Первые 1,8 секунды превращаются в цикл из 9 кадров без звука. Короткий ролик воспроизводится медленнее. Центр кадра обрезается до квадрата или полосы 3 к 1.")
+            Text("3. Видео заменяет второй кадр или баннер. Кнопка «Убрать» возвращает обычный аватар или снимает обложку. Выключите анимации в настройках чатов, чтобы видеть первый кадр.")
+            Text("4. Получайте XP за общение и задания. Нажмите доступную рамку. Четыре коллекционные рамки открываются на 5, 100, 500 и 2000 XP. Витрину можно скрыть отдельно.")
+            Text("5. Нажмите имя собеседника в чате → «Общие группы и каналы». Группы берутся с устройства, до 100 общих каналов доступны подтверждённым контактам через интернет.")
+            Text("Фото и видео скрываются вместе в разделе «Конфиденциальность». Для просмотра новых эффектов собеседнику нужна версия 0.2.3.8 или новее.")
+        }
+    },confirmButton={TextButton(onClick={guide=false}){Text("Понятно")}})
     if(open){
+        Text("Эмодзи-статус")
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            statusIcons.forEach{icon->
+                val selected=data.optString("emoji")==icon
+                FilterChip(selected,{save("emoji",if(selected)"" else icon)},{Text(icon,fontSize=19.sp)})
+            }
+        }
         OutlinedTextField(status,{status=it.take(64)},label={Text("Статус")},singleLine=true,modifier=Modifier.fillMaxWidth())
         Button(enabled=status!=data.optString("status"),onClick={save("status",status.trim());status=status.trim()}){Text("Сохранить статус")}
-        listOf("banner" to "Баннер","second" to "Второй кадр аватара").forEach{(k,title)->
+        listOf("portraitLoop" to "Видеоаватар","coverLoop" to "Видеообложка","banner" to "Баннер","second" to "Второй кадр аватара").forEach{(k,title)->
             Row{
-                OutlinedButton(enabled=!busy,onClick={field=k;pick.launch("image/*")}){Text(title)}
+                OutlinedButton(enabled=!busy,onClick={field=k;pick.launch(if(k.endsWith("Loop"))"video/*" else "image/*")}){Text(title)}
                 if(data.optString(k).isNotEmpty())TextButton(enabled=!busy,onClick={save(k,"")}){Text("Убрать")}
             }
         }
@@ -127,10 +159,13 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
         listOf("rim" to rims).forEach{(k,names)->
             Text("Рамка аватара")
             names.indices.chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                pair.forEach{i->FilterChip(data.optInt(k)==i,{save(k,i)},{Text(names[i])})}
+                pair.forEach{i->
+                    val need=awards.getOrNull(i-4)?.first?:0L
+                    FilterChip(data.optInt(k)==i,{save(k,i)},{Text(names[i]+if(xp<need)" · $need XP" else "",fontSize=12.sp)},enabled=xp>=need)
+                }
             }}
         }
-        PickTrack(data.optString("sample"),data.optString("track"),::save)
+
         Row{Checkbox(data.optBoolean("display",true),{save("display",it)});Text("Показывать достижения контактам",Modifier.padding(top=12.dp))}
     }
 }

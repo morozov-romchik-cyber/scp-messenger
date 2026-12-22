@@ -227,6 +227,13 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal(roster.items.find(m=>m.username==="aaa").creator,1);
   assert.equal(roster.items.find(m=>m.username==="bbb").nickname,"Агент");
   assert.equal(roster.items.length,3);
+  sql.exec("DELETE FROM relay_links WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?)",b.id,c.id,c.id,b.id);
+  assert.equal((await staff(c,b,"shared")).status,403);
+  sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",b.id,c.id,"accepted",0);
+  const shared=(await staff(c,b,"shared")).body.items;
+  assert.ok(shared.some(item=>item.title===view.profile.title||item.title===db.prepare("SELECT title FROM feeds WHERE id=?").get(feed).title));
+  assert.deepEqual(Object.keys(shared[0]),["title"]);
+  sql.exec("DELETE FROM relay_links WHERE sender=? AND recipient=?",b.id,c.id);
   assert.equal(roster.next,0);
   assert.equal(roster.items[0].fingerprint,undefined);
   assert.equal((await staff(a,a,editor+"-")).status,200);
