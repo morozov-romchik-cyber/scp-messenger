@@ -246,7 +246,7 @@ internal class InternetTransport(
         val pipe=LiveCall.pipe
         if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" && id !in directPending) {
             val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
-            if(pipe.send(bytes)) {
+            if(runCatching{pipe.send(bytes)}.getOrDefault(false)) {
                 if(body.getString("kind") in setOf("text","offer","control","fanout","voice")) directPending[id]=clock()
                 return true
             }
@@ -686,7 +686,7 @@ internal class InternetTransport(
             if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
             val item = store.relayPending(peer.id).asSequence()
                 .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
-                .filter { now - (directPending[it.id] ?: -300000L) > 5000L }
+                .filter { LiveCall.pipe==null || now - (directPending[it.id] ?: -300000L) > 3000L }
                 .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }

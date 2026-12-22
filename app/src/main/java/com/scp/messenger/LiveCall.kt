@@ -125,6 +125,7 @@ internal object LiveCall {
     }
     private var source:AudioSource?=null
     private var track:AudioTrack?=null
+    private var loss251=0
     private var localSent=false
     private var remote:String?=null
     private var id=""
@@ -201,7 +202,7 @@ internal object LiveCall {
         }
     }
     private fun timeout(token:String) {
-        main.postDelayed({ if(id==token && stage!="Соединено"){
+        main.postDelayed({ if(id==token && started==0L){
             appContext?.let{android.widget.Toast.makeText(it,if(remote==null)"Нет ответа. Собеседник должен принять запрос." else "Истекло время установки соединения",android.widget.Toast.LENGTH_LONG).show()}
             end()
         } },75000L)
@@ -241,6 +242,7 @@ internal object LiveCall {
             val servers=listOf("stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302").map{PeerConnection.IceServer.builder(it).createIceServer()}
             val config=PeerConnection.RTCConfiguration(servers)
             config.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN
+            config.continualGatheringPolicy=PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             val listener=object:PeerConnection.Observer {
                 override fun onSignalingChange(state:PeerConnection.SignalingState) {}
                 override fun onIceConnectionChange(state:PeerConnection.IceConnectionState) {}
@@ -288,6 +290,11 @@ internal object LiveCall {
                                 }
                             }
                             stage="Соединено"
+                        }
+                        PeerConnection.PeerConnectionState.DISCONNECTED -> if(started>0L){
+                            stage="Восстанавливаем связь…"
+                            val attempt=++loss251
+                            main.postDelayed({if(id==token && loss251==attempt && stage=="Восстанавливаем связь…")end()},18000L)
                         }
                         PeerConnection.PeerConnectionState.FAILED -> {
                             android.widget.Toast.makeText(app,"Прямое соединение недоступно. Попробуйте другую сеть или общий Wi-Fi.",android.widget.Toast.LENGTH_LONG).show()
