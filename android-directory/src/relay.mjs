@@ -30,6 +30,9 @@ export function publicBadge(sql,owner,root){
  return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
 }
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS channel_exclusions(feed TEXT,person TEXT,PRIMARY KEY(feed,person))");
+ sql.exec("CREATE TABLE IF NOT EXISTS edition243(post INTEGER PRIMARY KEY,token TEXT UNIQUE,price INTEGER,content TEXT,prizes INTEGER)");
+ sql.exec("CREATE TABLE IF NOT EXISTS unlock243(token TEXT,person TEXT,PRIMARY KEY(token,person))");
  sql.exec("CREATE TABLE IF NOT EXISTS login_devices(owner TEXT, sid TEXT, model TEXT, seen INTEGER, revoked INTEGER DEFAULT 0, PRIMARY KEY(owner,sid))");
  sql.exec("CREATE TABLE IF NOT EXISTS scp_awards(ref TEXT PRIMARY KEY,owner TEXT,amount INTEGER,stamp INTEGER)");
  sql.exec("CREATE INDEX IF NOT EXISTS scp_awards_owner ON scp_awards(owner)");
@@ -117,6 +120,7 @@ export function initRelay(sql){
  sql.exec("CREATE INDEX IF NOT EXISTS recent_arrivals ON arrivals(feed,stamp)");
  sql.exec("CREATE TABLE IF NOT EXISTS draws(post INTEGER PRIMARY KEY,winner TEXT)");
  sql.exec("CREATE TABLE IF NOT EXISTS entrants(post INTEGER,person TEXT,PRIMARY KEY(post,person))");
+ sql.exec("CREATE TRIGGER IF NOT EXISTS clean243 AFTER DELETE ON posts BEGIN DELETE FROM unlock243 WHERE token=(SELECT token FROM edition243 WHERE post=OLD.rowid); DELETE FROM edition243 WHERE post=OLD.rowid; END");
  sql.exec("CREATE TRIGGER IF NOT EXISTS clean_draw AFTER DELETE ON posts BEGIN DELETE FROM entrants WHERE post=OLD.rowid; DELETE FROM draws WHERE post=OLD.rowid; END");
  sql.exec("CREATE TRIGGER IF NOT EXISTS clean_rules AFTER DELETE ON feeds BEGIN DELETE FROM channel_rules WHERE feed=OLD.id;DELETE FROM applicants WHERE feed=OLD.id;DELETE FROM last_reply WHERE feed=OLD.id;DELETE FROM privileges WHERE feed=OLD.id;DELETE FROM arrivals WHERE feed=OLD.id;END");
  sql.exec("CREATE TRIGGER IF NOT EXISTS clean_rights AFTER DELETE ON editors BEGIN DELETE FROM privileges WHERE feed=OLD.feed AND person=OLD.person;END");
@@ -151,7 +155,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -213,6 +217,10 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     const rows=(q,...args)=>sql.exec(q,...args).toArray();
     const count=(q,...args)=>rows(q,...args)[0].n;
     const [op,arg]=data.split(":");
+    const excluded=(f,who)=>rows("SELECT 1 FROM channel_exclusions WHERE feed=? AND person=?",f,who).length>0;
+      const balance=()=>rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_awards WHERE owner=?",sender)[0].n+rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_sales WHERE owner=?",sender)[0].n-
+        rows("SELECT COALESCE(SUM(cost),0) AS n FROM scp_skins WHERE owner=?",sender)[0].n;
+
     const policy=id=>rows("SELECT * FROM policies WHERE owner=?",id)[0];
     const mask=sender===root?63:policy(sender)?.mask??63;
     const gates={warn:1,block:2,ban:2,unblock:2,alert:4,reports:8,council:8,close:8,dossier:8,pardon:8,rejectban:8,appoint:16,assign:16,pin:16,admin:16,moderator:16,helper:16,user:16,newbadge:16,dropbadge:16,audit:32};
@@ -265,8 +273,6 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         logAction("paid:"+target+":"+amount);
       }
       sql.exec("INSERT OR IGNORE INTO scp_cards(owner) VALUES(?)",sender);
-      const balance=()=>rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_awards WHERE owner=?",sender)[0].n+rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_sales WHERE owner=?",sender)[0].n-
-        rows("SELECT COALESCE(SUM(cost),0) AS n FROM scp_skins WHERE owner=?",sender)[0].n;
       if(op==="unit")sql.exec("UPDATE scp_cards SET division=? WHERE owner=?",Number(arg),sender);
       if(op==="skin"){
         const skin=Number(arg);
@@ -374,7 +380,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       const msg=rows("SELECT feed FROM helper_mail WHERE dest=? AND id=?",sender,arg)[0];
       if(!msg)return result({error:"expired"},404);
       if(op==="take"){
-        if(!rows("SELECT id FROM feeds WHERE id=?",msg.feed).length)return deny();
+        if(excluded(msg.feed,sender)||!rows("SELECT id FROM feeds WHERE id=?",msg.feed).length)return deny();
         subscribe(msg.feed,sender);
       }
       sql.exec("DELETE FROM helper_mail WHERE id=?",arg);
@@ -400,6 +406,32 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       sql.exec("INSERT OR IGNORE INTO arrivals VALUES(?,?,?)",f,person,now);
       sql.exec("DELETE FROM applicants WHERE feed=? AND person=?",f,person);
     }
+    if(op==="exclude"||op==="restore243"){
+      if(sender!==recipient||!owns(arg))return deny();
+      const person=rows("SELECT fingerprint FROM names WHERE username=?",data.split(":")[2])[0]?.fingerprint;
+      if(!person||person===sender)return deny();
+      if(op==="exclude"){
+        if(!rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",arg,person).length)return deny();
+        sql.exec("INSERT OR IGNORE INTO channel_exclusions VALUES(?,?)",arg,person);
+        sql.exec("DELETE FROM subscribers WHERE feed=? AND owner=?",arg,person);
+        for(const table of ["applicants","editors","privileges"])sql.exec("DELETE FROM "+table+" WHERE feed=? AND person=?",arg,person);
+        sql.exec("DELETE FROM helper_mail WHERE feed=? AND dest=?",arg,person);
+      }else sql.exec("DELETE FROM channel_exclusions WHERE feed=? AND person=?",arg,person);
+      return result({ok:true});
+    }
+    if(op==="unlock243"){
+      const [,,token,price]=data.split(":");
+      const item=rows("SELECT f.owner,e.price FROM edition243 e JOIN posts p ON p.rowid=e.post JOIN feeds f ON f.id=p.feed JOIN subscribers s ON s.feed=p.feed WHERE e.token=? AND p.feed=? AND p.stamp<=? AND s.owner=?",token,arg,now,sender)[0];
+      if(sender!==recipient||!item||item.price!==Number(price)||item.owner===sender)return deny();
+      if(!rows("SELECT 1 FROM unlock243 WHERE token=? AND person=?",token,sender).length){
+        if(balance()<item.price)return result({error:"no_credits"},409);
+        sql.exec("INSERT INTO unlock243 VALUES(?,?)",token,sender);
+        const ref="publication:"+token+":"+sender;
+        sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref,sender,-item.price,now);
+        sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref+":creator",item.owner,item.price,now);
+      }
+      return result({ok:true});
+    }
     if(["resolve","follow","rules","verify","approve","reject","rights","insights"].includes(op)){
       if(sender!==recipient)return deny();
       const [,,value,slug,slow,filter]=data.split(":");
@@ -407,6 +439,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         const f=rows("SELECT id,title,mode,verified FROM feeds JOIN channel_rules ON feed=id WHERE slug=? AND mode!='private'",arg)[0];
         if(!f)return result({error:"missing_channel"},404);
         if(rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",f.id,sender).length)return result({feed:f.id});
+        if(excluded(f.id,sender))return deny();
         if(op==="resolve")return result({preview:f});
         if(f.mode==="request"){
           sql.exec("INSERT OR IGNORE INTO applicants VALUES(?,?)",f.id,sender);
@@ -424,7 +457,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(!owns(arg))return deny();
       if(op==="insights"){
         const totals=rows("SELECT sum(views) views,sum(replies) replies,sum(r1+r2+r3) reactions,sum(v1+v2+v3+v4+v5+v6) votes FROM posts p JOIN post_stats t ON t.post=p.rowid WHERE p.feed=? AND p.stamp<=?",arg,now)[0];
-        return result({totals:{...totals,week:count("SELECT count(*) n FROM arrivals WHERE feed=? AND stamp>=?",arg,now-604800000)}});
+        const chart=rows("SELECT p.stamp,coalesce(t.views,0) views,coalesce(t.replies,0) replies,coalesce(t.r1+t.r2+t.r3,0) reactions FROM posts p LEFT JOIN post_stats t ON t.post=p.rowid WHERE p.feed=? AND p.stamp<=? ORDER BY p.stamp DESC,p.rowid DESC LIMIT 14",arg,now);
+        const sales=rows("SELECT count(*) sold,coalesce(sum(e.price),0) income FROM edition243 e JOIN posts p ON p.rowid=e.post JOIN unlock243 u ON u.token=e.token WHERE p.feed=?",arg)[0];
+        return result({totals:{...totals,...sales,chart,week:count("SELECT count(*) n FROM arrivals WHERE feed=? AND stamp>=?",arg,now-604800000)}});
       }
       if(op==="rules"){
         if(rows("SELECT 1 FROM channel_rules WHERE slug=? AND feed<>?",slug,arg).length)return result({error:"taken"},409);
@@ -439,6 +474,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("INSERT OR REPLACE INTO privileges VALUES(?,?,?)",arg,person,Number(slug));
       }else{
         if(!rows("SELECT 1 FROM applicants WHERE feed=? AND person=?",arg,person).length)return deny();
+        if(excluded(arg,person))return deny();
         if(op==="approve")subscribe(arg,person);
         else sql.exec("DELETE FROM applicants WHERE feed=? AND person=?",arg,person);
       }
@@ -460,7 +496,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         if(act==="enter")sql.exec("INSERT OR IGNORE INTO entrants VALUES(?,?)",pid,sender);
         else{
           if(!owns(arg))return deny();
-          const winner=rows("SELECT username FROM entrants JOIN names ON fingerprint=person WHERE post=? ORDER BY random() LIMIT 1",pid)[0]?.username;
+          const prizes=rows("SELECT prizes FROM edition243 WHERE post=?",pid)[0]?.prizes??1;
+          const winners=rows("SELECT username FROM entrants JOIN names ON fingerprint=person JOIN subscribers s ON s.owner=person WHERE post=? AND s.feed=? ORDER BY random() LIMIT ?",pid,arg,prizes);
+          const winner=winners.length===prizes?winners.map(w=>w.username).join(", @"):"";
           if(!winner)return result({error:"empty_draw"},409);
           sql.exec("UPDATE draws SET winner=? WHERE post=?",winner,pid);
         }
@@ -500,7 +538,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       const image=rows("SELECT image FROM post_covers c WHERE c.id=? AND EXISTS(SELECT 1 FROM posts WHERE rowid=c.post AND stamp<=?) AND EXISTS(SELECT 1 FROM subscribers s WHERE s.feed=c.feed AND s.owner=?)",arg,now,sender)[0];
       return image?result(image):deny();
     }
-    if(["avatar","editor","feeds","join","create","post","code","read","wipe"].includes(op)){
+    if(["avatar","editor","feeds","join","create","post","publish243","code","read","wipe"].includes(op)){
       if(recipient!==sender)return deny();
       if(op==="wipe"){
         if(sender!==root)return deny();
@@ -531,6 +569,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(op==="join"){
         const code=rows("SELECT feed FROM feed_profile WHERE code=? AND expires>?",arg,now)[0]??rows("SELECT feed FROM access_codes WHERE code=? AND expires>?",arg,now)[0];
         if(!code || (data.split(":")[2] && data.split(":")[2]!==code.feed))return result({error:"invalid_code"},404);
+        if(excluded(code.feed,sender))return deny();
         if(rules(code.feed).mode==="request"&&!rows("SELECT 1 FROM subscribers WHERE feed=? AND owner=?",code.feed,sender).length){
           sql.exec("INSERT OR IGNORE INTO applicants VALUES(?,?)",code.feed,sender);
           return result({pending:true});
@@ -561,7 +600,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         }
         return result({ok:true});
       }
-      if(op==="create" || op==="post"){
+      if(op==="create" || op==="post" || op==="publish243"){
         let text;
         try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes(data.split(":").at(-1).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{return result({error:"invalid"},400)}
         if(!text || text.length>(op==="create"?48:400))return result({error:"invalid"},400);
@@ -577,21 +616,24 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         const nick=rows("SELECT nickname FROM editors JOIN subscribers USING(feed) WHERE feed=? AND person=? AND owner=person",arg,sender)[0]?.nickname;
         if(!(flags(arg)&1))return deny();
         const parts=data.split(":").slice(2,-1);
-        let delay=0,choices=[],raffle=false,partner="";
+        let delay=0,choices=[],raffle=false,partner="",price=0,prizes=1;
         if(parts[0]?.startsWith("opts")){
           try{
-            ({delay,choices,raffle=false,partner=""}=JSON.parse(new TextDecoder().decode(bytes(parts.shift().slice(4).replaceAll("-","+").replaceAll("_","/")))));
+            ({delay,choices,raffle=false,partner="",price=0,prizes=1}=JSON.parse(new TextDecoder().decode(bytes(parts.shift().slice(4).replaceAll("-","+").replaceAll("_","/")))));
             if(typeof raffle!=="boolean"||typeof partner!=="string"||(partner && !/^[a-z][a-z0-9_-]{2,31}$/.test(partner))||!Number.isInteger(delay)||delay<0||delay>43200||!Array.isArray(choices)||choices.length===1||choices.length>6||choices.some(x=>typeof x!=="string"||!x.trim()||x.length>40)||new Set(choices).size!==choices.length)throw Error();
           }catch{return result({error:"invalid"},400)}
         }
+        if(!Number.isInteger(price)||price<0||price>999||!Number.isInteger(prizes)||prizes<1||prizes>10)return deny();
+        if(price && (!owner||parts.length||choices.length||raffle||partner||op!=="publish243"))return deny();
         const pair=partner?rows("SELECT feed FROM channel_rules WHERE slug=?",partner)[0]?.feed:null;
         if(partner&&(!pair||pair===arg||!(flags(pair)&1)))return result({error:"partner"},403);
         const targets=pair?[arg,pair]:[arg];
         for(const f of targets){
           const other=f===arg?pair:arg;
           const byline=other?"Совместно с "+rows("SELECT title FROM feeds WHERE id=?",other)[0].title:owner?"Создатель":"Помощник · "+nick;
-          sql.exec("INSERT INTO posts(feed,body,stamp,byline) VALUES(?,?,?,?)",f,text,now+delay*60000,byline);
+          sql.exec("INSERT INTO posts(feed,body,stamp,byline) VALUES(?,?,?,?)",f,price?"Закрытая публикация":text,now+delay*60000,byline);
           const pid=rows("SELECT last_insert_rowid() id")[0].id;
+          if(price||raffle)sql.exec("INSERT INTO edition243 VALUES(?,?,?,?,?)",pid,crypto.randomUUID(),price,price?text:null,prizes);
           if(parts.length)sql.exec("INSERT INTO post_covers VALUES(?,?,?,?)",f===arg?nonce:crypto.randomUUID(),f,pid,parts[0]);
           if(choices.length)sql.exec("INSERT INTO polls VALUES(?,?)",pid,JSON.stringify(choices));
           if(raffle)sql.exec("INSERT INTO draws(post) VALUES(?)",pid);
@@ -609,14 +651,18 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("INSERT OR REPLACE INTO feed_profile VALUES(?,?,?,?)",arg,profile.created,profile.code,expires);
       }
       if(op==="code")return result(profile);
-      return result({profile:{...profile,...channel,serverTime:now,policy:rules(arg),rights:flags(arg),canVerify:sender===root,
+      return result({profile:{...profile,...channel,serverTime:now,channels243:true,
+        excluded:channel.mine?rows("SELECT username FROM channel_exclusions JOIN names ON fingerprint=person WHERE feed=? ORDER BY username LIMIT 100",arg):[],
+        agenda:channel.mine?rows("SELECT stamp,substr(coalesce(content,body),1,90) preview FROM posts p LEFT JOIN edition243 e ON e.post=p.rowid WHERE feed=? AND stamp>? ORDER BY stamp LIMIT 60",arg,now):[],
+        policy:rules(arg),rights:flags(arg),canVerify:sender===root,
         applications:channel.mine?rows("SELECT username FROM applicants JOIN names ON fingerprint=person WHERE feed=? ORDER BY applicants.rowid LIMIT 30",arg):[],
         avatar:rows("SELECT image FROM feed_icons WHERE feed=?",arg)[0]?.image||"",
         editor:rows("SELECT nickname FROM editors WHERE feed=? AND person=?",arg,sender)[0]?.nickname||"",
         editors:channel.mine?rows("SELECT username,nickname,coalesce(flags,3) rights FROM editors LEFT JOIN privileges USING(feed,person) JOIN names ON fingerprint=person WHERE feed=? ORDER BY username LIMIT 100",arg):[],
         members:count("SELECT COUNT(*) n FROM subscribers WHERE feed=?",arg),
         posts:count("SELECT COUNT(*) n FROM posts WHERE feed=? AND stamp<=?",arg,now)},
-        items:rows(`SELECT p.rowid pid,body,stamp,byline,h.post IS NOT NULL pinned,
+        items:rows(`SELECT p.rowid pid,CASE WHEN x.price>0 AND (?=1 OR u.person IS NOT NULL) THEN x.content ELSE p.body END body,
+          x.prizes,x.token,CASE WHEN ?=0 AND u.person IS NULL THEN coalesce(x.price,0) ELSE 0 END locked,stamp,byline,h.post IS NOT NULL pinned,
           (SELECT id FROM post_covers WHERE post=p.rowid) cover,
           (SELECT choices FROM polls WHERE post=p.rowid) choices,
           d.post IS NOT NULL raffle,d.winner,
@@ -624,9 +670,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           EXISTS(SELECT 1 FROM entrants WHERE post=p.rowid AND person=?) entered,
           (SELECT group_concat(username, ',') FROM (SELECT DISTINCT n.username FROM discussion c JOIN names n ON c.author=n.fingerprint WHERE c.post=p.rowid ORDER BY c.rowid DESC LIMIT 3)) commenters,
           t.*,e.person IS NOT NULL seen,e.reaction mineReaction,e.vote mineVote
-          FROM posts p LEFT JOIN draws d ON d.post=p.rowid LEFT JOIN highlights h ON h.feed=p.feed AND h.post=p.rowid
+          FROM posts p LEFT JOIN edition243 x ON x.post=p.rowid LEFT JOIN unlock243 u ON u.token=x.token AND u.person=? LEFT JOIN draws d ON d.post=p.rowid LEFT JOIN highlights h ON h.feed=p.feed AND h.post=p.rowid
           LEFT JOIN post_stats t ON t.post=p.rowid LEFT JOIN engagement e ON e.post=p.rowid AND e.person=?
-          WHERE p.feed=? AND stamp<=? ORDER BY pinned DESC,stamp DESC,p.rowid DESC LIMIT 30`,sender,sender,arg,now)});
+          WHERE p.feed=? AND stamp<=? ORDER BY pinned DESC,stamp DESC,p.rowid DESC LIMIT 30`,channel.mine,channel.mine,sender,sender,sender,arg,now)});
     }
     if(["report","o5","alert"].includes(op)){
       if((sender!==recipient && op!=="report") || (op==="alert" && rank[actor.role]<4))return deny();
