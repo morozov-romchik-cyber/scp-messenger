@@ -6,6 +6,8 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -73,33 +75,66 @@ internal object LiveCall {
         }
     }
     private var preview:SurfaceViewRenderer?=null
-    fun local(context:Context):SurfaceViewRenderer {
-        val view=SurfaceViewRenderer(context)
-        view.init(requireNotNull(egl).eglBaseContext,null)
-        view.setMirror(true)
-        view.setZOrderMediaOverlay(true)
-        cameraTrack?.addSink(view)
-        preview=view
-        return view
+    var minimized by mutableStateOf(false)
+    var selfView by mutableStateOf(false)
+    var front by mutableStateOf(true)
+    private var localZoom by mutableFloatStateOf(1f)
+    private var peerZoom by mutableFloatStateOf(1f)
+    val zoom get()=if(selfView)localZoom else peerZoom
+    @Volatile private var factor=1f
+    fun resize(value:Float){
+        factor=value.coerceIn(1f,3f)
+        if(selfView)localZoom=factor else peerZoom=factor
+    }
+    @Volatile private var target256:SurfaceViewRenderer?=null
+    private val sink256=VideoSink{frame->
+        val surface=target256?:return@VideoSink
+        val scale=factor
+        if(scale<=1f)surface.onFrame(frame)
+        else{
+            val b=frame.buffer
+            val w=((b.width/scale).toInt()/2*2).coerceAtLeast(2)
+            val h=((b.height/scale).toInt()/2*2).coerceAtLeast(2)
+            val crop=b.cropAndScale((b.width-w)/2,(b.height-h)/2,w,h,w,h)
+            val next=VideoFrame(crop,frame.rotation,frame.timestampNs)
+            try{surface.onFrame(next)}finally{next.release()}
+        }
+    }
+    private fun bind256(){
+        val view=target256?:return
+        view.clearImage()
+        view.setMirror(selfView&&front)
+        factor=zoom
+        (if(selfView)cameraTrack else incomingVideo)?.addSink(sink256)
+    }
+    fun swap256(){
+        (if(selfView)cameraTrack else incomingVideo)?.removeSink(sink256)
+        selfView=!selfView
+        bind256()
     }
     fun render(context:Context):SurfaceViewRenderer {
         val surface=SurfaceViewRenderer(context)
         surface.init(requireNotNull(egl).eglBaseContext,null)
-        surface.setEnableHardwareScaler(true)
-        renderer=surface
-        incomingVideo?.addSink(surface)
+        surface.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+        target256=surface
+        bind256()
         return surface
     }
     fun detachVideo() {
-        preview?.let { cameraTrack?.removeSink(it);it.release() }
-        preview=null
-        renderer?.let { surface ->
-            incomingVideo?.removeSink(surface)
-            surface.release()
-        }
-        renderer=null
+        val surface=target256?:return
+        target256=null
+        (if(selfView)cameraTrack else incomingVideo)?.removeSink(sink256)
+        surface.release()
     }
-    fun flip() { capture?.switchCamera(null) }
+    fun flip() {
+        val token=id
+        capture?.switchCamera(object:CameraVideoCapturer.CameraSwitchHandler{
+            override fun onCameraSwitchDone(isFrontCamera:Boolean){main.post{
+                if(id==token){front=isFrontCamera;target256?.setMirror(selfView&&front)}
+            }}
+            override fun onCameraSwitchError(errorDescription:String){}
+        })
+    }
     fun toggleCamera() {
         cameraOn=!cameraOn
         cameraTrack?.setEnabled(cameraOn)
@@ -265,9 +300,9 @@ internal object LiveCall {
                             is AudioTrack->{remoteTrack.setEnabled(true);remoteTrack.setVolume(1.0)}
                             is VideoTrack->if(video){
                                 remoteTrack.setEnabled(true)
-                                renderer?.let{incomingVideo?.removeSink(it)}
+                                if(!selfView && target256!=null)incomingVideo?.removeSink(sink256)
                                 incomingVideo=remoteTrack
-                                renderer?.let{remoteTrack.addSink(it)}
+                                if(!selfView)bind256()
                             }
                         }
                     }
@@ -296,6 +331,7 @@ internal object LiveCall {
                                 track?.setEnabled(!muted)
                                 manager?.let{ if(!it.isBluetoothScoOn && !it.isWiredHeadsetOn)it.isSpeakerphoneOn=loud }
                             }
+                            if(video && started>0L && selfView && stage!="Восстанавливаем связь…")swap256()
                             stage="Соединено"
                         }
                         PeerConnection.PeerConnectionState.DISCONNECTED -> if(started>0L){
@@ -335,6 +371,8 @@ internal object LiveCall {
                 val cameras:CameraEnumerator=if(Camera2Enumerator.isSupported(app)) Camera2Enumerator(app) else Camera1Enumerator(true)
                 val chosen=cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.first()
                 val cap=checkNotNull(cameras.createCapturer(chosen,null))
+                front=cameras.isFrontFacing(chosen)
+                selfView=true
                 capture=cap
                 val helper=checkNotNull(SurfaceTextureHelper.create("SCP-Camera",requireNotNull(egl).eglBaseContext))
                 textures=helper
@@ -385,6 +423,7 @@ internal object LiveCall {
         pendingIce.clear();ready=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
         detachVideo()
+        minimized=false;selfView=false;localZoom=1f;peerZoom=1f;factor=1f
         incomingVideo=null
         runCatching { capture?.stopCapture() }
         capture?.dispose();capture=null
@@ -407,25 +446,28 @@ internal fun CallWindow(context:Context) {
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if(grants[android.Manifest.permission.RECORD_AUDIO]==true && (!LiveCall.video || grants[android.Manifest.permission.CAMERA]==true))LiveCall.connect(context) else LiveCall.end()
     }
-    if(LiveCall.stage.isEmpty())return
+    if(LiveCall.stage.isEmpty() || LiveCall.minimized)return
     if(LiveCall.direct && LiveCall.stage=="Соединено")return
     val asking=LiveCall.stage=="Входящий звонок" || LiveCall.stage=="Начать звонок?"
-    AlertDialog(onDismissRequest={},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    AlertDialog(onDismissRequest={if(!asking && !LiveCall.direct)LiveCall.minimized=true},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
             if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
             if (LiveCall.video && !asking) {
-                Box(Modifier.fillMaxWidth().height(210.dp)) {
-                    androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxSize())
-                    androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.local(it)},modifier=Modifier.align(androidx.compose.ui.Alignment.TopEnd).size(if(LiveCall.stage=="Соединено")84.dp else 200.dp))
+                androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxWidth().height(190.dp))
+                Row{
+                    TextButton(onClick={LiveCall.swap256()}){Text(if(LiveCall.selfView)"К собеседнику" else "На себя")}
+                    TextButton(onClick={LiveCall.resize(1f)}){Text("Сброс")}
                 }
+                Slider(value=LiveCall.zoom,onValueChange={LiveCall.resize(it)},valueRange=1f..3f)
                 DisposableEffect(Unit) { onDispose { LiveCall.detachVideo() } }
                 Row {
                     TextButton(onClick={LiveCall.toggleCamera()}) { Text(if(LiveCall.cameraOn)"Выкл. камеру" else "Вкл. камеру") }
                     TextButton(enabled=LiveCall.cameraOn,onClick={LiveCall.flip()}) { Text("Сменить") }
                 }
             }
-            if(asking) Text("Прямое соединение WebRTC без TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Связь завершится при сворачивании. При сбое сообщения пойдут через сервер.")
+            if(!asking && !LiveCall.direct)TextButton(onClick={LiveCall.minimized=true}){Text("Свернуть в меню")}
+            if(asking) Text("Прямое соединение WebRTC без TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Связь завершится при выходе из приложения. При сбое сообщения пойдут через сервер.")
             else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }

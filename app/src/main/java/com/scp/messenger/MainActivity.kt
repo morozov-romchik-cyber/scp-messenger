@@ -788,6 +788,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             label = "chat-screen-slide"
         ) { screenChat ->
         Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
+            if(LiveCall.minimized)Row{
+                TextButton(onClick={LiveCall.minimized=false}){Text("↗ Звонок · @"+LiveCall.label)}
+                TextButton(onClick={LiveCall.end()}){Text("Завершить")}
+            }
             if(LiveCall.direct && LiveCall.stage=="Соединено") {
                 TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
             }
