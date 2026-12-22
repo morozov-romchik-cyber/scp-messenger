@@ -49,7 +49,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     Toast.makeText(ctx,if(ok)"Сохранено в галерею" else "Не удалось сохранить в галерею",0).show()
 }
 
-@Composable internal fun MessageActionsDialog(item:LocalMessage,uid:String,deck:ChatDeck,onFavorite:()->Unit,onSave:()->Unit,onClose:()->Unit,onReply:()->Unit,
+@Composable internal fun MessageActionsDialog(item:LocalMessage,uid:String,deck:ChatDeck,onHistory:()->Unit,onFavorite:()->Unit,onSave:()->Unit,onClose:()->Unit,onReply:()->Unit,
     onEdit:()->Unit,onForward:()->Unit,onSelect:()->Unit,onDelete:(Boolean)->Unit,onReact:(String)->Unit){
     val note=item.style6()
     val art=isArt(note.text)||note.sticker
@@ -57,6 +57,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     CompactActions(uid,body,null,if(item.outgoing)null else item.peer,if(item.visual())onSave else null,onReply,
         if(item.peer!="local-favorites")onFavorite else null,onForward,onClose,LocalStore.REACTIONS,item.reaction,onReact){
         ActionRow(if(item.id in deck.pins)Icons.Default.Close else Icons.Default.PushPin,if(item.id in deck.pins)"Открепить" else "Закрепить"){deck.toggle(item.id);onClose()}
+        if(item.revision>0)ActionRow(Icons.Default.History,"История изменений",onHistory)
         if(item.outgoing&&!art)ActionRow(Icons.Default.Edit,"Редактировать",onEdit)
         ActionRow(Icons.Default.CheckBox,"Выбрать несколько",onSelect)
         ActionRow(Icons.Default.DeleteOutline,"Удалить у себя"){onDelete(false)}

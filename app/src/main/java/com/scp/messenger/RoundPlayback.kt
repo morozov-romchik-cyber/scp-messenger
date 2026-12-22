@@ -27,6 +27,7 @@ import kotlin.math.*
 
 @Composable internal fun QuickReply(id:String,enabled:Boolean,reply:()->Unit,content:@Composable ()->Unit){
     var offset by remember(id){mutableFloatStateOf(0f)}
+    val ready=abs(offset)>=with(LocalDensity.current){60.dp.toPx()}
     val latest by rememberUpdatedState(reply)
     val haptic=LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth().pointerInput(id,enabled){
@@ -42,7 +43,7 @@ import kotlin.math.*
             }
         }
     }){
-        if(offset!=0f)Icon(Icons.Default.Reply,"Ответить",Modifier.align(if(offset>0)Alignment.CenterStart else Alignment.CenterEnd).padding(10.dp),tint=Color.White)
+        if(offset!=0f)Icon(Icons.Default.Reply,"Ответить",Modifier.align(if(offset>0)Alignment.CenterStart else Alignment.CenterEnd).padding(6.dp).background(if(ready)MaterialTheme.colorScheme.primary else Color.Black.copy(alpha=.55f),CircleShape).padding(7.dp),tint=if(ready)Color.Black else Color.White)
         Box(Modifier.fillMaxWidth().offset{IntOffset(offset.roundToInt(),0)}){content()}
     }
 }

@@ -44,6 +44,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         try {
             read("$where AND kind='file' AND state NOT IN ('file_deleted','hidden','revoked')",args).forEach {deleteAttachment(it)}
             db.delete("messages",where,args)
+            db.delete("planned",null,null)
             db.execSQL("DROP TABLE IF EXISTS local_trash")
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
@@ -118,6 +119,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.execSQL("CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,deadline INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS deadlines ON timers(deadline)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_timer AFTER DELETE ON messages BEGIN DELETE FROM timers WHERE id=OLD.id; END")
+            db.execSQL("CREATE TABLE IF NOT EXISTS planned(id TEXT PRIMARY KEY,peer TEXT NOT NULL,due INTEGER NOT NULL,content TEXT NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS planned_due ON planned(due)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS edits(mid TEXT,rev INTEGER,content TEXT NOT NULL,PRIMARY KEY(mid,rev))")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS erase_edits AFTER DELETE ON messages BEGIN DELETE FROM edits WHERE mid=OLD.id; END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS hide_edits AFTER UPDATE OF state ON messages WHEN NEW.state IN ('hidden','revoked','file_deleted') BEGIN DELETE FROM edits WHERE mid=NEW.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS drafts(peer TEXT PRIMARY KEY,content TEXT NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS seen_media(id TEXT PRIMARY KEY)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_media AFTER DELETE ON messages WHEN OLD.kind='file' BEGIN DELETE FROM seen_media WHERE id=OLD.id; END")
@@ -821,6 +827,57 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         return collection
     }
+    internal fun draftIds()=readableDatabase.rawQuery("SELECT peer FROM drafts",null).use{c->
+        buildSet<String>{while(c.moveToNext())add(c.getString(0))}
+    }
+    internal fun plan(peer:String,text:String,due:Long){
+        require(due>System.currentTimeMillis()&&text.isNotBlank()&&peer!="local-favorites")
+        val id=UUID.randomUUID().toString()
+        val raw=NoteStyle(text).wire()
+        writableDatabase.execSQL("INSERT INTO planned VALUES(?,?,?,?)",arrayOf<Any>(id,peer,due,cipher.encrypt("plan-"+id,peer,raw)))
+    }
+    internal fun planned(peer:String)=readableDatabase.rawQuery("SELECT id,due,content FROM planned WHERE peer=? ORDER BY due",arrayOf(peer)).use{c->
+        buildList<Triple<String,Long,String>>{
+            while(c.moveToNext()){
+                val id=c.getString(0)
+                add(Triple(id,c.getLong(1),noteStyle(cipher.decrypt("plan-"+id,peer,c.getString(2))).text))
+            }
+        }
+    }
+    internal fun cancelPlan(peer:String,id:String?=null)=if(id==null)writableDatabase.delete("planned","peer=?",arrayOf(peer))
+        else writableDatabase.delete("planned","peer=? AND id=?",arrayOf(peer,id))
+    @Synchronized internal fun releasePlan(trusted:()->Set<String>):Boolean{
+        val db=writableDatabase
+        val now=System.currentTimeMillis()
+        val args=arrayOf(now.toString())
+        if(!db.rawQuery("SELECT 1 FROM planned WHERE due<=? LIMIT 1",args).use{it.moveToFirst()})return false
+        val peers=trusted()
+        db.beginTransaction()
+        try{
+            val first=db.rawQuery("SELECT id,peer,content FROM planned WHERE due<=? ORDER BY due,rowid LIMIT 1",args).use{
+                if(!it.moveToFirst())return false
+                Triple(it.getString(0),it.getString(1),it.getString(2))
+            }
+            val (id,peer,content)=first
+            if(peer in peers)enqueue(peer,cipher.decrypt("plan-"+id,peer,content))
+            check(cancelPlan(peer,id)==1)
+            db.setTransactionSuccessful()
+            return true
+        }finally{db.endTransaction()}
+    }
+    private fun recordEdit(item:LocalMessage){
+        val raw=if(item.kind=="file")item.caption else item.body
+        val key="edit-"+item.id+"-"+item.revision
+        writableDatabase.execSQL("INSERT OR IGNORE INTO edits VALUES(?,?,?)",arrayOf<Any>(item.id,item.revision,cipher.encrypt(key,item.peer,raw)))
+    }
+    internal fun revisions(item:LocalMessage)=readableDatabase.rawQuery("SELECT rev,content FROM edits JOIN messages ON mid=id WHERE mid=? AND peer=? AND state NOT IN ('hidden','revoked','file_deleted') ORDER BY rev DESC",arrayOf(item.id,item.peer)).use{c->
+        buildList<Pair<Long,NoteStyle>>{
+            while(c.moveToNext()){
+                val rev=c.getLong(0)
+                add(rev to noteStyle(cipher.decrypt("edit-"+item.id+"-"+rev,item.peer,c.getString(1))))
+            }
+        }
+    }
     fun draft(peer:String):String=readableDatabase.rawQuery("SELECT content FROM drafts WHERE peer=?",arrayOf(peer)).use{
         if(it.moveToFirst())cipher.decrypt("draft",peer,it.getString(0)) else ""
     }
@@ -927,6 +984,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val db=writableDatabase
         db.beginTransaction()
         try {
+            recordEdit(current)
             val values=ContentValues().apply {
                 if(current.kind=="file") put("caption",cipher.encrypt(current.id+"-caption",current.peer,replacement))
                 else put("body",cipher.encrypt(current.id,current.peer,replacement))
@@ -984,6 +1042,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                 else hide(target.copy(state=if(target.kind=="file") "file_deleted" else target.state),"revoked")
             } else if(action=="edit" && target!=null && target.state !in setOf("hidden","revoked")) {
                 val version=op.getLong("revision")
+                if(version>target.revision) recordEdit(target)
                 if(version>target.revision) check(db.update("messages",ContentValues().apply {
                     val value=op.getString("edit")
                     if(target.kind=="file") put("caption",cipher.encrypt(target.id+"-caption",peer,value)) else put("body",cipher.encrypt(target.id,peer,value))

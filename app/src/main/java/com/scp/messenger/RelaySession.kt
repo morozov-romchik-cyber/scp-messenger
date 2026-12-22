@@ -108,6 +108,10 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         }.getOrDefault(false)
         try {
             while (currentCoroutineContext().isActive && expelled.value==0L) {
+                if(runCatching{storage.releasePlan{peers.list().map{it.id}.toSet()}}.getOrDefault(false)){
+                    revision++
+                    view.value=view.value.copy(revision=revision)
+                }
                 if(watching && DirectoryRoute.offline){
                     view.value=view.value.copy(status="Нет сети. Ожидаем подключения.",online=emptySet())
                     withTimeoutOrNull(5000L){wake.receive()}
