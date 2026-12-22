@@ -54,6 +54,19 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
     OutlinedButton(onClick={if(opened)opened=false else load(null)},enabled=!busy){Text("Бот-модератор")}
     if(opened){
         Text(if(selected.isEmpty())"Бот отключён" else "Подключён @$selected")
+        var pardon by remember(feed){mutableStateOf("")}
+        BotField("@имя участника",pardon,33){pardon=it}
+        TextButton(enabled=!busy&&pardon.trim().removePrefix("@").matches(Regex("[a-zA-Z0-9_]{3,32}")),onClick={
+            val name=pardon.trim().removePrefix("@")
+            busy=true
+            scope.launch{
+                notice=try{
+                    val r=withContext(Dispatchers.IO){requestBot(uid,"forgive",name,JSONObject().put("feed",feed))}
+                    if(r.optBoolean("cleared"))"@$name · предупреждения и ограничения сняты" else "Нет ограничений для @$name"
+                }catch(e:Exception){e.message.orEmpty()}
+                busy=false
+            }
+        }){Text("Снять ограничения и сбросить предупреждения")}
         if(list.isEmpty())Text("Создайте бота в SCP-BotFather")
         list.forEach{h->TextButton(enabled=!busy&&h!=selected,onClick={load(h)}){Text("Подключить @$h")}}
         if(selected.isNotEmpty())TextButton(enabled=!busy,onClick={load("")}){Text("Отключить")}
@@ -204,11 +217,34 @@ private fun botName(s:String)=s.trim().removePrefix("@").lowercase().take(28)
                 BotField("Приветствие в SCP-Helper",config.optString("welcome"),200){change("welcome",it)}
                 var words by remember{mutableStateOf(config.getJSONArray("words").let{a->List(a.length()){a.getString(it)}.joinToString(", ")})}
                 BotField("Стоп-слова через запятую",words,780){words=it;change("words",JSONArray(it.split(',').map{w->w.trim()}.filter{w->w.isNotBlank()}))}
+                val ban=config.optString("penalty","mute")=="ban"
+                val duration=config.optInt("minutes",60)
+                val durationOk=duration in (if(ban)0 else 1)..525600
+                OutlinedCard(Modifier.fillMaxWidth().animateContentSize()){
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        Text("После 3 предупреждений",style=MaterialTheme.typography.titleMedium)
+                        Text("Каждое сообщение со стоп-словом удаляется до публикации. Чат и комментарии одного канала имеют общий счётчик.",fontSize=13.sp)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            FilterChip(!ban,{change("penalty","mute");if(duration==0)change("minutes",60)},{Text("Мут")})
+                            FilterChip(ban,{change("penalty","ban")},{Text("Бан")})
+                        }
+                        Text(if(ban)"Закрыть чтение и отправку в обсуждении" else "Разрешить только чтение обсуждения",fontSize=13.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            for((n,label) in listOf(15 to "15 мин",60 to "1 ч",1440 to "Сутки",10080 to "Неделя",0 to "Навсегда")){
+                                if(n!=0||ban)FilterChip(duration==n,{change("minutes",n)},{Text(label)})
+                            }
+                        }
+                        BotField("Длительность в минутах",if(duration<0)"" else duration.toString(),6){v->
+                            if(v.all{it.isDigit()})change("minutes",v.toIntOrNull()?:-1)
+                        }
+                        Text(if(!durationOk)"Укажите от 1 до 525600 минут" else if(duration==0)"Бессрочно · до снятия владельцем" else "После окончания срока счётчик обнулится.",fontSize=12.sp)
+                    }
+                }
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("Неизвестные фразы в API",Modifier.weight(1f))
                     Switch(config.optBoolean("external"),{change("external",it)})
                 }
-                Button(enabled=!busy&&handle.isNotBlank()&&config.optString("title").isNotBlank(),onClick={
+                Button(enabled=durationOk&&!busy&&handle.isNotBlank()&&config.optString("title").isNotBlank(),onClick={
                     val clean=JSONObject(config.toString())
                     val a=clean.getJSONArray("rules")
                     for(i in 0 until a.length()){val r=a.getJSONObject(i);r.put("button",r.optString("button"))}

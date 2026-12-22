@@ -682,6 +682,9 @@ internal fun banLabel(until:Long)=when(until){
     var pid by remember{mutableLongStateOf(initial)}
     var quote by remember{mutableStateOf(source)}
     var comments by remember(pid){mutableStateOf(emptyList<JSONObject>())}
+    var moderation by remember(feed){mutableStateOf(JSONObject())}
+    val strikes=moderation.optInt("strikes")
+    val restriction=moderation.optString("kind","")
     val drafts=remember{mutableStateMapOf<Long,String>()}
     val draft=drafts[pid].orEmpty()
     val scope=rememberCoroutineScope()
@@ -698,7 +701,9 @@ internal fun banLabel(until:Long)=when(until){
         pending=true
         scope.launch{
             try{
-                val arr=withContext(Dispatchers.IO){personnel(uid,null,"social:$feed:$target:$command").getJSONArray("comments")}
+                val response=withContext(Dispatchers.IO){personnel(uid,null,"social:$feed:$target:$command")}
+                val arr=response.getJSONArray("comments")
+                moderation=response.optJSONObject("moderation")?:JSONObject()
                 if(target==pid){
                     comments=List(arr.length()){arr.getJSONObject(it)}
                     loaded=true
@@ -733,8 +738,25 @@ internal fun banLabel(until:Long)=when(until){
             }else if(initial!=0L)TextButton(enabled=!pending,onClick={pid=initial;quote=source}){Text("К исходной публикации")}
             if(pending)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotEmpty())Text(error,Modifier.padding(12.dp),color=Color(0xffffa5a5))
+            androidx.compose.animation.AnimatedVisibility(visible=strikes>0){
+                val accent=if(strikes<3)Color(0xffffc675) else Color(0xffff9292)
+                Column(Modifier.fillMaxWidth().padding(10.dp).background(Color(0xff211e22),RoundedCornerShape(16.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text("Бот-модератор  ·  Предупреждения $strikes/3",color=accent,fontWeight=FontWeight.Bold)
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                        repeat(3){Box(Modifier.weight(1f).height(4.dp).background(if(it<strikes)accent else Color.DarkGray,RoundedCornerShape(3.dp)))}
+                    }
+                    val until=moderation.optLong("until_ms")
+                    val expiry=if(until>0)"до "+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(until)) else "бессрочно"
+                    Text(when(restriction){
+                        "mute"->"Мут $expiry · доступно только чтение"
+                        "ban"->"Бан в обсуждении $expiry"
+                        else->"Стоп-слово · до ограничения осталось ${3-strikes}"
+                    },fontSize=13.sp,color=Color.White)
+                    if(moderation.optBoolean("rejected"))Text("Сообщение удалено до публикации",color=accent,fontSize=12.sp)
+                }
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xff111923),Color(0xff090b10)))),state=scroll,reverseLayout=true,contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                if(loaded && comments.isEmpty())item{
+                if(loaded && restriction!="ban" && comments.isEmpty())item{
                     Column(Modifier.fillMaxWidth().padding(vertical=36.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
                         Icon(Icons.Default.Forum,null,Modifier.size(42.dp).background(Color(0xff233344),RoundedCornerShape(16.dp)).padding(10.dp),tint=Color(0xffacd1fa))
                         Text(if(pid==0L)"Чат канала" else "Пока нет комментариев",fontWeight=FontWeight.SemiBold,fontSize=16.sp)
@@ -760,8 +782,8 @@ internal fun banLabel(until:Long)=when(until){
                 if(comments.size>=(if(pid==0L)35 else 50))item{Text("Последние сообщения · "+comments.size,color=Color.Gray)}
             }
             Row(Modifier.fillMaxWidth().background(Color.Black).padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                OutlinedTextField(draft,{drafts[pid]=it.take(200)},Modifier.weight(1f),enabled=loaded,maxLines=4,shape=RoundedCornerShape(24.dp),placeholder={Text(if(pid==0L)"Сообщение…" else "Комментарий…")})
-                IconButton(enabled=!pending && loaded && draft.isNotBlank(),onClick={load(true)}){Icon(Icons.Default.Send,"Отправить")}
+                OutlinedTextField(draft,{drafts[pid]=it.take(200)},Modifier.weight(1f),enabled=loaded && restriction.isEmpty(),maxLines=4,shape=RoundedCornerShape(24.dp),placeholder={Text(if(pid==0L)"Сообщение…" else "Комментарий…")})
+                IconButton(enabled=!pending && loaded && restriction.isEmpty() && draft.isNotBlank(),onClick={load(true)}){Icon(Icons.Default.Send,"Отправить")}
             }
         }
     }

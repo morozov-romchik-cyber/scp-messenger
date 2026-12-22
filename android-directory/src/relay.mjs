@@ -1,4 +1,4 @@
-import {initBots,botStaff,welcomeBot,moderated} from "./bots.mjs";
+import {initBots,botStaff,welcomeBot,checkDiscussion} from "./bots.mjs";
 import { derToRaw } from "./protocol.mjs";
 const fp=/^[0-9a-f]{64}$/;
 export function ownerFingerprint(value) {
@@ -465,11 +465,14 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         }
         return result({ok:true});
       }else if(chat||act==="thread"||act.startsWith("comment")){
+        let body;
         if(act!=="thread" && act!=="room"){
-          let body;
           try{body=new TextDecoder("utf-8",{fatal:true}).decode(bytes(act.slice(chat?3:7).replaceAll("-","+").replaceAll("_","/"))).trim()}catch{}
           if(!body||body.length>200)return result({error:"invalid"},400);
-          if(moderated(sql,arg,body))return result({error:"bot_filter"},400);
+        }
+        const moderation=checkDiscussion(sql,arg,sender,now,body);
+        if(moderation.kind==="ban")return result({moderation,comments:[]});
+        if(body&&!moderation.rejected){
           const policy=rules(arg);
           if(policy.filtering && /(?:^|[^а-яё])(?:ху[йеяию]|пизд|бля[дт]|еб[ауё]|ёб|сука|мудак)/iu.test(body))return result({error:"language"},400);
           if(policy.slow && rows("SELECT 1 FROM last_reply WHERE feed=? AND person=? AND stamp>?",arg,sender,now-policy.slow*1000).length)return result({error:"slow"},429);
@@ -477,11 +480,11 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
           if(chat)sql.exec("INSERT INTO feed_chat VALUES(?,?,?,?)",arg,sender,body,now);
           else sql.exec("INSERT INTO discussion VALUES(?,?,?,?)",pid,sender,body,now);
         }
-        if(chat)return result({comments:rows(`SELECT n.username,m.body,m.stamp,m.pid,m.quote,m.author=? mine FROM (
+        if(chat)return result({moderation,comments:rows(`SELECT n.username,m.body,m.stamp,m.pid,m.quote,m.author=? mine FROM (
           SELECT author,body,stamp,0 pid,NULL quote FROM feed_chat WHERE feed=?
           UNION ALL SELECT d.author,d.body,d.stamp,d.post,substr(p.body,1,400) FROM discussion d JOIN posts p ON p.rowid=d.post WHERE p.feed=? AND p.stamp<=?
           ) m LEFT JOIN names n ON n.fingerprint=m.author ORDER BY m.stamp DESC LIMIT 35`,sender,arg,arg,now)});
-        return result({comments:rows("SELECT username,body,stamp,author=? mine FROM discussion LEFT JOIN names ON fingerprint=author WHERE post=? ORDER BY discussion.rowid DESC LIMIT 50",sender,pid)});
+        return result({moderation,comments:rows("SELECT username,body,stamp,author=? mine FROM discussion LEFT JOIN names ON fingerprint=author WHERE post=? ORDER BY discussion.rowid DESC LIMIT 50",sender,pid)});
       }else{
         const n=Number(act.at(-1));
         if(act.startsWith("vote")&&n>JSON.parse(rows("SELECT choices FROM polls WHERE post=?",pid)[0]?.choices||"[]").length)return result({error:"invalid"},400);
