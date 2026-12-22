@@ -108,6 +108,24 @@ class LocalAuth(context: Context) {
         return result(user)
     }
 
+    fun changePassword(accountId:String, oldPassword:String, newPassword:String) = synchronized(prefs) {
+        require(newPassword.length >= 10 && newPassword.isNotBlank()) { "Новый пароль должен содержать минимум 10 символов" }
+        require(newPassword != oldPassword) { "Новый пароль совпадает со старым" }
+        checkRateLimit()
+        check(profile().getString("id") == accountId) { "Аккаунт изменился. Откройте профиль заново." }
+        val salt=decode(requireNotNull(prefs.getString("salt",null)))
+        val expected=decode(requireNotNull(prefs.getString("verifier",null)))
+        val actual=hash(oldPassword,salt)
+        val valid=try { MessageDigest.isEqual(expected,actual) } finally { actual.fill(0) }
+        if(!valid)rejectCredentials()
+        val nextSalt=randomBytes(32)
+        val next=hash(newPassword,nextSalt)
+        try {
+            check(prefs.edit().putString("salt",encode(nextSalt)).putString("verifier",encode(next))
+                .remove("auth_failed").remove("auth_retry_after").commit()) { "Не удалось сохранить пароль" }
+        } finally { next.fill(0) }
+    }
+
     @Synchronized fun recover(username: String, code: String, newPassword: String): AuthResult {
         checkRateLimit()
         val user = profile()

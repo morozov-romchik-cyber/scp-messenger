@@ -1556,6 +1556,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             }) { Text(tr("Убрать аватар")) }
             if(description.isNotBlank()) MessageText(description,color=White,fontSize=14.sp)
             OutlinedButton(onClick={descriptionDraft=description;editDescription=true},modifier=Modifier.fillMaxWidth()){Text("Изменить описание")}
+            Password261(user.getString("id"))
             Text("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются.", color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
             Text("SECURE • CONTAIN • PROTECT", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
