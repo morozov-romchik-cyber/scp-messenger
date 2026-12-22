@@ -137,6 +137,7 @@ private val metricNames=mapOf("packets" to "Доставленные пакет�
 internal fun auditLabel(code:String):String {
     val arg=code.substringAfter(":","")
     return when(val op=code.substringBefore(":")){
+        "credit"->"Выдано "+arg.substringAfter(":")+" SC · @"+arg.substringBefore(":")
         "pin"->"Выдана плашка • "+arg
         "unpin"->"Снята плашка"
         "newbadge"->"Создана должность • "+arg

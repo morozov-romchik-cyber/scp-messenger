@@ -22,7 +22,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
     val day=when(p.getInt("day",0)){1->true;2->!isSystemInDarkTheme();else->false}
     return ChatLook(p.getInt("font",14),p.getInt("corners",12),p.getInt("bubble",0),p.getInt("name",0),day,p.getBoolean("motion",true),p.getBoolean("stickers",true),p.getBoolean("edges",true),p.getBoolean("adult",false))
 }
-@Composable internal fun ChatOptions(revision:Int,page:Int,p:SharedPreferences,look:ChatLook,edit:(SharedPreferences.Editor)->Unit,wall:()->Unit,close:()->Unit){
+@Composable internal fun ChatOptions(uid:String,revision:Int,page:Int,p:SharedPreferences,look:ChatLook,edit:(SharedPreferences.Editor)->Unit,wall:()->Unit,close:()->Unit){
     val accent=Color(0xffa8c6df)
     val context=LocalContext.current
     ChatWindow(close){
@@ -68,6 +68,9 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                 if(page==4){
                     section("Это устройство")
                     Text(android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE,color=Color.White)
+                    DeviceSettings(uid,p,edit)
+                    toggle("economy","Экономия запросов Cloudflare")
+                    hint("В простое проверка сообщений выполняется реже. Возможна задержка фоновых уведомлений.")
                     section("Конфиденциальность")
 
                     hint("Статус в сети остаётся видимым для контактов. Для SYSADMIN он скрыт.")

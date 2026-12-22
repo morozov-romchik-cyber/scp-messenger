@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     if(limit!=0L)LockNotice(limit,locks.getString("uid","").orEmpty()){
                         locks.edit().clear().apply();limit=0L
                     } else AuthScreen(weather = weather, onWeather = changeWeather) { origin, result ->
+                        access(applicationContext,result.user.getString("id")).edit().remove("bio-login").apply()
                         account = origin to result.copy(recoveryCodes = emptyList())
                         runCatching { auth.rememberLogin(result) }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось сохранить вход. Аккаунт сохранён.", android.widget.Toast.LENGTH_LONG).show()
@@ -118,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     val kicked by session.expelled.collectAsState()
                     LaunchedEffect(kicked){
                         if(kicked!=0L){
-                            limit=kicked
+                            limit=if(kicked==ENDED_LOGIN)0L else kicked
                             runCatching {auth.logout()}
                             ShareText.publish(applicationContext,emptyList());ShareText.incoming=null
                             LiveCall.logout()
@@ -128,8 +129,9 @@ class MainActivity : ComponentActivity() {
                             account=null
                         }
                     }
-                    if(kicked==0L)LinkHost(session.uid,user,store){ScpApp(store, session, user, weather, changeWeather) {
+                    val logoutNow:()->Unit={
                         runCatching { auth.logout() }.onSuccess {
+                            forgetLogin(applicationContext,session.uid)
                             store.alertAccount = null
                             ShareText.publish(applicationContext,emptyList());ShareText.incoming=null
                             LiveCall.logout()
@@ -139,7 +141,10 @@ class MainActivity : ComponentActivity() {
                             account = null }.onFailure {
                             android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
                         }
-                    }}
+                    }
+                    if(kicked==0L)SessionGate(session.uid,logoutNow){
+                        LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}
+                    }
                 }
             }
         }
@@ -664,6 +669,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     BackHandler(selectedChat != null) { if(editingItem != null) cancelEditing() else if(selectionIds.isNotEmpty()) selectionIds = emptySet() else { selectedChat = null; message = ""; replyItem = null } }
 
+    if(activeChatId!=null && LockedChat(session.uid,deck.key){
+        selectedChat=null;profileTarget=null;actionItem=null;message="";selectionIds=emptySet();replyItem=null;editingItem=null
+    })return
+    if(activeChatId!=null && deck.page=="pinlock")PinForm(session.uid,deck.key,true,{deck.page="";historyRevision++},{deck.page=""})
     var options by remember{mutableIntStateOf(0)}
     var revisionLook by remember{mutableIntStateOf(0)}
     val sharing=remember(revisionLook){presencePrefs.getBoolean("share",false)}
@@ -697,7 +706,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     val look=lookupLook(revisionLook,presencePrefs)
     if(options==6)FoundationHub(session.uid,user.optString("username"),store,presencePrefs,historyRevision,{revisionLook++},{options=0})
-    if(options==4 || options==5)ChatOptions(revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
+    if(options==4 || options==5)ChatOptions(session.uid,revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
     val focus=((voicePeer!=null || videoPeer!=null) && presencePrefs.getBoolean("recordFocus",true)) ||
         ((playingVoice!=null && !voicePaused || roundBytes!=null) && presencePrefs.getBoolean("playFocus",false))
     DisposableEffect(focus){
@@ -885,7 +894,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username, color = inkChoices[look.name], fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if(tab==0 && presencePrefs.getInt("lines",0)==1){
+                                        if(pinSet(context,session.uid,"d-"+peer.id))Text("Чат защищён PIN",color=Muted,fontSize=12.sp) else if(tab==0 && presencePrefs.getInt("lines",0)==1){
                                             val last by produceState("",peer.id,historyRevision){
                                                 value=withContext(Dispatchers.IO){runCatching{store.latestPreview(peer.id)}.getOrDefault("")}
                                             }
@@ -918,7 +927,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             1 -> LazyColumn { items(chats) { chat -> ChatRow(chat) { selectedChat = chat; sent = store.history(chat.name) } } }
                             2 -> {
                                 if(filesError.isNotEmpty())Text(filesError)
-                                Archive(store,localFiles,::openOrExport,{peer->if(peer==FAVORITES_ID)"Избранное" else trusted.find{it.id==peer}?.let{"@"+it.username}?:"Вложение"}){historyRevision++}
+                                Archive(store,localFiles.filterNot{pinSet(context,session.uid,"d-"+it.peer)},::openOrExport,{peer->if(peer==FAVORITES_ID)"Избранное" else trusted.find{it.id==peer}?.let{"@"+it.username}?:"Вложение"}){historyRevision++}
                             }
                             else -> SettingsPanel(store,historyRevision,ownBadge,points,user, weather, onWeather, onLogout, customWallpaper != null, wallpaperBusy, wallpaperError,
                                 { wallpaperPicker.launch(arrayOf("image/*")) }, {
@@ -962,6 +971,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(real)({LiveCall.dial(chat.id,chat.name,true)}) else null,true)
                     }
                 }
+                val queued by produceState(0,chat.id,historyRevision){
+                    value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id)}.getOrDefault(0)}
+                }
+                if(queued>0)Text("В очереди · $queued   /   Повторить",Modifier.fillMaxWidth().clickable{session.wake.trySend(Unit)}.padding(8.dp),color=Muted,fontSize=12.sp)
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"

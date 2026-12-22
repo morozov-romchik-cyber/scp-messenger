@@ -24,9 +24,9 @@ internal object DirectoryRoute {
     @Volatile var offline=false
         private set
     private var network:android.net.Network?=null
-    @Synchronized fun update(next:android.net.Network?,lost:android.net.Network?=null){
+    @Synchronized fun update(next:android.net.Network?,lost:android.net.Network?=null,force:Boolean=false){
         if(lost!=null && network!=lost)return
-        if(next==network && offline==(next==null))return
+        if(!force && next==network && offline==(next==null))return
         val initial=network==null && !offline && next!=null
         network=next
         offline=next==null

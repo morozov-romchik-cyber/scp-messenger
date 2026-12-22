@@ -25,7 +25,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     internal fun expel(until:Long) {
         val uid=alertAccount ?: return
         val session=RelaySession.current()?.takeIf{it.uid==uid} ?: return
-        app.getSharedPreferences("network_lock",Context.MODE_PRIVATE).edit().putLong("until",until).putString("uid",uid).commit()
+        if(until==ENDED_LOGIN)access(app,uid).edit().remove("login-device").commit() else app.getSharedPreferences("network_lock",Context.MODE_PRIVATE).edit().putLong("until",until).putString("uid",uid).commit()
         session.expelled.value=until
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if(RelaySession.current()===session){
@@ -63,6 +63,9 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
     }
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
+    internal fun queuedCount(peer:String)=readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{it.moveToFirst();it.getInt(0)}
+    internal fun economic()=privacy?.getBoolean("economy",true)!=false
+    internal fun loginSession()=loginId(app,requireNotNull(alertAccount))
     internal fun privacyPoll():String="privacy0"+(privacy?.getInt("invites",0)?:0)
     internal fun acceptsIncoming(kind:String,body:String,known:Boolean):Boolean{
         val prefs=privacy?:return true

@@ -151,6 +151,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         }
         return
     }
+    if(LockedChat(session.uid,"g-"+current.id){back()})return
     var attach by remember{mutableStateOf(false)}
     val picker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){ uri->
         if(uri!=null && !busy){
@@ -187,6 +188,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     val missing=current.members.any { it!=me && it !in names }
     val prefs=remember { MessageAlerts.prefs(context,session.uid) }
     val deck=remember(current.id,session.uid){ChatDeck(context,session.uid,current.id,true)}
+    if(deck.page=="pinlock")PinForm(session.uid,deck.key,true,{deck.page=""},{deck.page=""})
     var held by remember(current.id){mutableStateOf<LocalMessage?>(null)}
     var silent by remember(current.id) { mutableStateOf(prefs.getBoolean(current.id,false)) }
     var quote by remember(current.id){mutableStateOf("")}

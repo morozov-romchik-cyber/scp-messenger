@@ -76,6 +76,18 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         val stableAt=java.util.concurrent.atomic.AtomicLong(0L)
         var failures=0
         val callback=object: android.net.ConnectivityManager.NetworkCallback() {
+            private var vpn:Boolean?=null
+            override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities){
+                val next=caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                val previous=vpn
+                vpn=next
+                if(previous!=null && previous!=next && networks?.activeNetwork==network){
+                    DirectoryRoute.update(network,force=true)
+                    stableAt.set(android.os.SystemClock.elapsedRealtime()+650L)
+                    reconnect.set(true)
+                    wake.trySend(Unit)
+                }
+            }
             override fun onAvailable(network:android.net.Network) {
                 stableAt.set(android.os.SystemClock.elapsedRealtime()+650L)
                 DirectoryRoute.update(network)
@@ -84,6 +96,9 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
             }
             override fun onLost(network:android.net.Network){
                 DirectoryRoute.update(null,network)
+                val next=networks?.activeNetwork
+                if(next!=null && next!=network)DirectoryRoute.update(next)
+                reconnect.set(true)
                 wake.trySend(Unit)
             }
         }

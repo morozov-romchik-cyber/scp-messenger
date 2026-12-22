@@ -45,6 +45,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
     MoreActions{close->
         fun show(name:String){close();deck.page=name}
         if(muted!=null)Choice(if(muted)Icons.Default.VolumeOff else Icons.Default.VolumeUp,if(muted)"Включить уведомления" else "Отключить уведомления"){close();toggle()}
+        Choice(Icons.Default.Lock,"PIN-код чата"){show("pinlock")}
         if(video!=null)Choice(Icons.Default.Videocam,"Видеозвонок"){close();video()}
         Choice(Icons.Default.Search,"Поиск"){show("Поиск")}
         Choice(Icons.Default.PushPin,"Закреплённые сообщения"){show("Закреплённые")}

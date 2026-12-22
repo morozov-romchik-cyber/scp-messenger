@@ -30,6 +30,9 @@ export function publicBadge(sql,owner,root){
  return {...(title?{badge:title}:{role:staff?.role??"user"}),clearance:staff?.clearance??1};
 }
 export function initRelay(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS login_devices(owner TEXT, sid TEXT, model TEXT, seen INTEGER, revoked INTEGER DEFAULT 0, PRIMARY KEY(owner,sid))");
+ sql.exec("CREATE TABLE IF NOT EXISTS scp_awards(ref TEXT PRIMARY KEY,owner TEXT,amount INTEGER,stamp INTEGER)");
+ sql.exec("CREATE INDEX IF NOT EXISTS scp_awards_owner ON scp_awards(owner)");
  sql.exec("CREATE TABLE IF NOT EXISTS scp_cards(serial INTEGER PRIMARY KEY AUTOINCREMENT,owner TEXT UNIQUE,division INTEGER DEFAULT 0,skin INTEGER DEFAULT 0)");
  sql.exec("CREATE TABLE IF NOT EXISTS scp_sales(ref TEXT PRIMARY KEY,owner TEXT,amount INTEGER,stamp INTEGER)");
  sql.exec("CREATE INDEX IF NOT EXISTS scp_sales_owner ON scp_sales(owner)");
@@ -148,13 +151,13 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|grantxp:[1-9][0-9]{0,5}|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|post:[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
  else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
  else if(action==="ack"||action==="ackNext"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
- else if(recipient||id||(data && data!=="lite" && !/^privacy[01][012]$/.test(data)))throw Error("invalid");
+ else if(recipient||id||(data && data!=="lite" && !/^privacy[01][012]$/.test(data) && !(/^(?:privacy[01][012]:[a-f0-9]{32}:[a-zA-Z0-9_-]{1,192}|lite:[a-f0-9]{32})$/.test(data) && ["poll","quiet"].includes(action))))throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
 export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,clientIp=null){
@@ -231,7 +234,24 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
     const deny=()=>result({error:"forbidden"},403);
-    if(["foundation","unit","skin","paid","vault","dispatch"].includes(op)){
+    if(op==="devices"||op==="terminate"){
+      if(sender!==recipient)return deny();
+      if(op==="terminate")sql.exec("UPDATE login_devices SET revoked=1 WHERE owner=? AND sid=?",sender,arg);
+      return result({devices:rows("SELECT sid,model,seen FROM login_devices WHERE owner=? AND revoked=0 AND seen>? ORDER BY seen DESC LIMIT 50",sender,now-30*86400000)});
+    }
+    if(["foundation","unit","skin","paid","vault","dispatch","credit"].includes(op)){
+      if(op==="credit"){
+        if(sender!==root||recipient!==sender)return deny();
+        const [,username,amount,ref]=data.split(":");
+        const target=rows("SELECT fingerprint FROM names WHERE username=? COLLATE NOCASE",username)[0]?.fingerprint;
+        if(!target||removed(target))return result({error:"missing_staff"},404);
+        const old=rows("SELECT owner,amount FROM scp_awards WHERE ref=?",ref)[0];
+        if(old && (old.owner!==target||old.amount!==Number(amount)))return result({error:"conflict"},409);
+        if(!old){
+          sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref,target,Number(amount),now);
+          logAction("credit:"+username+":"+amount);
+        }
+      }
       if(sender!==recipient)return deny();
       const prices=[0,50,100,150];
       if(op==="paid"){
@@ -244,7 +264,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         logAction("paid:"+target+":"+amount);
       }
       sql.exec("INSERT OR IGNORE INTO scp_cards(owner) VALUES(?)",sender);
-      const balance=()=>rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_sales WHERE owner=?",sender)[0].n-
+      const balance=()=>rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_awards WHERE owner=?",sender)[0].n+rows("SELECT COALESCE(SUM(amount),0) AS n FROM scp_sales WHERE owner=?",sender)[0].n-
         rows("SELECT COALESCE(SUM(cost),0) AS n FROM scp_skins WHERE owner=?",sender)[0].n;
       if(op==="unit")sql.exec("UPDATE scp_cards SET division=? WHERE owner=?",Number(arg),sender);
       if(op==="skin"){
@@ -859,7 +879,15 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    return result({ok:true});
   }
   if(action==="poll" || action==="quiet"){
-   if(data==="lite"){
+   const [,sid,model]=data.split(":");
+   if(sid){
+     const previous=sql.exec("SELECT revoked,seen FROM login_devices WHERE owner=? AND sid=?",sender,sid).toArray()[0];
+     if(previous?.revoked)return result({error:"ended_session"},403);
+     if(model && (!previous || now-previous.seen>=60000)){
+       sql.exec("INSERT INTO login_devices(owner,sid,model,seen) VALUES(?,?,?,?) ON CONFLICT(owner,sid) DO UPDATE SET seen=excluded.seen,model=excluded.model",sender,sid,(decodeNote(model)||"Android").slice(0,48),now);
+     }
+   }
+   if(data==="lite"||data.startsWith("lite:")){
     const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
     return result({lite:true,wipe,item:nextEnvelope(),ackNext:true});
    }
@@ -882,7 +910,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    for(const peer of new Set([...accepted,...outgoing.map(x=>x.fingerprint)]))if(personnel(peer).blocked)bans[peer]=until(peer);
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
    const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
-   return result({privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   return result({sessionsSupported:true,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

@@ -267,6 +267,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
                 if(actor=="sysadmin"){
+                    key(row.getString("username")){CreditGrant(id,row.getString("username"))}
                     var xp by remember(row){mutableStateOf("")}
                     Text("Выдано вручную · "+row.optLong("granted")+" XP")
                     OutlinedTextField(xp,{xp=it.filter(Char::isDigit).take(6)},label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)

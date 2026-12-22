@@ -78,7 +78,7 @@ private val prices=listOf(0,50,100,150)
     val root=record?.optBoolean("root")==true
     val level=record?.optInt("clearance")?:0
     val balance=record?.optLong("credits")
-    val tabs=listOf("Задания","Отделы","Каналы","Магазин","Коллекция")+if(root)listOf("Оплаты")else emptyList()
+    val tabs=listOf("Задания","Отделы","Каналы","Магазин","Коллекция")+if(root)listOf("Оплаты","Выдача SC")else emptyList()
     ChatWindow(close){
         Column(Modifier.fillMaxSize().background(Color(0xff08090b)).padding(horizontal=16.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -145,7 +145,7 @@ private val prices=listOf(0,50,100,150)
                         }
                         3->{
                             Text("Рамки профиля",fontSize=20.sp)
-                            Text("SCP Credits (SC) можно только купить. Сообщите SYSADMIN свой @ник и пакет 50, 100 или 250 SC. Стоимость и оплату согласуйте отдельно. После подтверждения нажмите «Обновить». Не передавайте пароли и данные карт.")
+                            Text("SCP Credits (SC) можно купить или получить от SYSADMIN. Сообщите SYSADMIN свой @ник и пакет 50, 100 или 250 SC. Стоимость и оплату согласуйте отдельно. После подтверждения нажмите «Обновить». Не передавайте пароли и данные карт.")
                             finishes.forEachIndexed{i,label->
                                 val owned=record?.optJSONArray("owned")
                                 val has=i==0 || (0 until (owned?.length()?:0)).any{owned?.optInt(it)==i}
@@ -165,6 +165,7 @@ private val prices=listOf(0,50,100,150)
                                 HorizontalDivider()
                             }
                         }
+                        6->if(root){CreditGrant(uid,name,true){record=it}}
                         5->if(root){
                             Text("Подтверждение внешней оплаты",fontWeight=FontWeight.Bold)
                             Text("Сначала проверьте поступление средств у платёжного оператора. Используйте уникальный номер операции без персональных данных.")
@@ -182,4 +183,36 @@ private val prices=listOf(0,50,100,150)
         }
         if(pending.isNotBlank())AlertDialog(onDismissRequest={pending=""},title={Text(question)},confirmButton={TextButton(onClick={send(pending);pending=""}){Text("Подтвердить")}},dismissButton={TextButton(onClick={pending=""}){Text("Отмена")}})
     }
+}
+
+@Composable internal fun CreditGrant(uid:String,initial:String,self:Boolean=false,updated:(JSONObject)->Unit={}){
+    var recipient by remember(initial){mutableStateOf(initial)}
+    var value by remember(initial){mutableStateOf("")}
+    var token by remember(initial){mutableStateOf("")}
+    var confirm by remember{mutableStateOf(false)}
+    var busy by remember{mutableStateOf(false)}
+    var status by remember{mutableStateOf("")}
+    val scope=rememberCoroutineScope()
+    Text("Выдача SCP Credits",fontWeight=FontWeight.Bold)
+    if(self){
+        OutlinedTextField(recipient,{recipient=it.trim().removePrefix("@");token="";status=""},enabled=!busy,label={Text("@ник получателя")},singleLine=true)
+        TextButton(enabled=!busy,onClick={recipient=initial;token="";status=""}){Text("Себе · @$initial")}
+    }
+    OutlinedTextField(value,{value=it.filter{it in '0'..'9'}.take(6);token="";status=""},enabled=!busy,label={Text("От 1 до 999 999 SC")},singleLine=true)
+    Button(enabled=!busy && (value.toIntOrNull()?:0)>0 && recipient.matches(Regex("[a-zA-Z0-9_]{3,32}")),onClick={confirm=true}){
+        Text(if(token.isBlank())"Выдать кредиты" else "Повторить запрос")
+    }
+    if(status.isNotBlank())Text(status)
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Выдать "+value.toInt()+" SC пользователю @$recipient?")},text={Text("Начисление от SYSADMIN без покупки. Действие попадёт в журнал.")},
+        confirmButton={TextButton(onClick={
+            confirm=false;busy=true
+            if(token.isEmpty())token=java.util.UUID.randomUUID().toString().replace("-","")
+            val action="credit:"+recipient+":"+value.toInt()+":"+token
+            scope.launch{
+                val r=withContext(Dispatchers.IO){runCatching{personnel(uid,null,action)}}
+                r.onSuccess{status="Начислено "+value.toInt()+" SC · @$recipient";token="";value="";updated(it)}
+                    .onFailure{status=it.message?:"Ошибка выдачи"}
+                busy=false
+            }
+        }){Text("Выдать")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
 }

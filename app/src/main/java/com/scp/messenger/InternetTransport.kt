@@ -245,6 +245,9 @@ internal class InternetTransport(
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
+    private val sessionKey=store.loginSession()
+    private val model=staffText(android.os.Build.MODEL.take(40).replace(Regex("[\\p{Cntrl}]")," ").trim().ifBlank{"Android"})
+    private var sessions=true
     private var supportsPrivacy=true
     private var fullSyncAt=0L
     private var pollFailures=0
@@ -294,10 +297,17 @@ internal class InternetTransport(
         val quiet = background && quietSupported
         val lightweight=clock()<fullSyncAt
         val mode=if(quiet)"quiet" else "poll"
-        val attempt=request(mode,data=if(lightweight)"lite" else if(supportsPrivacy)store.privacyPoll() else "")
+        val basic=if(lightweight)"lite" else if(supportsPrivacy)store.privacyPoll() else ""
+        val payload=if(!sessions || basic.isEmpty())basic else if(lightweight)"lite:$sessionKey" else "$basic:$sessionKey:$model"
+        val attempt=request(mode,data=payload)
+        if(attempt.first==403 && attempt.second.optString("error")=="ended_session"){
+            store.expel(ENDED_LOGIN)
+            error("Сеанс завершён")
+        }
         val first=if((supportsPrivacy || lightweight) && attempt.first==400){
             fullSyncAt=0L
-            request(mode)
+            sessions=false
+            request(mode,data=if(supportsPrivacy && payload!=basic)store.privacyPoll() else "")
         }else attempt
         val (status,response) = if (quiet && first.first == 400) {
             quietSupported = false
@@ -310,6 +320,7 @@ internal class InternetTransport(
             return consume(response.optJSONObject("item") ?: return false)
         }
         store.updateGrants(response.optLong("granted"))
+        sessions=response.optBoolean("sessionsSupported")
         supportsPrivacy=response.optBoolean("privacySupported")
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+12000L else 0L
         quietSupported = response.optBoolean("quietSupported")
@@ -600,10 +611,12 @@ internal class InternetTransport(
                 warning != null -> 4000L
                 received -> 25L
                 recent.size >= 105 -> 4000L
+                background && idlePolls>=8 && store.economic() -> 35000L
                 background && idlePolls>=5 -> 15000L
                 background -> 3000L
                 recent.size >= 90 -> 2100L
                 clock() < activeUntil -> 850L
+                idlePolls>=10 && store.economic() -> 10000L
                 idlePolls>=10 -> 5000L
                 idlePolls>=4 -> 2500L
                 recent.size < 65 -> 1000L
