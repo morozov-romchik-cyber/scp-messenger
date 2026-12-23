@@ -21,7 +21,7 @@ import org.json.JSONObject
 import kotlin.math.*
 
 internal data class Parcel991(val title:String,val icon:String,val from:String,val stamp:Long,
-    val number:String="",val amount:Long=0,val source:String="",val gift:Boolean=false)
+    val number:String="",val amount:Long=0,val source:String="",val gift:Boolean=false,val premiumUntil:Long=0,val helper:Boolean=false)
 
 internal fun receipt991(row:JSONObject):Parcel991? {
     val stamp=row.optLong("stamp")
@@ -149,7 +149,7 @@ private val gold991=Color(0xffffce57)
 @Composable internal fun ParcelCard991(parcel:Parcel991,enabled:Boolean=true){
     var open by remember(parcel){mutableStateOf(false)}
     val accent=if(parcel.amount>0)Color(0xff98edac) else Color(0xffd0c4ff)
-    val sub=if(parcel.amount>0)"Зачислено на баланс SCP Credits" else if(parcel.gift)"Подарок Фонда" else "В вашей коллекции"
+    val sub=if(parcel.premiumUntil>0)"Premium до "+date245(parcel.premiumUntil) else if(parcel.amount>0)"Зачислено на баланс SCP Credits" else if(parcel.gift)"Подарок Фонда" else "В вашей коллекции"
     val ctx=LocalContext.current
     Box(Modifier.fillMaxWidth().padding(vertical=7.dp),contentAlignment=Alignment.Center){
         Column(Modifier.widthIn(max=276.dp).fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xff292b34),Color(0xff191a20))),RoundedCornerShape(24.dp)).padding(14.dp),
@@ -175,7 +175,7 @@ private val gold991=Color(0xffffce57)
                 Text("Отправитель   "+parcel.from)
                 Text("Дата   "+date245(parcel.stamp))
                 if(parcel.number.isNotBlank()){
-                    Text((if(parcel.amount>0)"ID операции" else if(parcel.gift)"ID сообщения" else "Номер подарка")+"   "+parcel.number,fontSize=13.sp)
+                    Text((if(parcel.helper)"ID уведомления" else if(parcel.amount>0)"ID операции" else if(parcel.gift)"ID сообщения" else "Номер подарка")+"   "+parcel.number,fontSize=13.sp)
                     TextButton(onClick={copyMessage(ctx,parcel.number)}){Text("Скопировать номер",color=accent)}
                 }
             }

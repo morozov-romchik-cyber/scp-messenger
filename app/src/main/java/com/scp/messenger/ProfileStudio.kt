@@ -169,14 +169,18 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
         Row{Checkbox(data.optBoolean("display",true),{save("display",it)});Text("Показывать достижения контактам",Modifier.padding(top=12.dp))}
     }
 }
-@Composable internal fun SendGift(close:()->Unit,send:(Int)->Unit){
+@Composable internal fun SendGift(close:()->Unit,uid:String,name:String,peer:String,send:(Int)->Unit){
     var choice by remember{mutableIntStateOf(0)}
     AlertDialog(onDismissRequest={close()},title={Text("Подарки Фонда")},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
+            if(peer!=FAVORITES_ID){
+                FilterChip(choice<0,{choice=if(choice<0)0 else -1},{Text("🎁  Подарить Premium")})
+            }
+            if(choice<0)PremiumGift994(uid,name,peer) else
             Text("Бесплатный подарок появится в личном чате.",fontSize=13.sp)
             gifts.forEachIndexed{i,g->Row(Modifier.fillMaxWidth().clickable{choice=i}){
                 RadioButton(i==choice,{choice=i});Text(g,Modifier.padding(top=12.dp))
             }}
         }
-    },confirmButton={TextButton(onClick={close();send(choice)}){Text("Отправить")}},dismissButton={TextButton(onClick={close()}){Text("Отмена")}})
+    },confirmButton={if(choice>=0)TextButton(onClick={close();send(choice)}){Text("Отправить")}},dismissButton={TextButton(onClick={close()}){Text("Отмена")}})
 }

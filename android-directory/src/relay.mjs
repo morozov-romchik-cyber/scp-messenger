@@ -1,4 +1,4 @@
-import {initCredits,ledger,premiumEnd,settings} from "./credits.mjs";
+import {premiumMark,rewardMail,initCredits,ledger,premiumEnd,settings} from "./credits.mjs";
 import {initBots,botStaff,welcomeBot,checkDiscussion} from "./bots.mjs";
 import { derToRaw } from "./protocol.mjs";
 const fp=/^[0-9a-f]{64}$/;
@@ -242,7 +242,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(!rows("SELECT 1 FROM names WHERE fingerprint=?",recipient).length || removed(recipient))return result({error:"not_found"},404);
       const person=personnel(recipient);
       const title=badge(sql,recipient).badge;
-      const end=premiumEnd(sql,recipient);const plus=end>now?{premiumEnd:end}:{};
+      const end=premiumEnd(sql,recipient);const plus=end>now?{premiumEnd:end,premiumMark:premiumMark(sql,recipient)}:{};
       if(recipient===root)return result({...plus,role:"sysadmin",clearance:5,badge:title});
       const online=!person.blocked && rows("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",recipient,now).length>0;
       return result({...plus,role:person.role,clearance:person.clearance,badge:title,online,...(root && rank[actor.role]>=4?{review:true}:{})});
@@ -284,6 +284,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         if(old && (old.owner!==target||old.amount!==Number(amount)))return result({error:"conflict"},409);
         if(!old){
           sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref,target,Number(amount),now);
+          rewardMail(sql,target,now,"Фонд SCP",Number(amount));
           sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,target,"credit:"+username+":"+amount,now);
         }
         receipt260={creditRef:ref,creditedTo:username,recipientCredits:credits260(target)};
@@ -297,6 +298,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         if(!target||removed(target))return result({error:"missing_staff"},404);
         if(rows("SELECT 1 FROM scp_sales WHERE ref=?",ref.toLowerCase()).length)return result({error:"used_receipt"},409);
         sql.exec("INSERT INTO scp_sales VALUES(?,?,?,?)",ref.toLowerCase(),target,Number(amount),now);
+        rewardMail(sql,target,now,"Пополнение",Number(amount));
         logAction("paid:"+target+":"+amount);
       }
       sql.exec("INSERT OR IGNORE INTO scp_cards(owner) VALUES(?)",sender);
@@ -312,7 +314,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("UPDATE scp_cards SET skin=? WHERE owner=?",skin,sender);
       }
       const card=rows("SELECT serial,division,skin FROM scp_cards WHERE owner=?",sender)[0];
-      const response={...card,...receipt260,granted:granted260(sender),config:settings(rows),premiumEnd:premiumEnd(sql,sender),address:rows("SELECT username FROM names WHERE fingerprint=?",sender)[0].username,credits:balance(),owned:rows("SELECT skin FROM scp_skins WHERE owner=?",sender).map(x=>x.skin),clearance:actor.clearance,root:actor.role==="sysadmin"};
+      const response={...card,...receipt260,premiumMark:premiumMark(sql,sender),granted:granted260(sender),config:settings(rows),premiumEnd:premiumEnd(sql,sender),address:rows("SELECT username FROM names WHERE fingerprint=?",sender)[0].username,credits:balance(),owned:rows("SELECT skin FROM scp_skins WHERE owner=?",sender).map(x=>x.skin),clearance:actor.clearance,root:actor.role==="sysadmin"};
       if(op==="vault"||op==="dispatch"){
         const level=Number(arg);
         if(actor.clearance<level)return deny();
@@ -393,7 +395,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("INSERT OR REPLACE INTO agent_codes VALUES(?,?,?)",sender,code,next);
         return result({code,unlimited,next:unlimited?0:next});
       }
-      if(op==="inbox")return result({items:rows("SELECT m.id,m.note,m.stamp,f.title,n.username FROM helper_mail m LEFT JOIN feeds f ON f.id=m.feed LEFT JOIN names n ON f.owner=n.fingerprint WHERE dest=? ORDER BY m.rowid DESC LIMIT 60",sender),alert:rows("SELECT detail FROM bulletin WHERE stamp>? AND NOT EXISTS(SELECT 1 FROM helper_hidden WHERE owner=? AND bulletin_id=bulletin.id)",now-86400000,sender)[0]?.detail||""});
+      if(op==="inbox")return result({rewards994:true,items:rows("SELECT m.id,m.note,m.stamp,f.title,n.username,g.amount,g.days,g.sender AS giftFrom,g.until_ms FROM helper_mail m LEFT JOIN helper_rewards g ON g.id=m.id LEFT JOIN feeds f ON f.id=m.feed LEFT JOIN names n ON f.owner=n.fingerprint WHERE dest=? ORDER BY m.rowid DESC LIMIT 60",sender),alert:rows("SELECT detail FROM bulletin WHERE stamp>? AND NOT EXISTS(SELECT 1 FROM helper_hidden WHERE owner=? AND bulletin_id=bulletin.id)",now-86400000,sender)[0]?.detail||""});
       if(op==="offer"){
         if(!rows("SELECT id FROM feeds WHERE id=? AND owner=?",arg,sender).length)return deny();
         const dest=rows("SELECT owner FROM agent_codes WHERE code=?",data.split(":")[2])[0]?.owner;
@@ -458,6 +460,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         const ref="publication:"+token+":"+sender;
         sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref,sender,-item.price,now);
         sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)",ref+":creator",item.owner,item.price,now);
+        if(item.price>0)rewardMail(sql,item.owner,now,"Публикация",item.price);
       }
       return result({ok:true});
     }
@@ -1030,8 +1033,10 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    const bans={};
    for(const p of statuses400)if(p.blocked)bans[p.peer]=p.until_ms??-1;
    const wipe=sql.exec("SELECT stamp FROM wipe_marker WHERE slot=1").toArray()[0]?.stamp??0;
-   const invites=sql.exec("SELECT id FROM helper_mail WHERE dest=? AND feed IS NOT NULL ORDER BY rowid DESC LIMIT 40",sender).toArray();
-   return result({credits:credits260(sender),premiumEnd:premiumEnd(sql,sender),sessionsSupported:true,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   const notices=sql.exec("SELECT m.id,m.feed FROM helper_mail m LEFT JOIN helper_rewards g ON m.id=g.id WHERE m.dest=? AND (m.feed IS NOT NULL OR g.id IS NOT NULL) ORDER BY m.rowid DESC LIMIT 80",sender).toArray();
+   const invites=notices.filter(m=>m.feed);
+   const rewards=notices.filter(m=>!m.feed);
+   return result({credits:credits260(sender),premiumEnd:premiumEnd(sql,sender),sessionsSupported:true,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,rewardCount:rewards.length,rewardLast:rewards[0]?.id||"",inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

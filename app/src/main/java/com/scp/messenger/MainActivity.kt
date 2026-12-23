@@ -1313,7 +1313,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 portrait={Portrait(profile?.bitmap,profile?.showcase,78)},status={
                 MemberStatus(session.uid,target.name,target.id,target.id in globalOnline || nearby.any{it.id==target.id},bans[target.id]?.let{banLabel(it)},profileView=true)
             },gift={send->
-                SendGift(send){which->send();profileTarget=null
+                SendGift(send,session.uid,target.name,target.id){which->send();profileTarget=null
                     scope.launch{
                         val r=withContext(Dispatchers.IO){runCatching{store.enqueue(target.id,giftText(which))}}
                         r.onSuccess{wakeRelay.trySend(Unit);historyRevision++}.onFailure{storageError="Подарок не отправлен"}
@@ -1582,6 +1582,8 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val premium994=RelaySession.current()?.takeIf{it.uid==user.getString("id")}?.myPremium994?.collectAsState()?.value
+                    PremiumBadge994(premium994?.first?:0L,premium994?.second?:0)
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
                     badgeInfo?.let{info->

@@ -340,6 +340,8 @@ internal class InternetTransport(
         supportsPrivacy=response.optBoolean("privacySupported")
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+(if(background)60000L else 12000L) else 0L
         quietSupported = response.optBoolean("quietSupported")
+        if(response.has("rewardCount"))RelaySession.current()?.takeIf{it.uid==accountId}?.helperRewards?.value=
+            response.optInt("rewardCount") to response.optString("rewardLast")
         RelaySession.current()?.takeIf{it.uid==accountId}?.invites?.value=response.optInt("inviteCount") to response.optString("inviteLast")
         val limits=response.optJSONObject("bans")
         if(limits!=null) RelaySession.current()?.takeIf {it.uid==accountId}?.bans?.value=limits.keys().asSequence().associateWith{limits.optLong(it)}

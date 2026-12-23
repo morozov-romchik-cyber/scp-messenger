@@ -2,6 +2,10 @@
 // credit share a durable operation ID, including after the client reconnects.
 export function initCredits(sql){
  for(const query of [
+  "CREATE TABLE IF NOT EXISTS premium_marks(owner TEXT PRIMARY KEY,mark INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS helper_rewards(id TEXT PRIMARY KEY,amount INTEGER,days INTEGER,sender TEXT,until_ms INTEGER)",
+  "CREATE TRIGGER IF NOT EXISTS clear_helper_reward AFTER DELETE ON helper_mail BEGIN DELETE FROM helper_rewards WHERE id=OLD.id; END",
+  "CREATE INDEX IF NOT EXISTS helper_dest ON helper_mail(dest)",
   "CREATE TABLE IF NOT EXISTS shifts248(day INTEGER,owner TEXT,unit INTEGER,PRIMARY KEY(day,owner))",
   "CREATE TABLE IF NOT EXISTS sc_ops(actor TEXT,ref TEXT,command TEXT,PRIMARY KEY(actor,ref))",
   "CREATE TABLE IF NOT EXISTS sc_codes(code TEXT PRIMARY KEY,amount INTEGER,used TEXT)",
@@ -13,6 +17,13 @@ export function initCredits(sql){
   "CREATE INDEX IF NOT EXISTS sc_admin_timeline ON staff_log(target,stamp)",
  ])sql.exec(query);
 }
+export function rewardMail(sql,dest,stamp,sender,amount,days=0,end=0){
+ const id=crypto.randomUUID();
+ const note=days?"Подарок Premium на "+days+" дн.":"Зачислено +"+amount+" SC";
+ sql.exec("INSERT INTO helper_mail VALUES(?,?,NULL,?,?)",id,dest,note+" · "+sender,stamp);
+ sql.exec("INSERT INTO helper_rewards VALUES(?,?,?,?,?)",id,amount,days,sender,end);
+}
+export const premiumMark=(sql,id)=>sql.exec("SELECT mark FROM premium_marks WHERE owner=?",id).toArray()[0]?.mark??0;
 export const premiumEnd=(sql,id)=>sql.exec("SELECT until_ms FROM sc_premium WHERE owner=?",id).toArray()[0]?.until_ms??0;
 const defaults={giftPrice:25,premiumPrice:100,shop:1,transfers:1,gifts:1,premium:1,codes:1,channels:1,posting:1,draws:1};
 export function settings(rows){
@@ -82,11 +93,20 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
   const where=target?" AND l.target=? AND (change='block' OR change LIKE 'block:%' OR change LIKE 'ban:%' OR change='unblock' OR change LIKE 'warn:%' OR change LIKE 'pardon%' OR change LIKE 'rejectban%')":"";
   return result({items:rows("SELECT l.rowid pos,a.username actor,t.username target,l.change,l.stamp FROM staff_log l LEFT JOIN names a ON l.actor=a.fingerprint LEFT JOIN names t ON l.target=t.fingerprint WHERE l.rowid<?"+where+" ORDER BY l.rowid DESC LIMIT 25",Number(before)||Number.MAX_SAFE_INTEGER,...(target?[target]:[]))});
  }
+ if(op==="emblem"){
+  if(premiumEnd(sql,sender)<=now)return deny();
+  if(args.length!==1||!/^[0-6]$/.test(args[0]))return invalid();
+  sql.exec("INSERT OR REPLACE INTO premium_marks VALUES(?,?)",sender,Number(args[0]));
+  return result({ok:true,mark:Number(args[0])});
+ }
  const ref=args.pop();
  if(!/^[a-f0-9]{32}$/.test(ref??""))return invalid();
  const old=rows("SELECT command FROM sc_ops WHERE actor=? AND ref=?",sender,ref)[0];
  if(old)return old.command===data?result({ok:true,repeat:true,credits:balance()}):result({error:"sc_conflict"},409);
- const award=(id,n,label)=>sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)","op:"+sender+":"+ref+":"+label,id,n,now);
+ const award=(id,n,label)=>{
+  sql.exec("INSERT INTO scp_awards VALUES(?,?,?,?)","op:"+sender+":"+ref+":"+label,id,n,now);
+  if(n>0)rewardMail(sql,id,now,op==="transfer"?"@"+own:op==="redeem"?"Промокод":"Фонд SCP",n);
+ };
  const [name,value,option]=args, amount=Number(value);
  const valid=/^[1-9][0-9]{0,5}$/.test(value??"");
  const own=rows("SELECT username FROM names WHERE fingerprint=?",sender)[0].username;
@@ -134,6 +154,7 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
   }else{
    if(op==="premium"){
     if(!cfg.shop||!cfg.premium||amount!==cfg.premiumPrice)return closed();
+    if(option!==undefined && (option!==id || id===sender))return missing();
     award(sender,-amount,"Premium @"+name);
    }else{
     if(amount>365)return invalid();
@@ -141,6 +162,7 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
    }
    const end=Math.max(now,premiumEnd(sql,id))+(op==="grant"?amount:30)*86400000;
    sql.exec("INSERT OR REPLACE INTO sc_premium VALUES(?,?)",id,end);
+   if(op==="grant" || id!==sender)rewardMail(sql,id,now,op==="grant"?"Фонд SCP":"@"+own,0,op==="grant"?amount:30,end);
   }
  }
  sql.exec("INSERT INTO sc_ops VALUES(?,?,?)",sender,ref,data);

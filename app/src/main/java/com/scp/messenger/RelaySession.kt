@@ -28,6 +28,12 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     private val rewards260=app.getSharedPreferences("profile_cache_"+dbKey,Context.MODE_PRIVATE)
     val xp260=MutableStateFlow(rewards260.getLong("granted-xp",0L))
     @Synchronized fun rewards260(row:org.json.JSONObject){
+        if(row.has("premiumEnd")){
+            val until=row.optLong("premiumEnd")
+            myPremium994.value=until to row.optInt("premiumMark",myPremium994.value.second)
+            val prefs=access(app,uid)
+            if(prefs.getLong("premiumEnd",0)!=until)prefs.edit().putLong("premiumEnd",until).apply()
+        }
         val own=row.optBoolean("self")
         val address=if(own)row.optString("username") else row.optString("address")
         if(valid245(address))address992.value=address
@@ -39,6 +45,8 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         if(row.has("credits"))credits260.value=row.getLong("credits")
         else if(own && row.has("recipientCredits"))credits260.value=row.getLong("recipientCredits")
     }
+    val helperRewards=MutableStateFlow(0 to "")
+    val myPremium994=MutableStateFlow(0L to 0)
     val invites=MutableStateFlow(0 to "")
     val bans=MutableStateFlow<Map<String,Long>>(emptyMap())
     val expelled=MutableStateFlow(0L)

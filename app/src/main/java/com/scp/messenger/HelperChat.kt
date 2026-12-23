@@ -58,6 +58,7 @@ import org.json.JSONObject
 
 @Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int,externalClose:(()->Unit)?=null){
     var open by remember(uid){mutableStateOf(false)}
+    val rewards=RelaySession.current()?.takeIf{it.uid==uid}?.helperRewards?.collectAsState()?.value ?: (0 to "")
     val invitations=RelaySession.current()?.invites?.collectAsState()?.value ?: (0 to "")
     if(externalClose==null)Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp),
         shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp),color=Color(0xff151515),
@@ -66,6 +67,7 @@ import org.json.JSONObject
             Column(Modifier.weight(1f)){
                 TerminalCode("03  //  FOUNDATION")
                 Text("SCP-Helper",color=Color.White,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                if(rewards.first>0)Text("Подарки и начисления · "+rewards.first,color=Color(0xffffd477))
                 if(invitations.first>0)Text("Приглашения в каналы · "+invitations.first,color=Color.White)
             }
             HelperBadge()
@@ -76,16 +78,18 @@ import org.json.JSONObject
     val commands=listOf("/info","/gift","/help","/profile","/clearance","/start","/clear")
     val rank=rankTitles[level-1]
     fun answer(cmd:String)=when(cmd.substringBefore(" ").lowercase()){
-        "/start"->"Добро пожаловать в Фонд, @$name. Я SCP-Helper, служебный бот. Здесь появляются приглашения и ответы по обращениям. Введите /help или выберите команду."
+        "/start"->"Добро пожаловать в Фонд, @$name. Я SCP-Helper, служебный бот. Здесь появляются начисления SC, подарки Premium, приглашения и ответы по обращениям. Введите /help или выберите команду."
         "/help"->"/start — приветствие\n/help — команды\n/profile — профиль и опыт\n/clearance — уровень и звание\n/info — опыт, витрина, каналы и чаты\n/gift — как получать и отправлять подарки\n/clear — очистить чат бота\n\nЧтобы получить приглашение, откройте «Профиль → Мой инвайт-код» и передайте код владельцу канала."
         "/profile"->"@$name\n"+user.optString("role","user").uppercase()+" · L$level · $xp XP\n$rank"
         "/clearance"->"L$level · $rank\nОпыт · $xp XP\nДопуск профиля · L"+user.optInt("clearance_level",1)+(milestones.getOrNull(level)?.let{"\nДо порога L"+(level+1)+" по опыту · "+(it-xp)+" XP"}?:"\nМаксимальный уровень")
-        "/gift"->giftGuide
+        "/gift"->"SC зачисляются автоматически. Карточка хранится в SCP-Helper 24 часа, история операций — в кошельке. Чтобы подарить подписку, откройте профиль собеседника → Отправить подарок → Подарить Premium.\n\n"+giftGuide
         "/info"->xpGuide(level,xp)
         else->"Команда не найдена. Нажмите /help."
     }
     val lines=remember(uid){mutableStateListOf("" to answer("/start"))}
     var draft by remember{mutableStateOf("")}
+    val local994=access(LocalContext.current,uid)
+    var legacy994 by remember(uid){mutableStateOf(emptyList<Parcel991>())}
     var mail by remember{mutableStateOf(listOf<JSONObject>())}
     var status by remember{mutableStateOf("")}
     var alert by remember{mutableStateOf("")}
@@ -109,9 +113,21 @@ import org.json.JSONObject
                 if(op=="clearbot"){personnel(uid,null,op);return@withContext JSONObject()}
                 if(op.startsWith("take:"))return@withContext personnel(uid,null,op)
                 if(op!="inbox")personnel(uid,null,op)
-                personnel(uid,null,"inbox")
+                val inbox=personnel(uid,null,"inbox")
+                if(!inbox.optBoolean("rewards994")){
+                    runCatching{personnel(uid,null,"ledger:history:0").getJSONArray("items")}.getOrNull()?.let{inbox.put("oldReceipts",it)}
+                }
+                inbox
             }}.onSuccess{
-                if(op=="clearbot"){lines.clear();draft="";status="Чат очищен"}
+                if(op=="clearbot"){
+                    local994.edit().putLong("clear994",System.currentTimeMillis()).apply()
+                    lines.clear();draft="";status="Чат очищен"
+                }
+                val cutoff=maxOf(System.currentTimeMillis()-86400000L,local994.getLong("clear994",0L))
+                val old=it.optJSONArray("oldReceipts")
+                legacy994=if(old==null)emptyList() else (0 until old.length()).mapNotNull{index->
+                    receipt991(old.getJSONObject(index))?.takeIf{p->p.stamp>cutoff}
+                }
                 if(op.startsWith("take:")){
                     mail=mail.filterNot{m->m.optString("id")==op.substringAfter(":")}
                     val joined=it.optString("feed")
@@ -128,7 +144,7 @@ import org.json.JSONObject
             busy=false
         }
     }
-    LaunchedEffect(uid,invitations){
+    LaunchedEffect(uid,invitations,rewards){
         snapshotFlow{busy}.first{!it}
         sync("inbox")
     }
@@ -152,11 +168,18 @@ import org.json.JSONObject
                         else MessageText(lines.last().second,Modifier.padding(vertical=10.dp))
                     }
                     if(alert!="")item{MessageText("Оповещение Фонда\n"+alert)}
+                    items(legacy994.size){i->ParcelCard991(legacy994[i])}
                     items(mail.size){i->
                         val m=mail[i]
                         OutlinedCard(Modifier.fillMaxWidth()){
                             Column(Modifier.padding(12.dp)){
-                                if(m.optString("note").isEmpty()){
+                                val days=m.optInt("days")
+                                val amount=m.optLong("amount")
+                                if(amount>0 || days>0){
+                                    val title=if(days>0)"Premium · $days дн." else "+$amount SC"
+                                    ParcelCard991(Parcel991(title,if(days>0)"👑" else "",m.optString("giftFrom"),
+                                        m.optLong("stamp"),m.getString("id"),amount,premiumUntil=m.optLong("until_ms"),helper=true))
+                                }else if(m.optString("note").isEmpty()){
                                     Text("Канал «"+m.optString("title")+"» приглашает вас вступить",style=MaterialTheme.typography.titleMedium)
                                     Text("Владелец · @"+m.optString("username"))
                                     Button(enabled=!busy,onClick={sync("take:"+m.getString("id"))}){Text("Вступить")}
