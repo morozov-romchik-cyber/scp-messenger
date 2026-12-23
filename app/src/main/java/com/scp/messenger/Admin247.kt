@@ -92,11 +92,17 @@ internal fun setting247(data:String):String{
     }
     val cfg=d.getJSONObject("config")
     Text("Массовое начисление SC",fontWeight=FontWeight.Bold)
+    val address=RelaySession.current()?.takeIf{it.uid==uid}?.address992?.collectAsState()?.value.orEmpty()
+    if(address.isNotEmpty())Text("Ваш сетевой адрес · @$address")
     var input by remember{mutableStateOf("")}
     var amount by remember{mutableStateOf("")}
     OutlinedTextField(input,{input=it.take(700)},label={Text("До 20 ников через запятую")})
     OutlinedTextField(amount,{amount=it.filter{c->c in '0'..'9'}.trimStart('0').take(6)},label={Text("SC каждому")},singleLine=true)
     val names=input.split(",").map{handle245(it)}
+    if(address.isNotEmpty() && address !in names)TextButton(onClick={
+        input=listOf(input.trim().trimEnd(','),address).filter{it.isNotBlank()}.joinToString(",")
+    }){Text("Добавить себя")}
+    if(address.isNotEmpty() && input.isNotBlank())Text(if(address in names)"Вы есть в списке получателей" else "Вас нет в списке получателей")
     val valid=names.size in 1..20 && names.distinct().size==names.size && names.all{valid245(it)} &&
         input.split(",").all{it.trim().removePrefix("@").length<=32} && amount.isNotEmpty()
     val total=(amount.toLongOrNull()?:0L)*names.size

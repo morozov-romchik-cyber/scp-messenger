@@ -142,6 +142,7 @@ internal fun auditLabel(code:String):String {
     return when(val op=code.substringBefore(":")){
         "setting"->setting247(arg)
         "warn"->"Предупреждение №"+arg
+        "grantxp"->"Выдано $arg XP"
         "reward"->"Массовая награда · $arg SC"
         "premium"->"Premium · $arg дн."
         "promo"->"Создан промокод · $arg SC"

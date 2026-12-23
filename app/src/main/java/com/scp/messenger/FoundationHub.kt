@@ -112,7 +112,9 @@ private val prices=listOf(0,50,100,150)
                                 Text(listOf("Подразделение не выбрано","Анализ объектов","Охрана периметра","Поддержка персонала","Локализация угроз")[prefs.getInt("division",0).coerceIn(0,4)])
                                 TextButton(onClick={tab=9;flipped=false}){Text("К совместному заданию →")}
                             }else{
-                            Text("@"+name,fontWeight=FontWeight.Bold,fontSize=24.sp)
+                            val address=record?.optString("address").orEmpty()
+                            Text(if(address.isBlank())"Сетевой адрес уточняется" else "@"+address,fontWeight=FontWeight.Bold,fontSize=22.sp)
+                            if(!address.equals(name,true))Text("Локальное имя · @$name",color=Color.LightGray,fontSize=13.sp)
                             Text(divisions[prefs.getInt("division",0).coerceIn(0,4)])
                             Text((if(level>0)"L$level" else "L—")+"   /   $xp XP   /   "+(balance?.toString()?:"—")+" SC",color=accent) 
                             Text("Нажмите, чтобы перевернуть",fontSize=12.sp,color=Color.LightGray)
@@ -187,7 +189,7 @@ private val prices=listOf(0,50,100,150)
                                 HorizontalDivider()
                             }
                         }
-                        6->if(root){CreditGrant(uid,record?.optString("address")?.ifBlank{name}?:name,true){record=it}}
+                        6->if(root){CreditGrant(uid,record?.optString("address").orEmpty(),true){record=it}}
                         5->if(root){
                             Text("Подтверждение внешней оплаты",fontWeight=FontWeight.Bold)
                             Text("Сначала проверьте поступление средств у платёжного оператора. Используйте уникальный номер операции без персональных данных.")
@@ -207,7 +209,7 @@ private val prices=listOf(0,50,100,150)
     }
 }
 
-@Composable internal fun CreditGrant(uid:String,initial:String,self:Boolean=false,updated:(JSONObject)->Unit={}){
+@Composable internal fun CreditGrant(uid:String,initial:String,self:Boolean=false,expectedPeer:String?=null,updated:(JSONObject)->Unit={}){
     var recipient by remember(initial){mutableStateOf(initial)}
     var value by remember(initial){mutableStateOf("")}
     var token by remember(initial){mutableStateOf("")}
@@ -231,10 +233,19 @@ private val prices=listOf(0,50,100,150)
             if(token.isEmpty())token=java.util.UUID.randomUUID().toString().replace("-","")
             val action="credit:"+recipient+":"+value.toInt()+":"+token
             scope.launch{
-                val r=withContext(Dispatchers.IO){runCatching{personnel(uid,null,action)}}
+                val r=withContext(Dispatchers.IO){runCatching{
+                    val own=PeerIdentity(uid).fingerprint
+                    val expected=expectedPeer ?: if(self && initial.equals(recipient,true))own else null
+                    if(expected!=null){
+                        val actual=if(expected==own)personnel(uid,null,"foundation").getString("address")
+                            else personnel(uid,expected,"inspect").getString("username")
+                        check(actual.equals(recipient,true)){"Сетевой адрес изменился. Обновите карточку получателя."}
+                    }
+                    personnel(uid,null,action)
+                }}
                 r.onSuccess{
                     RelaySession.current()?.takeIf{s->s.uid==uid}?.rewards260(it)
-                    if(it.optString("creditRef")==token && it.has("recipientCredits")){
+                    if(it.optString("creditRef")==token && it.optString("creditedTo").equals(recipient,true) && it.has("recipientCredits")){
                         status="Начислено "+value.toInt()+" SC · @$recipient · баланс "+it.getLong("recipientCredits")+" SC"
                         token="";value=""
                     }else status="Сервер не подтвердил баланс. Повторите с тем же номером операции."

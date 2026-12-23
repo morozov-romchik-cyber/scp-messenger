@@ -49,6 +49,11 @@ internal val relics245=listOf("◈ Кристалл","✦ Звезда O5","⬡ 
                         personnel(uid,null,order.substringBefore("|"))
                     }
                     check(r.optBoolean("ok"))
+                    if(r.has("credits"))RelaySession.current()?.takeIf{it.uid==uid}?.rewards260(r)
+                    else if(key=="batch"){
+                        val latest=withContext(Dispatchers.IO){runCatching{personnel(uid,null,"foundation")}.getOrNull()}
+                        if(latest!=null)RelaySession.current()?.takeIf{it.uid==uid}?.rewards260(latest)
+                    }
                     status=if(r.optBoolean("repeat"))"Уже выполнено. Повторного списания нет." else "Операция выполнена"
                     p.edit().remove(storage).apply();saved=null
                     done()

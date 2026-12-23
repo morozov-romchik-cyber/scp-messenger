@@ -110,6 +110,7 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
             val result=withContext(Dispatchers.IO){runCatching { personnel(id,null,"inspect") }}
             val record=result.getOrNull()
             reason=result.exceptionOrNull()?.message ?: "Сервер не подтвердил должность"
+            if(record?.optBoolean("self")==true)RelaySession.current()?.takeIf{it.uid==id}?.rewards260(record)
             self=record?.takeIf {
                 it.optString("actor") in setOf("sysadmin","admin","moderator") &&
                     it.optString("actor")==it.optString("role") && it.optInt("blocked",1)==0
@@ -216,8 +217,13 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     require(number.matches(Regex("[0-9]{1,15}"))){"Формат номера SCP-000001"}
                     personnel(id,null,"ledger:lookup:"+number).getString("username")
                 }else query
-                val entry=if(action=="inspect") DirectoryClient().lookup(resolved) ?: kotlin.error("Пользователь не найден") else requireNotNull(selected)
-                if(action.startsWith("beta500:")){
+                val entry=if(action=="myRewards")DirectoryEntry(self.getString("username"),PeerIdentity(id).fingerprint)
+                    else if(action=="inspect") DirectoryClient().lookup(resolved) ?: kotlin.error("Пользователь не найден") else requireNotNull(selected)
+                if(action=="myRewards"){
+                    val me=personnel(id,null,"inspect")
+                    check(me.optBoolean("self")){"Сервер не подтвердил ваш аккаунт"}
+                    entry.copy(username=me.getString("username")) to me
+                }else if(action.startsWith("beta500:")){
                     personnel(id,entry.fingerprint,action)
                     entry to personnel(id,entry.fingerprint,"inspect")
                 }else entry to personnel(id,entry.fingerprint,action)
@@ -225,7 +231,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             result.onSuccess { (entry,row) ->
                 if(action=="erase"){target=null;card=null;search="";error="Сетевой аккаунт удалён";return@onSuccess}
                 if(row.optBoolean("self"))RelaySession.current()?.takeIf{it.uid==id}?.rewards260(row)
-                if(action.startsWith("grantxp:"))error="Начислено "+action.split(":")[1]+" XP · @"+row.optString("username")
+                if(action=="myRewards")search=row.getString("username")
+                if(action.startsWith("grantxp:")){
+                    error=if(row.has("granted") && row.optString("username")==entry.username)
+                        "@"+entry.username+" · всего выдано "+row.getLong("granted")+" XP"
+                    else "Сервер не вернул итог XP. Проверьте карточку перед повтором."
+                }
                 target=entry
                 card=row
                 badgeId=row.optString("badgeId")
@@ -261,6 +272,12 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
                 HorizontalDivider(color=Color.DarkGray)
+                if(actor=="sysadmin" && section in listOf(0,7,12)){
+                    Text("Ваш сетевой аккаунт · @"+self.getString("username"))
+                    OutlinedButton(enabled=!busy,onClick={
+                        target=null;card=null;section=7;runAction("myRewards")
+                    }){Text("Начислить себе XP или SC")}
+                }
                 if(section==11) Operations(id,actor=="sysadmin") else if(section==10){
                     if(badgeStatus.isNotBlank())Text(badgeStatus)
                     if(badgeBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -276,7 +293,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
             card?.let { row ->
                 val blocked=row.optInt("blocked")==1
-                Text("@"+row.getString("username")+"  •  L"+row.getInt("clearance"))
+                Text((if(row.optBoolean("self"))"Ваш аккаунт · @" else "Другой аккаунт · @")+row.getString("username")+"  •  L"+row.getInt("clearance"))
+                if(!row.optBoolean("self") && actor=="sysadmin")Text("Выдача поступит этому пользователю. Ваш адрес — @"+self.getString("username"),color=Color(0xffffc680))
                 RolePlate(row.getString("role"),row.optString("badge"))
                 Text("Права • "+badgeRights(row.getString("role")))
                 Text(if(blocked) banLabel(row.optLong("until",-1L)) else "Доступ открыт")
@@ -295,10 +313,16 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                         }
                     }
                     Grant246(id,row.getString("username"))
-                    key(row.getString("username")){CreditGrant(id,row.getString("username"))}
+                    key(target?.fingerprint){
+                        var balance by remember(row){mutableStateOf(if(row.has("recipientCredits"))row.optLong("recipientCredits") else null)}
+                        Text("Баланс получателя · "+(balance?.toString()?:"—")+" SC")
+                        CreditGrant(id,row.getString("username"),expectedPeer=target?.fingerprint){receipt->
+                            if(receipt.has("recipientCredits"))balance=receipt.getLong("recipientCredits")
+                        }
+                    }
                     var grantRef by remember(row){mutableStateOf(ref245())}
                     var xp by remember(row){mutableStateOf("")}
-                    Text("Выдано вручную · "+row.optLong("granted")+" XP")
+                    Text("Выдано вручную · "+(if(row.has("granted"))row.optLong("granted").toString() else "—")+" XP")
                     OutlinedTextField(xp,{xp=it.filter{c->c in '0'..'9'}.take(6);grantRef=ref245()},enabled=!busy,label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)
                     Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()+":"+grantRef}){Text("Выдать опыт")}
                 }
@@ -340,10 +364,10 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                 }
                 val logs=row.optJSONArray("log")
                 if(logs!=null && logs.length()>0) {
-                    Text("Последние действия")
+                    Text("Последние действия с @"+row.getString("username"))
                     for(i in 0 until logs.length()) {
                         val log=logs.getJSONObject(i)
-                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(log.getLong("stamp")))+" • @"+log.getString("actor")+" • "+auditLabel(log.getString("change")))
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(log.getLong("stamp")))+" • от @"+log.getString("actor")+" → @"+row.getString("username")+" • "+auditLabel(log.getString("change")))
                     }
                 }
             }

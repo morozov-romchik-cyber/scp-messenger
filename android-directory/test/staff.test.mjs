@@ -487,5 +487,31 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await solve(reader,2)).count,1);
   assert.equal((await solve(target245,3)).points,1);
   assert.equal((await wallet(reader,"shift")).body.top.length,2);
+  // A local display name can belong to a different registered fingerprint.
+  const ownerBefore=(await run(a,"foundation")).body;
+  const otherBefore=(await run(target245,"foundation")).body;
+  const xp992="grantxp:100000:"+txid();
+  const issue992="credit:"+ownerBefore.address+":999999:"+txid();
+  for(let n=0;n<2;n++){
+    const xp=(await staff(a,a,xp992)).body;
+    assert.equal(xp.self,true);
+    assert.equal(xp.granted,ownerBefore.granted+100000);
+    const sc=(await run(a,issue992)).body;
+    assert.equal(sc.recipientCredits,ownerBefore.credits+999999);
+    assert.equal(sc.credits,sc.recipientCredits);
+  }
+  assert.equal((await staff(a,target245,xp992)).status,409);
+  assert.equal((await staff(reader,reader,"grantxp:100000:"+txid())).status,403);
+  const ownBatch="batch:"+ownerBefore.address+",wallet245:999999:"+txid();
+  for(let n=0;n<2;n++)
+    assert.equal((await wallet(a,ownBatch)).body.credits,ownerBefore.credits+1999998);
+  const otherGrant=(await staff(a,target245,"grantxp:100000:"+txid())).body;
+  assert.equal(otherGrant.self,false);
+  const otherNow=(await run(target245,"foundation")).body;
+  assert.equal(otherNow.granted,otherBefore.granted+100000);
+  assert.equal(otherNow.credits,otherBefore.credits+999999);
+  const checkOwner=(await run(a,"foundation")).body;
+  assert.equal(checkOwner.credits,ownerBefore.credits+1999998);
+  assert.equal(checkOwner.granted,ownerBefore.granted+100000);
   db.close();
 });

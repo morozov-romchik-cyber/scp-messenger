@@ -23,16 +23,21 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     private var worker: Job? = null
     private var ui = false
     private var service = false
+    val address992=MutableStateFlow("")
     val credits260=MutableStateFlow<Long?>(null)
     private val rewards260=app.getSharedPreferences("profile_cache_"+dbKey,Context.MODE_PRIVATE)
     val xp260=MutableStateFlow(rewards260.getLong("granted-xp",0L))
     @Synchronized fun rewards260(row:org.json.JSONObject){
+        val own=row.optBoolean("self")
+        val address=if(own)row.optString("username") else row.optString("address")
+        if(valid245(address))address992.value=address
         val total=row.optLong("granted")
         if(total>xp260.value){
             rewards260.edit().putLong("granted-xp",total).apply()
             xp260.value=total
         }
         if(row.has("credits"))credits260.value=row.getLong("credits")
+        else if(own && row.has("recipientCredits"))credits260.value=row.getLong("recipientCredits")
     }
     val invites=MutableStateFlow(0 to "")
     val bans=MutableStateFlow<Map<String,Long>>(emptyMap())

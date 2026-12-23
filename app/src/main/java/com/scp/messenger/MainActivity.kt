@@ -205,6 +205,16 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     SideEffect {store.activeRank=earnedLevel}
     var historyRevision by remember { mutableStateOf(0) }
     val grants by session.xp260.collectAsState()
+    val balance992 by session.credits260.collectAsState()
+    val address992 by session.address992.collectAsState()
+    var profileError992 by remember(session.uid){mutableStateOf("")}
+    LaunchedEffect(session.uid,selected){
+        if(selected==3){
+            profileError992=""
+            val reply=withContext(Dispatchers.IO){runCatching{personnel(session.uid,null,"foundation")}}
+            reply.onSuccess{session.rewards260(it)}.onFailure{profileError992="Не удалось обновить баланс. Показаны последние данные."}
+        }
+    }
     LaunchedEffect(store,historyRevision,grants) {
         runCatching { withContext(Dispatchers.IO){store.experience()} }.onSuccess { points=it }
     }
@@ -846,8 +856,12 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(10.dp))
                     if(tab==3)Row(verticalAlignment=Alignment.CenterVertically){
-                        Text("L$earnedLevel   /   "+(points?:0L)+" XP",Modifier.weight(1f),fontFamily=FontFamily.Monospace,color=Muted)
+                        Text("L$earnedLevel   /   "+(points?:0L)+" XP   /   "+(balance992?.toString()?:"—")+" SC",Modifier.weight(1f),fontFamily=FontFamily.Monospace,color=Muted)
                         LevelInfo(earnedLevel,points?:0L)
+                    }
+                    if(tab==3){
+                        if(address992.isNotBlank())Text("Сетевой адрес · @$address992",color=Muted,fontSize=13.sp)
+                        if(profileError992.isNotBlank())Text(profileError992,color=Muted,fontSize=12.sp)
                     }
                     if (tab in 0..1) {
                         if (tab == 0) {
