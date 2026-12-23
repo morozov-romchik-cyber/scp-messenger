@@ -568,6 +568,7 @@ internal class InternetTransport(
             return false
         }
         ensureReady()
+        RelaySession.current()?.takeIf{it.uid==accountId}?.address992?.value?.takeIf{valid245(it)}?.let{networkName=it}
         warning = null
         // Wake-ups from the composer flush immediately, without an extra poll.
         (LiveCall.next() ?: Sync258.next(accountId) ?: Radio257.next(accountId))?.let { packet ->

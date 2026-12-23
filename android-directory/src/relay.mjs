@@ -158,7 +158,7 @@ export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
  if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
-  if(id || !fp.test(recipient) || !/^(?:ledger:[A-Za-z0-9_,:]{1,800}|devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|beta500:[01]|beta500|feedback500:[a-zA-Z0-9_-]{1,1200}|sysadmin:[01]|grantxp:[1-9][0-9]{0,5}(?::[a-f0-9]{32})?|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
+  if(id || !fp.test(recipient) || !/^(?:bindadmin:(?:none|[a-f0-9]{64})|ledger:[A-Za-z0-9_,:]{1,800}|devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|beta500:[01]|beta500|feedback500:[a-zA-Z0-9_-]{1,1200}|sysadmin:[01]|grantxp:[1-9][0-9]{0,5}(?::[a-f0-9]{32})?|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
@@ -746,12 +746,30 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     }
     const start=key=>rows("SELECT stamp FROM metric_start WHERE metric=?",key)[0]?.stamp||0;
     const cutoff=key=>Math.max(now,start(key)+ttl);
+    if(op==="bindadmin"){
+      // Only a signed request from the configured owner may reclaim this reserved name.
+      if(!root || sender!==root || recipient!==sender)return deny();
+      const mine=rows("SELECT username FROM names WHERE fingerprint=?",sender)[0]?.username;
+      const previous=rows("SELECT fingerprint FROM names WHERE username='admin'")[0]?.fingerprint;
+      if(previous===sender)return result({ok:true,address:"admin",repeat:true});
+      if(mine!=="user_"+sender.slice(0,16) || (previous??"none")!==arg)
+        return result({error:"binding_changed"},409);
+      if(previous){
+        const alias="user_"+previous.slice(0,16);
+        if(rows("SELECT 1 FROM names WHERE username=?",alias).length)return result({error:"alias_taken"},409);
+        sql.exec("UPDATE names SET username=? WHERE fingerprint=?",alias,previous);
+        sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,previous,"address:"+alias,now);
+      }
+      sql.exec("UPDATE names SET username='admin' WHERE fingerprint=?",sender);
+      logAction("address:admin");
+      return result({ok:true,address:"admin"});
+    }
     if(op==="people"){
       const items=rows("SELECT username,fingerprint FROM names ORDER BY username LIMIT 51 OFFSET ?",Number(arg));
       return result({items:items.slice(0,50),more:items.length>50});
     }
     if(op==="metrics"){
-      if(recipient===root)return deny();
+      if(recipient===root && sender!==root)return deny();
       const profile=rows("SELECT username FROM names WHERE fingerprint=?",recipient)[0];
       if(!profile)return result({error:"not_found"},404);
       const person=personnel(recipient),after=cutoff("people");

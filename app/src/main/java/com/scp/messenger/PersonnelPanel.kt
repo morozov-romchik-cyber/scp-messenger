@@ -41,6 +41,8 @@ private fun staffRequest(id:String,target:String?,action:String):JSONObject {
     val (status,result)=DirectoryClient().request("/v1/relay",request,if(action.startsWith("read:"))262144 else 65536)
     if(status==403 && action.startsWith("read:") && result.optString("error")=="forbidden")throw ChannelAccessRequired()
     if(status!=200)when(result.optString("error")){
+        "binding_changed"->error("Адрес изменился. Обновите список и проверьте оба ключа.")
+        "alias_taken"->error("Резервный адрес занят. Привязка не изменена.")
         "missing_staff"->throw CreditRejected245("Пользователь не найден")
         "used_receipt"->error("Эта оплата уже зачислена")
         "sc_invalid"->throw CreditRejected245("Проверьте сумму, получателя или номер кода.")
@@ -272,6 +274,9 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 TerminalCode("0"+section+"   //   "+sections[section].uppercase()+"   •   "+actor.uppercase())
                 HorizontalDivider(color=Color.DarkGray)
+                if(actor=="sysadmin" && section in listOf(0,7)){
+                    NetworkKeys993(id,self){search=it;card=null;target=null;section=7;runAction("inspect")}
+                }
                 if(actor=="sysadmin" && section in listOf(0,7,12)){
                     Text("Ваш сетевой аккаунт · @"+self.getString("username"))
                     OutlinedButton(enabled=!busy,onClick={
@@ -294,6 +299,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             card?.let { row ->
                 val blocked=row.optInt("blocked")==1
                 Text((if(row.optBoolean("self"))"Ваш аккаунт · @" else "Другой аккаунт · @")+row.getString("username")+"  •  L"+row.getInt("clearance"))
+                target?.let{KeyView993(it.fingerprint)}
                 if(!row.optBoolean("self") && actor=="sysadmin")Text("Выдача поступит этому пользователю. Ваш адрес — @"+self.getString("username"),color=Color(0xffffc680))
                 RolePlate(row.getString("role"),row.optString("badge"))
                 Text("Права • "+badgeRights(row.getString("role")))

@@ -142,6 +142,7 @@ internal fun auditLabel(code:String):String {
     return when(val op=code.substringBefore(":")){
         "setting"->setting247(arg)
         "warn"->"Предупреждение №"+arg
+        "address"->"Сетевой адрес изменён на @$arg"
         "grantxp"->"Выдано $arg XP"
         "reward"->"Массовая награда · $arg SC"
         "premium"->"Premium · $arg дн."
@@ -175,6 +176,8 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
     var more by remember(revision){mutableStateOf(true)}
     var page by remember(revision){mutableIntStateOf(0)}
     var error by remember{mutableStateOf("")}
+    var detailsError by remember(chosen,revision){mutableStateOf("")}
+    val myKey by produceState("",uid){value=withContext(Dispatchers.IO){runCatching{PeerIdentity(uid).fingerprint}.getOrDefault("")}}
     var info by remember(chosen,revision){mutableStateOf<JSONObject?>(null)}
     OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()){
         Text("Пользователи"+(total?.let{"   /   $it"}?:""),Modifier.weight(1f))
@@ -191,8 +194,12 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
     }
     LaunchedEffect(chosen,revision){
         if(chosen!="") {
-            error=""
-            runCatching{withContext(Dispatchers.IO){personnel(uid,chosen,"metrics")}}.onSuccess{info=it}.onFailure{error=it.message.orEmpty()}
+            val selectedKey=chosen
+            detailsError=""
+            val answer=withContext(Dispatchers.IO){runCatching{personnel(uid,selectedKey,"metrics")}}
+            answer.onSuccess{info=it}.onFailure{
+                detailsError=if(selectedKey==myKey)"Статистика владельца недоступна на этой версии сервера." else it.message.orEmpty()
+            }
         }
     }
     if(error!="")Text(error)
@@ -206,7 +213,10 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             }
             if(active)Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 val row=info
-                if(row==null)Text(if(error=="")"Получение статистики…" else error)
+                if(fp==myKey)Text("Ваш сетевой аккаунт")
+                KeyView993(fp)
+                Button(onClick={select(user.getString("username"))}){Text("Меню действий")}
+                if(row==null)Text(if(detailsError=="")"Получение статистики…" else detailsError)
                 else {
                     if(row.optString("badge").isNotBlank())RolePlate(row.optString("role"),row.optString("badge"))
                     Text(row.getString("role").uppercase()+"  •  Допуск L"+row.optInt("clearance"))
@@ -215,7 +225,7 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
                     Text("Отправлено  /  "+row.optInt("sent")+"   Получено  /  "+row.optInt("received"))
                     Text("В очереди  •  исходящие "+row.optInt("outgoing")+"  /  входящие "+row.optInt("incoming"))
                     Text("Каналы  /  "+row.optInt("channels")+"   Подписки  /  "+row.optInt("subscriptions"))
-                    Button(onClick={select(row.getString("username"))}){Text("Меню действий")}
+
                 }
             }
         }
