@@ -15,13 +15,13 @@ import kotlinx.coroutines.*
     val lite=LocalLite500.current
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
-            Text("Облегчённый режим",fontWeight=FontWeight.Bold)
-            Text("Меньше анимаций и фоновых эффектов",style=MaterialTheme.typography.bodySmall)
+            Text(tr("Облегчённый режим"),fontWeight=FontWeight.Bold)
+            Text(tr("Меньше анимаций и фоновых эффектов"),style=MaterialTheme.typography.bodySmall)
         }
         Switch(lite,{p.edit().putBoolean("lite500",it).apply()})
     }
     var open by remember(uid){mutableStateOf(false)}
-    TextButton(onClick={open=!open}){Text(if(open)"Закрыть панель тестирования" else "Открытая бета · "+BuildConfig.VERSION_NAME)}
+    TextButton(onClick={open=!open}){Text(if(open)tr("Закрыть панель тестирования") else tr("Открытая бета")+" · "+BuildConfig.VERSION_NAME)}
     if(!open)return
     var status by remember{mutableStateOf("")}
     if(status.isNotBlank())Text(status)

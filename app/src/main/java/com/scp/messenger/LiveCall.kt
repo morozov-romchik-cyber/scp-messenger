@@ -29,7 +29,7 @@ internal object LiveCall {
     private var cameraSource:VideoSource?=null
     private var cameraTrack:VideoTrack?=null
     private var renderer:SurfaceViewRenderer?=null
-    private var incomingVideo:VideoTrack?=null
+    private var incomingVideo by mutableStateOf<VideoTrack?>(null)
     @Volatile var pipe:DirectPipe?=null
         private set
     var direct by mutableStateOf(false)
@@ -76,61 +76,102 @@ internal object LiveCall {
     }
     private var preview:SurfaceViewRenderer?=null
     var minimized by mutableStateOf(false)
-    var selfView by mutableStateOf(false)
+    var pip by mutableStateOf(false)
+    var focus by mutableIntStateOf(1)
     var front by mutableStateOf(true)
-    private var localZoom by mutableFloatStateOf(1f)
-    private var peerZoom by mutableFloatStateOf(1f)
-    val zoom get()=if(selfView)localZoom else peerZoom
-    @Volatile private var factor=1f
-    fun resize(value:Float){
-        factor=value.coerceIn(1f,3f)
-        if(selfView)localZoom=factor else peerZoom=factor
+    var requesting by mutableStateOf(false)
+    var capable by mutableStateOf(false)
+    var sharing by mutableStateOf(false)
+    var watching by mutableStateOf(false)
+    val running995 get()=connection!=null && video
+    val token995 get()=id
+    private var display:ScreenCapturerAndroid?=null
+    private var helper995:SurfaceTextureHelper?=null
+    private var screenSource:VideoSource?=null
+    private var screenTrack by mutableStateOf<VideoTrack?>(null)
+    private var remoteScreen by mutableStateOf<VideoTrack?>(null)
+    private var seq=0L
+    private var receivedSeq=0L
+    fun stream(n:Int)=when(n){
+        0->incomingVideo
+        1->if(cameraOn)cameraTrack else null
+        2->if(watching)remoteScreen else null
+        else->if(sharing)screenTrack else null
     }
-    @Volatile private var target256:SurfaceViewRenderer?=null
-    private val sink256=VideoSink{frame->
-        val surface=target256?:return@VideoSink
-        val scale=factor
-        if(scale<=1f)surface.onFrame(frame)
-        else{
-            val b=frame.buffer
-            val w=((b.width/scale).toInt()/2*2).coerceAtLeast(2)
-            val h=((b.height/scale).toInt()/2*2).coerceAtLeast(2)
-            val crop=b.cropAndScale((b.width-w)/2,(b.height-h)/2,w,h,w,h)
-            val next=VideoFrame(crop,frame.rotation,frame.timestampNs)
-            try{surface.onFrame(next)}finally{next.release()}
+    private val sinks=mutableMapOf<SurfaceViewRenderer,Pair<VideoTrack,VideoSink>>()
+    var zoom by mutableFloatStateOf(1f)
+    @Volatile private var factor=1f
+    fun resize(value:Float){zoom=value.coerceIn(1f,3f);factor=zoom}
+    fun choose(n:Int){resize(1f);focus=n}
+    fun render(context:Context,track:VideoTrack,big:Boolean):SurfaceViewRenderer{
+        val view=SurfaceViewRenderer(context)
+        view.init(requireNotNull(egl).eglBaseContext,null)
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+        val sink=VideoSink{frame->
+            val scale=if(big)factor else 1f
+            if(scale<=1f)view.onFrame(frame) else {
+                val b=frame.buffer
+                val w=((b.width/scale).toInt()/2*2).coerceAtLeast(2)
+                val h=((b.height/scale).toInt()/2*2).coerceAtLeast(2)
+                val crop=b.cropAndScale((b.width-w)/2,(b.height-h)/2,w,h,w,h)
+                val next=VideoFrame(crop,frame.rotation,frame.timestampNs)
+                try{view.onFrame(next)}finally{next.release()}
+            }
+        }
+        sinks[view]=track to sink
+        track.addSink(sink)
+        return view
+    }
+    fun release(view:SurfaceViewRenderer){
+        val (track,sink)=sinks.remove(view)?:return
+        track.removeSink(sink)
+        view.release()
+    }
+    fun share(token:String,data:android.content.Intent?){
+        if(token!=id)return
+        requesting=false
+        if(data==null || !running995 || !capable || sharing || stage!="Соединено")return
+        val app=appContext?:return
+        runCatching {
+            requireNotNull(CallService995.active).show(true)
+            val h=checkNotNull(SurfaceTextureHelper.create("SCP-Display",requireNotNull(egl).eglBaseContext))
+            helper995=h
+            val cap=ScreenCapturerAndroid(data,object:android.media.projection.MediaProjection.Callback(){
+                override fun onStop(){main.post{if(token==id && helper995===h)stopShare()}}
+            })
+            display=cap
+            cap.initialize(h,app,requireNotNull(screenSource).capturerObserver)
+            val m=app.resources.displayMetrics
+            val k=minOf(1f,1280f/maxOf(m.widthPixels,m.heightPixels))
+            cap.startCapture((m.widthPixels*k).toInt()/2*2,(m.heightPixels*k).toInt()/2*2,15)
+            screenTrack?.setEnabled(true)
+            sharing=true
+            signal("screen995",(++seq).toString())
+            if(focus==3)choose(0)
+        }.onFailure{
+            stopShare()
+            android.widget.Toast.makeText(app,tr("Показ недоступен"),android.widget.Toast.LENGTH_LONG).show()
         }
     }
-    private fun bind256(){
-        val view=target256?:return
-        view.clearImage()
-        view.setMirror(selfView&&front)
-        factor=zoom
-        (if(selfView)cameraTrack else incomingVideo)?.addSink(sink256)
-    }
-    fun swap256(){
-        (if(selfView)cameraTrack else incomingVideo)?.removeSink(sink256)
-        selfView=!selfView
-        bind256()
-    }
-    fun render(context:Context):SurfaceViewRenderer {
-        val surface=SurfaceViewRenderer(context)
-        surface.init(requireNotNull(egl).eglBaseContext,null)
-        surface.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-        target256=surface
-        bind256()
-        return surface
-    }
-    fun detachVideo() {
-        val surface=target256?:return
-        target256=null
-        (if(selfView)cameraTrack else incomingVideo)?.removeSink(sink256)
-        surface.release()
+    fun stopShare(){
+        if(display==null && helper995==null && !sharing)return
+        screenTrack?.setEnabled(false)
+        if(sharing)signal("screen995",(-(++seq)).toString())
+        sharing=false
+        if(focus==3)choose(0)
+        val cap=display
+        display=null
+        runCatching{cap?.stopCapture()}
+        runCatching{cap?.dispose()}
+        helper995?.dispose()
+        helper995=null
+        runCatching{CallService995.active?.show(false)}
     }
     fun flip() {
         val token=id
         capture?.switchCamera(object:CameraVideoCapturer.CameraSwitchHandler{
             override fun onCameraSwitchDone(isFrontCamera:Boolean){main.post{
-                if(id==token){front=isFrontCamera;target256?.setMirror(selfView&&front)}
+                if(id==token){front=isFrontCamera}
             }}
             override fun onCameraSwitchError(errorDescription:String){}
         })
@@ -190,7 +231,7 @@ internal object LiveCall {
     fun retry(p:CallPacket) { queue.add(p) }
     private fun signal(event:String,sdp:String="") {
         queue.add(CallPacket(peer,JSONObject().put("kind","rtc").put("event",event)
-            .put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
+            .put("share995",video).put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
@@ -217,11 +258,20 @@ internal object LiveCall {
                 direct=body.optBoolean("direct")
                 if(direct && (body.optBoolean("video") || !sdp.contains("m=application"))) { direct=false;return@post }
                 peer=sender;label=name;id=token;remote=sdp;video=body.optBoolean("video");stage="Входящий звонок"
+                capable=video && body.optBoolean("share995")
                 incoming=true;appContext=context.applicationContext
                 sound(context,uid)
                 if (!MessageAlerts.resumed) MessageAlerts.post(context,uid,sender,call=true)
                 timeout(token)
             } else if (token==id && peer==sender) {
+                if(event=="screen995" && video && capable){
+                    val v=sdp.toLongOrNull()?:return@post
+                    if(kotlin.math.abs(v)>receivedSeq){
+                        receivedSeq=kotlin.math.abs(v)
+                        watching=v>0
+                        if(watching || focus==2)choose(if(watching)2 else 0)
+                    }
+                }
                 if(event=="end") end(false)
                 if(event=="ice" && sdp.length<3000)runCatching {
                     val obj=JSONObject(sdp)
@@ -233,6 +283,7 @@ internal object LiveCall {
                 }
                 if(event=="answer" && remote==null && connection!=null && sdp.startsWith("v=0")) {
                     silence()
+                    capable=video && body.optBoolean("share995")
                     remote=sdp
                     connection?.setRemoteDescription(observer(token){remoteReady()},SessionDescription(SessionDescription.Type.ANSWER,sdp))
                 }
@@ -302,9 +353,7 @@ internal object LiveCall {
                             is AudioTrack->{remoteTrack.setEnabled(true);remoteTrack.setVolume(1.0)}
                             is VideoTrack->if(video){
                                 remoteTrack.setEnabled(true)
-                                if(!selfView && target256!=null)incomingVideo?.removeSink(sink256)
-                                incomingVideo=remoteTrack
-                                if(!selfView)bind256()
+                                if(remoteTrack.id()=="scp-screen")remoteScreen=remoteTrack else incomingVideo=remoteTrack
                             }
                         }
                     }
@@ -333,7 +382,7 @@ internal object LiveCall {
                                 track?.setEnabled(!muted)
                                 manager?.let{ if(!it.isBluetoothScoOn && !it.isWiredHeadsetOn)it.isSpeakerphoneOn=loud }
                             }
-                            if(video && started>0L && selfView && stage!="Восстанавливаем связь…")swap256()
+                            if(video && started>0L && focus==1 && stage!="Восстанавливаем связь…")choose(0)
                             stage="Соединено"
                         }
                         PeerConnection.PeerConnectionState.DISCONNECTED -> if(started>0L){
@@ -374,7 +423,7 @@ internal object LiveCall {
                 val chosen=cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.first()
                 val cap=checkNotNull(cameras.createCapturer(chosen,null))
                 front=cameras.isFrontFacing(chosen)
-                selfView=true
+                choose(1)
                 capture=cap
                 val helper=checkNotNull(SurfaceTextureHelper.create("SCP-Camera",requireNotNull(egl).eglBaseContext))
                 textures=helper
@@ -386,6 +435,15 @@ internal object LiveCall {
                 pc.addTrack(vt,listOf("scp"))
                 cap.startCapture(640,480,15)
                 cameraOn=true
+                if(!incoming || capable){
+                    val screen=engine.createVideoSource(true)
+                    screenSource=screen
+                    val extra=engine.createVideoTrack("scp-screen",screen)
+                    screenTrack=extra
+                    extra.setEnabled(false)
+                    pc.addTrack(extra,listOf("scp-screen"))
+                }
+                app.startForegroundService(android.content.Intent(app,CallService995::class.java).putExtra("token",token))
             }
             }
             val offer=remote
@@ -420,18 +478,25 @@ internal object LiveCall {
             val duration=if(started==0L)null else (android.os.SystemClock.elapsedRealtime()-started)/1000
             appContext?.let { history(it,peer,id,incoming,video,duration,System.currentTimeMillis()) }
         }
+        if(video){
+            stopShare()
+            appContext?.let{it.stopService(android.content.Intent(it,CallService995::class.java))}
+        }
         reception="";started=0L;incoming=false;appContext=null
         if(notify && id.isNotEmpty() && (remote!=null || localSent))signal("end")
         pendingIce.clear();ready=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
-        detachVideo()
-        minimized=false;selfView=false;localZoom=1f;peerZoom=1f;factor=1f
+        sinks.keys.toList().forEach{release(it)}
+        capable=false;watching=false;remoteScreen=null;requesting=false;seq=0;receivedSeq=0
+        minimized=false;choose(1)
         incomingVideo=null
         runCatching { capture?.stopCapture() }
         capture?.dispose();capture=null
         cameraOn=false;video=false
         pipe?.dispose();pipe=null;direct=false
         connection?.dispose();connection=null
+        screenTrack?.dispose();screenTrack=null
+        screenSource?.dispose();screenSource=null
         cameraTrack?.dispose();cameraTrack=null
         cameraSource?.dispose();cameraSource=null
         textures?.dispose();textures=null
@@ -439,7 +504,7 @@ internal object LiveCall {
         source?.dispose();source=null
         manager?.let { it.isSpeakerphoneOn=oldSpeaker;it.mode=oldMode };manager=null
     }
-    fun stopMedia() { if(connection!=null) end() }
+    fun stopMedia() { if(connection!=null && !video) end() }
     fun logout() { end(false);queue.clear() }
 }
 
@@ -451,25 +516,13 @@ internal fun CallWindow(context:Context) {
     if(LiveCall.stage.isEmpty() || LiveCall.minimized)return
     if(LiveCall.direct && LiveCall.stage=="Соединено")return
     val asking=LiveCall.stage=="Входящий звонок" || LiveCall.stage=="Начать звонок?"
+    if(LiveCall.video && !asking){Panel995(context);return}
     AlertDialog(onDismissRequest={if(!asking && !LiveCall.direct)LiveCall.minimized=true},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
             if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
-            if (LiveCall.video && !asking) {
-                androidx.compose.ui.viewinterop.AndroidView(factory={LiveCall.render(it)},modifier=Modifier.fillMaxWidth().height(190.dp))
-                Row{
-                    TextButton(onClick={LiveCall.swap256()}){Text(if(LiveCall.selfView)"К собеседнику" else "На себя")}
-                    TextButton(onClick={LiveCall.resize(1f)}){Text("Сброс")}
-                }
-                Slider(value=LiveCall.zoom,onValueChange={LiveCall.resize(it)},valueRange=1f..3f)
-                DisposableEffect(Unit) { onDispose { LiveCall.detachVideo() } }
-                Row {
-                    TextButton(onClick={LiveCall.toggleCamera()}) { Text(if(LiveCall.cameraOn)"Выкл. камеру" else "Вкл. камеру") }
-                    TextButton(enabled=LiveCall.cameraOn,onClick={LiveCall.flip()}) { Text("Сменить") }
-                }
-            }
             if(!asking && !LiveCall.direct)TextButton(onClick={LiveCall.minimized=true}){Text("Свернуть в меню")}
-            if(asking) Text("Прямое соединение WebRTC без TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Связь завершится при выходе из приложения. При сбое сообщения пойдут через сервер.")
+            if(asking) Text("Прямое соединение WebRTC без TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Видеозвонок продолжится в фоне. При сбое сообщения пойдут через сервер.")
             else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }

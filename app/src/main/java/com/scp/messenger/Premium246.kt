@@ -37,7 +37,6 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
     Text(if(end>System.currentTimeMillis())"Активна до "+date245(end) else "Подписка не активна")
     Benefits994()
     if(end>System.currentTimeMillis()){
-        if(r.has("premiumMark"))Emblem994(uid,r.optInt("premiumMark"),refresh)
         else Text("Для выбора значка обновите сервер Фонда.")
     }
 
@@ -57,54 +56,24 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
     Operation245(uid,"grant-$name","grant:$name:$days","Выдать @$name Premium на $days дн.",(days.toIntOrNull()?:0) in 1..365){}
 }
 
-private val marks994=listOf("✔","💎","👑","🛸","🪐","⚡","🦋")
 @Composable internal fun PremiumBadge994(end:Long,mark:Int){
     var visible by remember(end){mutableStateOf(end>System.currentTimeMillis())}
     LaunchedEffect(end){
         if(visible){delay((end-System.currentTimeMillis()).coerceAtLeast(0L));visible=false}
     }
-    if(visible)Text((marks994.getOrNull(mark)?:marks994.first())+" PREMIUM",color=Color(0xffffd477),fontSize=12.sp)
+    if(visible)Text("✦ PREMIUM",fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,color=Color(0xffffd477),fontSize=12.sp)
 }
 
 @Composable private fun Benefits994(){
     Column(Modifier.fillMaxWidth().background(Color(0xff211d30),androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp)){
         Text("Что даёт Premium",color=Color(0xffffd477),fontSize=19.sp)
-        Text("✔  Галочка или эмодзи рядом с подписью Premium в чатах и профиле.",color=Color.White)
+        Text("✦  Золотая плашка PREMIUM под уровнем допуска.",color=Color.White)
         Text("◯  Переливающаяся рамка аватара в списке чатов.",color=Color.White)
         Text("◈  Темы «Затмение» и «Аврора» в настройках чатов.",color=Color.White)
         Text("♡  Шесть дополнительных реакций на сообщения. Удерживайте сообщение, чтобы выбрать реакцию.",color=Color.White)
         Text(reactions246.joinToString("  "),fontSize=21.sp)
     }
-}
-
-@Composable private fun Emblem994(uid:String,initial:Int,refresh:()->Unit){
-    var mark by remember(uid,initial){mutableIntStateOf(initial)}
-    var busy by remember{mutableStateOf(false)}
-    var status by remember{mutableStateOf("")}
-    val scope=rememberCoroutineScope()
-    Text("Мой значок Premium",fontSize=18.sp)
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        marks994.forEachIndexed{i,icon->
-            FilterChip(selected=mark==i,enabled=!busy,onClick={
-                busy=true
-                status="Сохраняем…"
-                scope.launch{
-                    try{
-                        val result=withContext(Dispatchers.IO){personnel(uid,null,"ledger:emblem:$i")}
-                        check(result.optBoolean("ok") && result.optInt("mark",-1)==i)
-                        mark=i
-                        badgeRefresh++
-                        status="Значок сохранён"
-                        refresh()
-                    }catch(e:CancellationException){throw e}
-                    catch(e:Exception){status=e.message?:"Не удалось сохранить значок"}
-                    finally{busy=false}
-                }
-            },label={Text(icon,fontSize=20.sp)})
-        }
-    }
-    if(status.isNotBlank())Text(status)
 }
 
 @Composable internal fun PremiumGift994(uid:String,name:String,peer:String){

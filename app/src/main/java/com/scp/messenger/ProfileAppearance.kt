@@ -205,7 +205,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
             RolePlate(role,title)
         }else{
             RolePlate(role,title)
-            if(!header)Text("ДОПУСК L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+            if(!header)Text(tr("ДОПУСК")+" L"+level,color=Color.LightGray,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         }
     }
     PremiumBadge994(member?.premiumEnd?:0L,member?.premiumMark?:0)

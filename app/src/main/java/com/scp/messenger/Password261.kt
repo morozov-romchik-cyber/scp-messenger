@@ -27,7 +27,7 @@ import kotlinx.coroutines.*
     var busy by remember(uid){mutableStateOf(false)}
     var error by remember(uid){mutableStateOf("")}
     OutlinedButton(enabled=!busy,onClick={open=true;saved=false;error=""},modifier=Modifier.fillMaxWidth()){
-        Text("Изменить пароль")
+        Text(tr("Изменить пароль"))
     }
     if(saved)Text("Пароль изменён. При следующем входе используйте новый пароль.")
     if(!open)return
@@ -84,6 +84,6 @@ import kotlinx.coroutines.*
                         if(!msg.startsWith("Новый пароль"))old=""
                     }finally{busy=false}
                 }
-            }){Text("Изменить пароль")}
+            }){Text(tr("Изменить пароль"))}
         })
 }

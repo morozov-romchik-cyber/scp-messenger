@@ -131,7 +131,7 @@ internal fun BackupPanel(uid:String,recovery:Boolean=false) {
     }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { runArchive(it,true) }
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { runArchive(it,false) }
-    TextButton(enabled=!busy,onClick={opened=!opened;password=""}) { Text("Резервная копия переписки") }
+    TextButton(enabled=!busy,onClick={opened=!opened;password=""}) { Text(tr("Резервная копия переписки")) }
     if(opened) {
         Text("Тексты личных и групповых чатов и избранное. Чаты с PIN, вложения и ключи аккаунта не входят в новую копию. По умолчанию записи попадут в Избранное. Для новых копий на исходном устройстве можно вернуть личные сообщения известных контактов в чаты с пометкой «Из копии».")
         TextButton(enabled=!busy,onClick={originalChats=!originalChats}){Text(if(originalChats)"✓ Вернуть личные сообщения в чаты" else "○ Вернуть личные сообщения в чаты")}

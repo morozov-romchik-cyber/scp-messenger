@@ -1,0 +1,107 @@
+package com.scp.messenger
+
+import android.content.Context
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+private val mint995=Color(0xff70efbb)
+private val panel995=Color(0xff16191f)
+private fun name995(n:Int)=when(n){
+    0->"@"+LiveCall.label
+    1->tr("Вы")
+    2->tr("Экран")+" · @"+LiveCall.label
+    else->tr("Ваш экран")
+}
+
+@Composable internal fun Video995(n:Int,modifier:Modifier,big:Boolean=false){
+    val track=LiveCall.stream(n)
+    Box(modifier.background(panel995),contentAlignment=Alignment.Center){
+        if(track==null)Text(name995(n),color=Color.White,maxLines=1)
+        else key(n,track,big){
+            AndroidView(factory={LiveCall.render(it,track,big)},modifier=Modifier.fillMaxSize(),
+                onRelease={LiveCall.release(it)},update={it.setMirror(n==1 && LiveCall.front)})
+        }
+    }
+}
+
+@Composable internal fun Mini995(modifier:Modifier){
+    Column(modifier.width(156.dp).clip(RoundedCornerShape(15.dp)).background(panel995)
+        .border(1.dp,mint995,RoundedCornerShape(15.dp)).clickable{LiveCall.minimized=false}){
+        Video995(LiveCall.focus,Modifier.fillMaxWidth().height(100.dp))
+        Text("↗  "+if(LiveCall.sharing)tr("Вы показываете экран") else name995(LiveCall.focus),
+            Modifier.padding(9.dp),color=mint995,fontSize=11.sp,maxLines=2)
+    }
+}
+
+@Composable private fun Tool995(icon:ImageVector,title:String,color:Color=Color(0xff32363e),click:()->Unit){
+    IconButton(onClick=click,modifier=Modifier.size(46.dp).background(color,RoundedCornerShape(16.dp))){
+        Icon(icon,tr(title),tint=Color.White)
+    }
+}
+
+@Composable internal fun Panel995(context:Context){
+    val c=LiveCall
+    Dialog(onDismissRequest={c.minimized=true},properties=DialogProperties(usePlatformDefaultWidth=false,dismissOnClickOutside=false)){
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(8.dp),
+            verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Tool995(Icons.Default.KeyboardArrowDown,"Свернуть в меню"){c.minimized=true}
+                Column(Modifier.weight(1f).padding(horizontal=10.dp)){
+                    Text(name995(c.focus),color=Color.White,maxLines=1)
+                    Text(if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=12.sp,color=mint995,maxLines=1)
+                }
+                Tool995(Icons.Default.ZoomIn,"Масштаб"){c.resize(if(c.zoom>=3f)1f else c.zoom+0.5f)}
+            }
+            Video995(c.focus,Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)),true)
+            Row(Modifier.fillMaxWidth().heightIn(max=96.dp).weight(0.26f,false),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                val items=listOf(0,1,2,3).filter{it<2 || it==2 && c.watching || it==3 && c.sharing}
+                for(n in items)key(n){
+                    val shape=RoundedCornerShape(12.dp)
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                        .border(2.dp,if(n==c.focus)mint995 else panel995,shape).clickable{c.choose(n)}){
+                        Video995(n,Modifier.fillMaxSize().padding(2.dp))
+                        Text(name995(n),Modifier.align(Alignment.BottomStart).background(Color(0xb0000000)).padding(4.dp),
+                            color=Color.White,fontSize=10.sp,maxLines=1)
+                    }
+                }
+            }
+            if(c.stage=="Соединено" || c.sharing){
+                Button(enabled=c.sharing || (c.capable && !c.requesting),modifier=Modifier.fillMaxWidth(),
+                    colors=ButtonDefaults.buttonColors(containerColor=if(c.sharing)Color(0xff942432) else Color(0xff17664d)),
+                    onClick={if(c.sharing)c.stopShare() else request995(context)}){
+                    Icon(Icons.Default.ScreenShare,null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(if(c.sharing)"Остановить показ" else if(c.capable)"Демонстрировать экран" else "Показ недоступен"))
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(panel995,RoundedCornerShape(24.dp)).padding(vertical=6.dp),
+                horizontalArrangement=Arrangement.SpaceEvenly){
+                Tool995(if(c.cameraOn)Icons.Default.Videocam else Icons.Default.VideocamOff,"Камера"){c.toggleCamera()}
+                Tool995(if(c.muted)Icons.Default.MicOff else Icons.Default.Mic,"Микрофон"){c.mute()}
+                Tool995(Icons.Default.FlipCameraAndroid,"Сменить"){if(c.cameraOn)c.flip()}
+                Tool995(if(c.loud)Icons.Default.VolumeUp else Icons.Default.Phone,"Динамик"){c.speaker()}
+                Tool995(Icons.Default.CallEnd,"Завершить",Color(0xffcf283e)){c.end()}
+            }
+        }
+    }
+}
+
+private fun request995(context:Context){
+    val host=context as? MainActivity?:return
+    host.ask995()
+}

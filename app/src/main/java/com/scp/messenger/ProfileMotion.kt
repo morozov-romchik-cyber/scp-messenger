@@ -89,14 +89,14 @@ internal fun motionTile(ctx:android.content.Context,uri:android.net.Uri,wide:Boo
 }
 
 @Composable internal fun CollectionShelf(xp:Long){
-    Text("Коллекция Фонда",style=MaterialTheme.typography.titleMedium)
+    Text(tr("Коллекция Фонда"),style=MaterialTheme.typography.titleMedium)
     awards.forEach{(target,title)->
         val unlocked=xp>=target
         Row(Modifier.fillMaxWidth().background(if(unlocked)Color(0xff192a36)else Color(0xff191b20),RoundedCornerShape(14.dp)).padding(12.dp)){
             Text(if(unlocked)"★  " else "☆  ",color=if(unlocked)Color(0xffffcf75)else Color.Gray)
             Column(Modifier.weight(1f)){
-                Text(title,color=Color.White)
-                Text(if(unlocked)"Получено · $target XP" else "До награды ещё ${target-xp} XP",color=Color.LightGray,fontSize=12.sp)
+                Text(tr(title),color=Color.White)
+                Text(if(unlocked)tr("Получено")+" · $target XP" else tr("Осталось")+" ${target-xp} XP",color=Color.LightGray,fontSize=12.sp)
             }
         }
     }

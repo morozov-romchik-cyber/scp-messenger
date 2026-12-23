@@ -74,6 +74,40 @@ private val Green = Color.White
 private val Cyan = Color.White
 
 class MainActivity : ComponentActivity() {
+    private var consentToken:String?=null
+    private val shareResult=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){ result->
+        val token=consentToken
+        consentToken=null
+        if(token!=null)LiveCall.share(token,if(result.resultCode==RESULT_OK)result.data else null)
+    }
+    fun ask995(){
+        if(consentToken!=null || LiveCall.requesting)return
+        consentToken=LiveCall.token995
+        LiveCall.requesting=true
+        runCatching {
+            shareResult.launch(getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+        }.onFailure { consentToken=null;LiveCall.requesting=false }
+    }
+    override fun onUserLeaveHint(){
+        super.onUserLeaveHint()
+        if(LiveCall.video && LiveCall.stage=="Соединено" && !LiveCall.requesting &&
+            !isInPictureInPictureMode && packageManager.hasSystemFeature("android.software.picture_in_picture")){
+            runCatching {
+                LiveCall.pip=true
+                if(!enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational(4,3)).build())) LiveCall.pip=false
+            }.onFailure { LiveCall.pip=false }
+        }
+    }
+    override fun onPictureInPictureModeChanged(active:Boolean,config:android.content.res.Configuration){
+        super.onPictureInPictureModeChanged(active,config)
+        LiveCall.pip=active
+        if(!active)LiveCall.minimized=false
+    }
+    override fun onDestroy(){
+        if(isFinishing && LiveCall.video)LiveCall.end()
+        super.onDestroy()
+    }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         ShareText.read(intent)
@@ -89,6 +123,9 @@ class MainActivity : ComponentActivity() {
         WeatherSettings.load(applicationContext)
         setContent {
             ScpTheme {
+                LaunchedEffect(LiveCall.pip,LiveCall.video){
+                    if(LiveCall.pip && !LiveCall.video) moveTaskToBack(true)
+                }
                 val appearance = remember { applicationContext.getSharedPreferences("scp_appearance", android.content.Context.MODE_PRIVATE) }
                 var weather by remember { mutableStateOf(appearance.getString("weather", "snow") ?: "snow") }
                 val changeWeather: (String) -> Unit = { mode ->
@@ -144,7 +181,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if(kicked==0L)SessionGate(session.uid,logoutNow){
-                        Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
+                        if(LiveCall.pip) Video995(LiveCall.focus,Modifier.fillMaxSize())
+                        else Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
                     }
                 }
             }
@@ -818,9 +856,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             label = "chat-screen-slide"
         ) { screenChat ->
         Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)).imePadding()) {
-            if(LiveCall.minimized)Row{
+            if(LiveCall.minimized && !LiveCall.video)Row{
                 TextButton(onClick={LiveCall.minimized=false}){Text("↗ Звонок · @"+LiveCall.label)}
-                TextButton(onClick={LiveCall.end()}){Text("Завершить")}
+                TextButton(onClick={LiveCall.end()}){Text(tr("Завершить"))}
             }
             if(LiveCall.direct && LiveCall.stage=="Соединено") {
                 TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
@@ -860,7 +898,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         LevelInfo(earnedLevel,points?:0L)
                     }
                     if(tab==3){
-                        if(address992.isNotBlank())Text("Сетевой адрес · @$address992",color=Muted,fontSize=13.sp)
+                        if(address992.isNotBlank())Text(tr("Сетевой адрес")+" · @$address992",color=Muted,fontSize=13.sp)
                         if(profileError992.isNotBlank())Text(profileError992,color=Muted,fontSize=12.sp)
                     }
                     if (tab in 0..1) {
@@ -1267,6 +1305,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         }
         if(selectedChat == null && !LocalLite500.current) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
+        if(LiveCall.video && LiveCall.minimized) Mini995(Modifier.align(Alignment.TopEnd).padding(top=62.dp,end=10.dp))
         roundBytes?.let{ bytes-> androidx.compose.runtime.key(bytes){
             RoundPlayback(bytes,if(roundItem?.peer==selectedChat?.id)roundAnchor else null,roundScroll){
                 roundBytes=null;roundItem=null;roundAnchor=null;roundScroll=null
@@ -1583,24 +1622,24 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val premium994=RelaySession.current()?.takeIf{it.uid==user.getString("id")}?.myPremium994?.collectAsState()?.value
-                    PremiumBadge994(premium994?.first?:0L,premium994?.second?:0)
                     Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
                     badgeInfo?.let{info->
                         RolePlate(info.optString("role","user"),info.optString("badge"))
-                        Text("ДОПУСК L"+info.optInt("clearance",1),color=Muted,fontSize=10.sp)
+                        Text(tr("ДОПУСК")+" L"+info.optInt("clearance",1),color=Muted,fontSize=10.sp)
                     }
+                    PremiumBadge994(premium994?.first?:0L,premium994?.second?:0)
                 }
             }
             ShowcaseBody(card)
             Studio(profileStore,extra,points?:0L){extra=it}
             CollectionShelf(points?:0L)
-            Text("ПОДАРКИ  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
+            Text(tr("ПОДАРКИ")+"  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}
             BadgeVisibility(user.getString("id")){badgeInfo=it}
             points?.let { ExperienceCard(it,user) }
             AgentCode(user.getString("id"))
-            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Изменить отображаемое имя") }
+            OutlinedButton(onClick = { draftName = displayName; editName = true }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Edit,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить отображаемое имя")) }
             OutlinedButton(onClick = { avatarPicker.launch(arrayOf("image/*")) }, enabled = !profileBusy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Image,null,modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Изменить аватар")) }
             if(avatar != null) TextButton(enabled = !profileBusy, onClick = {
                 profileBusy = true
@@ -1611,9 +1650,9 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 }
             }) { Text(tr("Убрать аватар")) }
             if(description.isNotBlank()) MessageText(description,color=White,fontSize=14.sp)
-            OutlinedButton(onClick={descriptionDraft=description;editDescription=true},modifier=Modifier.fillMaxWidth()){Text("Изменить описание")}
+            OutlinedButton(onClick={descriptionDraft=description;editDescription=true},modifier=Modifier.fillMaxWidth()){Text(tr("Изменить описание"))}
             Password261(user.getString("id"))
-            Text("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются.", color = Muted,fontSize = 11.sp)
+            Text(tr("Никнейм, аватар и описание доступны доверенным контактам. Пароль, коды и личные данные не передаются."), color = Muted,fontSize = 11.sp)
             if(profileError.isNotBlank()) Text(profileError,color = MaterialTheme.colorScheme.error,fontSize = 12.sp)
             Text("SCP Messenger   /   "+BuildConfig.VERSION_NAME, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         }
@@ -1624,7 +1663,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(tr("Локальное хранилище"), color = White, fontWeight = FontWeight.SemiBold)
-                    Text("Текст сообщений • AES-256-GCM", color = Muted, fontSize = 11.sp)
+                    Text(tr("Текст сообщений • AES-256-GCM"), color = Muted, fontSize = 11.sp)
                 }
             }
         }
@@ -1652,10 +1691,10 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             owner?.lifecycle?.addObserver(observer)
             onDispose { owner?.lifecycle?.removeObserver(observer) }
         }
-        Text("УВЕДОМЛЕНИЯ",color=Muted,fontSize=11.sp,fontFamily=FontFamily.Monospace)
+        Text(tr("УВЕДОМЛЕНИЯ"),color=Muted,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Сообщения из всех чатов",Modifier.weight(1f),color=White)
+                Text(tr("Сообщения из всех чатов"),Modifier.weight(1f),color=White)
                 Switch(checked=enabled,onCheckedChange={ value ->
                     enabled=value
                     notices.edit().putBoolean("enabled",value).apply()
@@ -1667,21 +1706,21 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 })
             }
             if (enabled && blocked) Text("Android блокирует уведомления о сообщениях. Разрешите их в системных настройках.", color=MaterialTheme.colorScheme.error,fontSize=12.sp)
-            Text("Колокольчик в чате отключает уведомления только для него.",color=Muted,fontSize=12.sp)
+            Text(tr("Колокольчик в чате отключает уведомления только для него."),color=Muted,fontSize=12.sp)
             TextButton(onClick = {
                 profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,profileContext.packageName)
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,"incoming"))
-            }) { Text("Настройки сообщений в Android") }
+            }) { Text(tr("Настройки сообщений в Android")) }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Принимать в фоне",Modifier.weight(1f),color=White)
+                Text(tr("Принимать в фоне"),Modifier.weight(1f),color=White)
                 Switch(checked=background,onCheckedChange={ value ->
                     background=value
                     notices.edit().putBoolean("background",value).apply()
                     if (value) MessageAlerts.start(profileContext,uid) else MessageAlerts.stop(profileContext)
                 })
             }
-            Text("Служба работает при закрытом окне и показывает постоянное уведомление. Может увеличить расход батареи.",color=Muted,fontSize=12.sp)
+            Text(tr("Служба работает при закрытом окне и показывает постоянное уведомление. Может увеличить расход батареи."),color=Muted,fontSize=12.sp)
         }
         Text(tr("02 // ОФОРМЛЕНИЕ"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
@@ -1699,7 +1738,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         }
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)) {
             Text(tr("Фон переписок"), color = White, fontWeight = FontWeight.SemiBold)
-            Text(if (customWallpaper) "Своё изображение • оригинал сохранён" else "Стандартный SCP-фон", color = Muted, fontSize = 11.sp)
+            Text(if (customWallpaper) tr("Своё изображение • оригинал сохранён") else tr("Стандартный SCP-фон"), color = Muted, fontSize = 11.sp)
             OutlinedButton(onClick = onChooseWallpaper, enabled = !wallpaperBusy, modifier = Modifier.fillMaxWidth()) { Text(tr("Выбрать изображение")) }
             if (customWallpaper) TextButton(onClick = onResetWallpaper, enabled = !wallpaperBusy) { Text(tr("Вернуть стандартный фон")) }
             if (wallpaperError.isNotBlank()) Text(wallpaperError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
@@ -1708,14 +1747,14 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         Text(tr("03 // СИСТЕМА"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Версия ") + BuildConfig.VERSION_NAME, fontFamily = FontFamily.Monospace, color = White)
-            Text("Локальная сеть • экспериментальный TLS-канал", color = Muted, fontSize = 12.sp)
+            Text(tr("Локальная сеть • экспериментальный TLS-канал"), color = Muted, fontSize = 12.sp)
             HorizontalDivider(color = Line)
             Row(Modifier.fillMaxWidth().clickable { showUpdateHistory = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.History, tr("История обновлений"), tint = White)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(tr("История обновлений"), color = White, fontWeight = FontWeight.SemiBold)
-                    Text("Все версии • журнал изменений", color = Muted, fontSize = 11.sp)
+                    Text(tr("Все версии • журнал изменений"), color = Muted, fontSize = 11.sp)
                 }
                 Icon(Icons.Default.ChevronRight, null, tint = White)
             }
@@ -1727,7 +1766,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         }
     }
     if(editDescription) AlertDialog(onDismissRequest={editDescription=false},title={Text("Описание аккаунта")},text={OutlinedTextField(value=descriptionDraft,onValueChange={if(it.length<=300)descriptionDraft=it},minLines=3,maxLines=5,label={Text("О себе")})},confirmButton={TextButton(onClick={runCatching{profileStore.saveDescription(descriptionDraft)}.onSuccess{description=descriptionDraft;editDescription=false}.onFailure{profileError="Не удалось сохранить описание"}}){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={editDescription=false}){Text(tr("Отмена"))}})
-    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text("Изменить отображаемое имя") },text = {
+    if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text(tr("Изменить отображаемое имя")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text(tr("Отображаемое имя")) },singleLine = true)
             Text("До 48 символов. @username остаётся прежним.",color = Muted,fontSize = 12.sp)
@@ -1769,17 +1808,20 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
     Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(12.dp))
         .border(1.dp,Color.DarkGray,RoundedCornerShape(12.dp)).clickable {details=!details}.padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        TerminalCode("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ")
-        Text(rewards(level).replace("каналов¹","каналов (серверный L4)"),color=Color.LightGray,fontSize=13.sp)
-        Text(rankTitles[level-1],color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
+        TerminalCode(tr("SCP   //   ЗВАНИЕ   •   300 XP / ДЕНЬ"))
+        Text(if(UiLanguage.current=="ru") rewards(level).replace("каналов¹","каналов (серверный L4)") else
+            tr("Файлы до")+" "+fileLimits[level-1].replace("МБ","MB").replace("ГБ","GB")+" • "+
+            (if(level==5)tr("без паузы") else tr("пауза")+" "+(5-level)+" s")+
+            (if(level>=4)"\n"+tr("Создание групп и каналов (серверный L4)") else ""),color=Color.LightGray,fontSize=13.sp)
+        Text(tr(rankTitles[level-1]),color=White,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=16.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("Уровень L"+level,color=White,fontWeight=FontWeight.Bold)
+            Text(tr("Уровень")+" L"+level,color=White,fontWeight=FontWeight.Bold)
             Text("$points XP",color=White,fontFamily=FontFamily.Monospace)
         }
         LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().height(6.dp),color=White,trackColor=Color.DarkGray)
-        if(level>activityLevel(points)) Text("Уровень по допуску · XP учитывается отдельно",color=Muted,fontSize=12.sp)
-        Text(if(next==null)"Максимальный уровень" else "До L"+(level+1)+" осталось "+(next-points)+" XP",color=Muted,fontSize=13.sp)
-        Text(if(details)"Скрыть правила ↑" else "Как получить опыт ↓",color=White,fontSize=13.sp)
+        if(level>activityLevel(points)) Text(tr("Уровень")+" по допуску · XP учитывается отдельно",color=Muted,fontSize=12.sp)
+        Text(if(next==null)tr("Максимальный уровень") else tr("Осталось")+" → L"+(level+1)+" · "+(next-points)+" XP",color=Muted,fontSize=13.sp)
+        Text(if(details)tr("Скрыть правила ↑") else tr("Как получить опыт ↓"),color=White,fontSize=13.sp)
         if(details) {
             Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Бонусы за 3, 10 и 20 доставок — ещё 10, 20 и 30 XP. Всего до 300 XP за сутки UTC.",color=Color.LightGray,fontSize=13.sp)
             Text(milestones.mapIndexed { i,v -> "L"+(i+1)+" · "+v+" XP" }.joinToString("   /   "),color=White,fontSize=12.sp)

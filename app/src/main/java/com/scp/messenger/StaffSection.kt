@@ -15,7 +15,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
 
 @Composable internal fun RequestDesk(uid:String){
     var kind by remember{mutableStateOf("")}
-    Row {TextButton(onClick={kind="report"}){Text("Жалоба")};TextButton(onClick={kind="o5"}){Text("Запрос O5")}}
+    Row {TextButton(onClick={kind="report"}){Text(tr("Жалоба"))};TextButton(onClick={kind="o5"}){Text(tr("Запрос O5"))}}
     if(kind!="")AlertDialog(onDismissRequest={kind=""},title={Text(if(kind=="report")"Жалоба" else "Запрос Совету O5")},
         text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text("Закрыть")}})
 }

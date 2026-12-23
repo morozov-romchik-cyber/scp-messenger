@@ -35,7 +35,7 @@ internal object Sync258{
         return
     }
     var show by remember(uid){mutableStateOf(false)}
-    TextButton(onClick={show=!show}){Text("Синхронизация устройств")}
+    TextButton(onClick={show=!show}){Text(tr("Синхронизация устройств"))}
     if(!show)return
     val contacts=remember(uid){TrustedPeers(ctx,uid).list()}
     var selected by remember{mutableStateOf<TrustedPeer?>(null)}

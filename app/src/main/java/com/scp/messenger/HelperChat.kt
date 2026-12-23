@@ -39,7 +39,7 @@ import org.json.JSONObject
             busy=false
         }
     }
-    OutlinedButton(onClick={open=!open;if(open && !busy)load("mycode")},modifier=Modifier.fillMaxWidth()){Text("Мой инвайт-код  "+if(open)"▲" else "▼")}
+    OutlinedButton(onClick={open=!open;if(open && !busy)load("mycode")},modifier=Modifier.fillMaxWidth()){Text(tr("Мой инвайт-код")+"  "+if(open)"▲" else "▼")}
     if(open){
         Text("Передайте код владельцу канала. Приглашение появится в SCP-Helper.")
         if(code!="")Text(if(unlimited)"По вашей должности код можно менять без ограничений." else "Смена кода доступна раз в 24 часа.")

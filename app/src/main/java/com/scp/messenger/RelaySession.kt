@@ -46,7 +46,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         else if(own && row.has("recipientCredits"))credits260.value=row.getLong("recipientCredits")
     }
     val helperRewards=MutableStateFlow(0 to "")
-    val myPremium994=MutableStateFlow(0L to 0)
+    val myPremium994=MutableStateFlow(access(app,uid).getLong("premiumEnd",0L) to 0)
     val invites=MutableStateFlow(0 to "")
     val bans=MutableStateFlow<Map<String,Long>>(emptyMap())
     val expelled=MutableStateFlow(0L)
@@ -79,9 +79,14 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         profileRequest.set(peer)
         wake.trySend(Unit)
     }
+    private var videoHold=false
+    @Synchronized fun holdVideo(enabled:Boolean){
+        videoHold=enabled
+        hold(true,ui)
+    }
     @Synchronized fun hold(foreground: Boolean, enabled: Boolean) {
         if (foreground) ui=enabled else service=enabled
-        if (!ui && !service) {
+        if (!ui && !service && !videoHold) {
             worker?.cancel()
             worker=null
         } else if (worker?.isActive != true && scope.isActive) {

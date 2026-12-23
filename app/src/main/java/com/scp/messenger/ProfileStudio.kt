@@ -72,7 +72,7 @@ internal data class Showcase(val status:String="",val rim:Int=0,val sample:Strin
     if(card.status.isNotBlank()||card.emoji.isNotEmpty())Text(listOf(card.emoji,card.status).filter{it.isNotEmpty()}.joinToString("  "),fontSize=16.sp)
     if(card.serial>0)Text("SCP-"+card.serial.toString().padStart(6,'0')+" · "+divisions[card.division],color=uniforms[card.uniform])
     if(card.birthday.isNotEmpty())Text("День рождения · "+card.birthday,color=Color.White)
-    if(card.joined>0)Text("В Фонде с "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
+    if(card.joined>0)Text(tr("В Фонде с")+" "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
     else Text("Дата регистрации неизвестна",fontSize=12.sp,color=Color.Gray)
     if(card.earned>0){
         Text("ВИТРИНА ДОСТИЖЕНИЙ",fontSize=11.sp,color=Color.LightGray)
@@ -125,9 +125,9 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
             }
         }
     }
-    OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={open=!open}){Text(if(open)"Свернуть оформление" else "Оформление и статус")}
+    OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={open=!open}){Text(if(open)tr("Свернуть оформление") else tr("Оформление и статус"))}
     var guide by remember{mutableStateOf(false)}
-    TextButton(onClick={guide=true}){Text("Как оформить профиль и получить рамки")}
+    TextButton(onClick={guide=true}){Text(tr("Как оформить профиль и получить рамки"))}
     if(guide)AlertDialog(onDismissRequest={guide=false},title={Text("Профили 2.0")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text("1. Откройте «Оформление и статус». Нажмите эмодзи для установки, повторно — для сброса. Введите текст и нажмите «Сохранить статус».")

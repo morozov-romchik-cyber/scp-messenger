@@ -1,5 +1,7 @@
 package com.scp.messenger
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,16 +20,17 @@ internal fun LanguageSettings() {
     var open by remember{mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().background(Color(0xFF111111),RoundedCornerShape(12.dp)).border(1.dp,Color(0xFF444444),RoundedCornerShape(12.dp)).padding(14.dp)) {
         Text(tr("Язык приложения"),fontWeight=FontWeight.Bold,color=Color.White)
-        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text(UiLanguage.choices[UiLanguage.current].orEmpty())}
+        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text((if(UiLanguage.preference=="auto")tr("Как на устройстве")+" · " else "")+UiLanguage.choices[UiLanguage.current].orEmpty())}
     }
     if(open) AlertDialog(onDismissRequest={open=false},title={Text(tr("Язык приложения"))},text={
-        Column {
-            UiLanguage.choices.forEach{(code,label)->
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            (linkedMapOf("auto" to tr("Как на устройстве"))+UiLanguage.choices).forEach{(code,label)->
                 Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                    RadioButton(selected=UiLanguage.current==code,onClick={UiLanguage.select(context.applicationContext,code);open=false})
+                    RadioButton(selected=UiLanguage.preference==code,onClick={UiLanguage.select(context.applicationContext,code);open=false})
                     TextButton(onClick={UiLanguage.select(context.applicationContext,code);open=false}){Text(label)}
                 }
             }
         }
     },confirmButton={TextButton(onClick={open=false}){Text(tr("Закрыть"))}})
 }
+
