@@ -64,7 +64,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
     }
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
-    internal fun queuedCount(peer:String)=readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{it.moveToFirst();it.getInt(0)}
+    internal val relayAccepted=app.getSharedPreferences("relay_accepted_"+accountKey,Context.MODE_PRIVATE)
+    internal fun queuedCount(peer:String,accepted:Set<String>)=readableDatabase.rawQuery("SELECT id FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{cursor->
+        var count=0
+        while(cursor.moveToNext())if(cursor.getString(0) !in accepted)count++
+        count
+    }
     internal fun syncPremium(end:Long){
         val p=privacy?:return
         if(p.getLong("premiumEnd",0)!=end)p.edit().putLong("premiumEnd",end).apply()

@@ -670,5 +670,82 @@
   "Das goldene ✦ PREMIUM steht wieder unter der Freigabestufe. Die Sprache kann dem Gerät folgen.",
   "Le badge doré ✦ PREMIUM revient sous le niveau d’accès. La langue peut suivre celle de l’appareil.",
   "La insignia dorada ✦ PREMIUM vuelve bajo el nivel de acceso. El idioma puede seguir al del dispositivo."
+ ],
+ "Быстрый старт": [
+  "Quick start",
+  "快速开始",
+  "Schnellstart",
+  "Démarrage rapide",
+  "Inicio rápido"
+ ],
+ "Принято сервером": [
+  "Accepted by server",
+  "服务器已接收",
+  "Vom Server angenommen",
+  "Accepté par le serveur",
+  "Aceptado por el servidor"
+ ],
+ "Доставлено": [
+  "Delivered",
+  "已送达",
+  "Zugestellt",
+  "Distribué",
+  "Entregado"
+ ],
+ "Прочитано": [
+  "Read",
+  "已读",
+  "Gelesen",
+  "Lu",
+  "Leído"
+ ],
+ "Описание файла": [
+  "File details",
+  "文件信息",
+  "Dateiinfo",
+  "Infos du fichier",
+  "Datos del archivo"
+ ],
+ "Отправка описания": [
+  "Sending file details",
+  "正在发送文件信息",
+  "Dateiinfo wird gesendet",
+  "Envoi des infos",
+  "Enviando datos del archivo"
+ ],
+ "В очереди": [
+  "Queued",
+  "排队中",
+  "Warteschlange",
+  "En attente",
+  "En cola"
+ ],
+ "Повторить": [
+  "Retry",
+  "重试",
+  "Erneut versuchen",
+  "Réessayer",
+  "Reintentar"
+ ],
+ "Быстрый показ и доставка сообщений": [
+  "Quick sharing and message delivery",
+  "快速共享与消息送达",
+  "Schnellstart und Zustellung",
+  "Partage rapide et remise des messages",
+  "Inicio rápido y entrega de mensajes"
+ ],
+ "Быстрый старт демонстрации запрашивает 1080p и 120 FPS. Фактическое качество зависит от устройства и сети.": [
+  "Quick start requests 1080p at 120 FPS. Actual quality depends on your device and network.",
+  "快速共享请求 1080p 和 120 FPS。实际画质取决于设备和网络。",
+  "Der Schnellstart fordert 1080p mit 120 FPS an. Die Qualität hängt von Gerät und Netzwerk ab.",
+  "Le démarrage rapide demande 1080p à 120 FPS. La qualité dépend de l’appareil et du réseau.",
+  "El inicio rápido solicita 1080p a 120 FPS. La calidad depende del dispositivo y la red."
+ ],
+ "✓ — сервер принял сообщение или описание файла. ✓✓ — устройство собеседника подтвердило получение. Загрузка самого файла выполняется отдельно.": [
+  "✓ Server accepted the message or file details. ✓✓ Recipient device confirmed receipt. Files download separately.",
+  "✓ 服务器已接收消息或文件信息。✓✓ 对方设备已确认收到。文件需另行下载。",
+  "✓ Nachricht oder Dateiinfo vom Server angenommen. ✓✓ Empfang vom Zielgerät bestätigt. Dateien werden separat geladen.",
+  "✓ Message ou infos du fichier acceptés par le serveur. ✓✓ Réception confirmée par l’appareil du destinataire. Téléchargement séparé du fichier.",
+  "✓ El servidor aceptó el mensaje o los datos del archivo. ✓✓ El dispositivo confirmó la recepción. El archivo se descarga aparte."
  ]
 }

@@ -49,7 +49,7 @@ import kotlin.math.*
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun RoundTile(store:LocalStore,item:LocalMessage,active:Boolean,selected:Boolean,
+@Composable internal fun RoundTile(store:LocalStore,item:LocalMessage,accepted:Boolean,active:Boolean,selected:Boolean,
     anchor:(Rect?)->Unit,tap:()->Unit,hold:()->Unit){
     val ctx=LocalContext.current
     val deleted=item.state in setOf("file_deleted","file_delete_pending","revoked")
@@ -77,8 +77,8 @@ import kotlin.math.*
             Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),color=Color.White,fontSize=11.sp)
             if(item.outgoing && item.state in setOf("pending","delivered","read")){
                 Spacer(Modifier.width(4.dp))
-                Icon(when(item.state){"read"->Icons.Default.DoneAll;"delivered"->Icons.Default.Done;else->Icons.Default.Schedule},
-                    when(item.state){"read"->"Просмотрено";"delivered"->"Доставлено";else->"В очереди"},
+                Icon(when{item.state!="pending"->Icons.Default.DoneAll;accepted->Icons.Default.Done;else->Icons.Default.Schedule},
+                    tr(when{item.state=="read"->"Прочитано";item.state=="delivered"->"Доставлено";accepted->"Принято сервером";else->"В очереди"}),
                     Modifier.size(16.dp),tint=if(item.state=="read")Color(0xff54adff) else Color.White)
             }
             listOfNotNull(item.reaction,item.peerReaction).forEach{Text(" "+it,fontSize=11.sp)}

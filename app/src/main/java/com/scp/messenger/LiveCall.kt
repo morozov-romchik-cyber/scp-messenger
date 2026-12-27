@@ -210,9 +210,9 @@ internal object LiveCall {
         val m=appContext?.resources?.displayMetrics?:return
         val (w,h)=q.size(m.widthPixels,m.heightPixels)
         runCatching{
-            cap.changeCaptureFormat(w,h,q.fps)
+            cap.changeCaptureFormat(w,h,q.captureFps)
             adaptive997?.stop()
-            adaptive997=Stream997(w,h,q.fps,requireNotNull(screenSource),screenSender996,cameraSender997,q.fast)
+            adaptive997=Stream997(w,h,q.captureFps,requireNotNull(screenSource),screenSender996,cameraSender997,q.fast)
             adaptive997?.start()
             quality996=q
             sent996=""
@@ -235,10 +235,10 @@ internal object LiveCall {
             val m=app.resources.displayMetrics
             val quality=quality996
             val (w,height)=quality.size(m.widthPixels,m.heightPixels)
-            adaptive997=Stream997(w,height,quality.fps,requireNotNull(screenSource),screenSender996,cameraSender997,quality.fast)
+            adaptive997=Stream997(w,height,quality.captureFps,requireNotNull(screenSource),screenSender996,cameraSender997,quality.fast)
             adaptive997?.start()
-            connection?.setBitrate(null,null,32000000)
-            cap.startCapture(w,height,quality.fps)
+            connection?.setBitrate(null,if(quality.captureFps>=120)3500000 else null,32000000)
+            cap.startCapture(w,height,quality.captureFps)
             screenTrack?.setEnabled(true)
             sharing=true
             playback(cap)

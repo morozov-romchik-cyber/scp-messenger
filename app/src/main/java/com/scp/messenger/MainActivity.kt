@@ -1077,10 +1077,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(real)({LiveCall.dial(chat.id,chat.name,true)}) else null,true)
                     }
                 }
-                val queued by produceState(0,chat.id,historyRevision){
-                    value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id)}.getOrDefault(0)}
+                val queued by produceState(0,chat.id,historyRevision,onRelay){
+                    value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id,onRelay)}.getOrDefault(0)}
                 }
-                if(queued>0)Text("В очереди · $queued   /   Повторить",Modifier.fillMaxWidth().clickable{session.wake.trySend(Unit)}.padding(8.dp),color=Muted,fontSize=12.sp)
+                if(queued>0)Text(tr("В очереди")+" · $queued   /   "+tr("Повторить"),Modifier.fillMaxWidth().clickable{session.wake.trySend(Unit)}.padding(8.dp),color=Muted,fontSize=12.sp)
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"
@@ -1169,7 +1169,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         QuickReply(item.id,selectionIds.isEmpty() && editingItem==null && item.kind!="call",{replyItem=item}){
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
                         else if(item.kind=="file" && !item.linked && item.body.matches(Regex("round-[0-9]+[.]mp4"))){
-                            RoundTile(store,item,roundItem?.id==item.id && roundItem?.peer==chat.id && roundBytes!=null && selectedChat?.id==chat.id,
+                            RoundTile(store,item,item.id in onRelay,roundItem?.id==item.id && roundItem?.peer==chat.id && roundBytes!=null && selectedChat?.id==chat.id,
                                 item.id in selectionIds,{rect->if(roundItem?.id==item.id){roundAnchor=rect;roundScroll=listState}},
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else if(item.state !in setOf("file_deleted","file_delete_pending","revoked","download_requested"))openOrExport(item)},
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item})
@@ -1477,7 +1477,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
                 message.replyTo?.let{target->Text("↩ "+message.replyPreview.orEmpty(),Modifier.widthIn(max=170.dp).background(Panel).clickable{onReplyJump(target)},color=White,maxLines=1)}
                 if(art.sticker)Text(art.text,fontSize=86.sp,lineHeight=100.sp) else StickerArt(art.text,156)
                 val time=java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(message.createdAt))
-                Text(listOfNotNull(message.reaction,message.peerReaction,time).joinToString(" ")+(if(!mine)"" else when(message.state){"pending"->" ◷";"read"->" ✓✓";else->" ✓"}),Modifier.background(Color(0x99000000),RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=2.dp),fontSize=11.sp,color=White)
+                Text(listOfNotNull(message.reaction,message.peerReaction,time).joinToString(" ")+(if(!mine)"" else when(message.state){"pending"->if(queuedOnServer)" ✓" else " ◷";"read","delivered"->" ✓✓";else->""}),Modifier.background(Color(0x99000000),RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=2.dp),fontSize=11.sp,color=White)
             }
         }
         return
@@ -1547,11 +1547,14 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
                 if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
                     if (message.state == "pending" && queuedOnServer) {
-                        Text("На сервере", color = Color.DarkGray, fontSize = 10.sp)
+                        val offer=message.kind=="file" && !message.isRoundClip() &&
+                            (message.linked || message.size !in 1L..InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))
+                        if(offer)Text(tr("Описание файла"),color=Color.DarkGray,fontSize=10.sp)
+                        Icon(Icons.Default.Done,tr("Принято сервером"),tint=Color.DarkGray,modifier=Modifier.size(14.dp))
                     } else if (message.state == "pending" && message.kind == "file" &&
                         !message.isRoundClip() && (message.linked || message.size > InternetTransport.MAX_VOICE || !message.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
-                        Text("Отправка описания", color = Color.DarkGray, fontSize = 10.sp)
-                    } else Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.Done; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> "Прочитано"; "delivered" -> "Отправлено"; "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
+                        Text(tr("Отправка описания"), color = Color.DarkGray, fontSize = 10.sp)
+                    } else Icon(when (message.state) { "read" -> Icons.Default.DoneAll; "delivered" -> Icons.Default.DoneAll; "source_unavailable" -> Icons.Default.ErrorOutline; else -> Icons.Default.Schedule }, contentDescription = when (message.state) { "read" -> tr("Прочитано"); "delivered" -> tr("Доставлено"); "source_unavailable" -> "Оригинал недоступен"; else -> tr("В очереди") }, tint = if (message.state == "read") Color(0xFF168BFF) else Color.DarkGray, modifier = Modifier.size(14.dp))
                 }
             }
         }

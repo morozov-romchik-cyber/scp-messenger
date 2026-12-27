@@ -61,7 +61,17 @@ internal class InternetTransport(
     var sleepMs = 0L
         private set
     fun acceptedIds(): Set<String> = submitted.keys.toSet()
-    private val submitted=mutableMapOf<String,Long>()
+    // Rebuild monotonic retry timestamps across restarts, without treating relay acceptance as a peer receipt.
+    private val submitted=mutableMapOf<String,Long>().apply {
+        val now=System.currentTimeMillis()
+        val elapsed=clock()
+        val cleanup=store.relayAccepted.edit()
+        for((id,time) in store.relayAccepted.all){
+            val age=now-(time as? Long ?: 0L)
+            if(age in 0L..86400000L)put(id,elapsed-age) else cleanup.remove(id)
+        }
+        cleanup.apply()
+    }
     var networkName = username
         private set
     var warning: String? = null
@@ -245,13 +255,14 @@ internal class InternetTransport(
         ready=true
     }
     private val directPending=mutableMapOf<String,Long>()
-    private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
+    private fun sendEnvelope(peer:String,id:String,body:JSONObject,onDirect:()->Unit={}):Boolean{
         val encrypted=encrypt(peer,id,body)
         val pipe=LiveCall.pipe
         if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
             (LiveCall.direct || body.getString("kind") in setOf("text","control","receipt")) && id !in directPending) {
             val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
             if(runCatching{pipe.send(bytes)}.getOrDefault(false)) {
+                onDirect()
                 if(body.getString("kind") in setOf("text","offer","control","fanout","voice")) directPending[id]=clock()
                 return true
             }
@@ -481,7 +492,8 @@ internal class InternetTransport(
                 store.acknowledge(sender,target)
                 directPending.remove(target)
                 submitted.remove(target)
-                if (store.clipProgress.contains(target)) store.clipProgress.edit().remove(target).apply()
+                store.relayAccepted.edit().remove(target).apply()
+                if (store.clipProgress.contains(target)) store.clipProgress.edit().remove(target).remove("pipe:"+target).apply()
             }
             "clip" -> {
                 val target = UUID.fromString(payload.getString("target")).toString()
@@ -711,7 +723,7 @@ internal class InternetTransport(
             val item = store.relayPending(peer.id).asSequence()
                 .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
                 .filter { LiveCall.pipe==null || now - (directPending[it.id] ?: -300000L) > 3000L }
-                .filter { now - (submitted[it.id] ?: -300000L) > 60000L }
+                .filter { submitted[it.id]?.let { stamp -> now-stamp > (if(peer.id in onlinePeers)60000L else 900000L) } ?: true }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
                     .thenBy { it.isRoundClip() }
@@ -728,9 +740,17 @@ internal class InternetTransport(
                     val part = JSONObject().put("kind","clip").put("target",item.id).put("body",item.body)
                         .put("index",index).put("size",item.size).put("time",item.createdAt)
                         .put("block",Base64.getUrlEncoder().encodeToString(block)).put("username",networkName)
-                    sendEnvelope(peer.id,clipId(item.id,index),part)
+                    val viaPipe="pipe:"+item.id
+                    var directClip=store.clipProgress.getBoolean(viaPipe,false)
+                    sendEnvelope(peer.id,clipId(item.id,index),part){directClip=true}
                     complete = index+1 == count
-                    store.clipProgress.edit().putInt(item.id,index+1).apply()
+                    val progress=store.clipProgress.edit()
+                    if(complete && directClip){
+                        // The relay did not receive every block. Wait for the peer, then retry from block zero.
+                        directPending[item.id]=now
+                        progress.remove(item.id).remove(viaPipe)
+                    }else progress.putInt(item.id,index+1).putBoolean(viaPipe,directClip)
+                    progress.apply()
                     peerStatuses = peerStatuses + (peer.id to "Видео: "+((index+1)*100/count)+"%")
                     return@runCatching true
                 }
@@ -747,7 +767,12 @@ internal class InternetTransport(
             if(attempt.getOrDefault(false)) {
                 if (complete) peerStatuses = peerStatuses - peer.id
                 lastSentPeer = peer.id
-                if (complete && item.id !in directPending) submitted[item.id]=now
+                if (complete && item.id !in directPending) {
+                    submitted[item.id]=clock()
+                    if(item.kind=="text" || item.kind=="file"){
+                        store.relayAccepted.edit().putLong(item.id,System.currentTimeMillis()).apply()
+                    }
+                }
                 if (item.kind == "text" && typed?.first == peer.id) typed=null
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
