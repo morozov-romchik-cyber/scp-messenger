@@ -80,13 +80,20 @@ private fun name995(n:Int)=when(n){
                     }
                 }
             }
-            if(c.stage=="Соединено" || c.sharing){
-                Button(enabled=c.sharing || (c.capable && !c.requesting),modifier=Modifier.fillMaxWidth(),
-                    colors=ButtonDefaults.buttonColors(containerColor=if(c.sharing)Color(0xff942432) else Color(0xff17664d)),
-                    onClick={if(c.sharing)c.stopShare() else request995(context)}){
-                    Icon(Icons.Default.ScreenShare,null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr(if(c.sharing)"Остановить показ" else if(c.capable)"Демонстрировать экран" else "Показ недоступен"))
+            var configuring by remember(c.token995){mutableStateOf(false)}
+            if(configuring)QualityPicker996({configuring=false}){ quality->
+                configuring=false
+                c.quality996=quality
+                request995(context)
+            }
+            Button(enabled=c.sharing || !c.requesting,modifier=Modifier.fillMaxWidth(),
+                colors=ButtonDefaults.buttonColors(containerColor=if(c.sharing)Color(0xff942432) else Color(0xff17664d)),
+                onClick={if(c.sharing)c.stopShare() else configuring=true}){
+                Icon(if(c.sharing)Icons.Default.StopScreenShare else Icons.Default.ScreenShare,null)
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(tr(if(c.sharing)"Остановить показ" else "Демонстрировать экран"))
+                    if(c.sharing)Text(c.sent996.ifBlank{"≤ "+c.quality996.label},fontSize=11.sp)
                 }
             }
             Row(Modifier.fillMaxWidth().background(panel995,RoundedCornerShape(24.dp)).padding(vertical=6.dp),

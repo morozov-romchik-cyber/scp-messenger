@@ -88,6 +88,10 @@ internal object LiveCall {
     private var display:ScreenCapturerAndroid?=null
     private var helper995:SurfaceTextureHelper?=null
     private var screenSource:VideoSource?=null
+    private var screenSender996:RtpSender?=null
+    var quality996 by mutableStateOf(Quality996())
+    var sent996 by mutableStateOf("")
+        private set
     private var screenTrack by mutableStateOf<VideoTrack?>(null)
     private var remoteScreen by mutableStateOf<VideoTrack?>(null)
     private var seq=0L
@@ -142,8 +146,16 @@ internal object LiveCall {
             display=cap
             cap.initialize(h,app,requireNotNull(screenSource).capturerObserver)
             val m=app.resources.displayMetrics
-            val k=minOf(1f,1280f/maxOf(m.widthPixels,m.heightPixels))
-            cap.startCapture((m.widthPixels*k).toInt()/2*2,(m.heightPixels*k).toInt()/2*2,15)
+            val quality=quality996
+            val (w,height)=quality.size(m.widthPixels,m.heightPixels)
+            // ScreenCapturerAndroid ignores its FPS argument. Limit frames at the source too.
+            requireNotNull(screenSource).adaptOutputFormat(w,height,quality.fps)
+            screenSender996?.let { sender->
+                val params=sender.parameters
+                params.encodings.forEach { it.maxFramerate=quality.fps }
+                sender.setParameters(params)
+            }
+            cap.startCapture(w,height,quality.fps)
             screenTrack?.setEnabled(true)
             sharing=true
             signal("screen995",(++seq).toString())
@@ -161,6 +173,7 @@ internal object LiveCall {
         screenTrack?.setEnabled(false)
         if(sharing)signal("screen995",(-(++seq)).toString())
         sharing=false
+        sent996=""
         if(focus==3)choose(0)
         val cap=display
         display=null
@@ -195,8 +208,19 @@ internal object LiveCall {
                 .sumOf{(it.members["bytesReceived"] as? Number)?.toLong()?:0L}
             val audio=received("audio")
             val frames=received("video")
+            val screen=report.statsMap.values.firstOrNull { stat->
+                stat.type=="outbound-rtp" && (stat.members["mediaSourceId"] as? String)?.let { key->
+                    report.statsMap[key]?.members?.get("trackIdentifier")=="scp-screen"
+                }==true
+            }?.members
+            val width=screen?.get("frameWidth") as? Number
+            val height=screen?.get("frameHeight") as? Number
+            val fps=screen?.get("framesPerSecond") as? Number
+            val sent=if(width!=null && height!=null && fps!=null)
+                "↑ ${width.toInt()}×${height.toInt()} · ${fps.toInt()} FPS" else ""
             main.post{
                 if(id==token){
+                    sent996=if(sharing)sent else ""
                     reception=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" с • Получено • звук "+audio/1024+" КБ"+(if(video)" • видео "+frames/1024+" КБ" else "")
                     main.postDelayed({monitor(token)},2000)
                 }
@@ -444,7 +468,7 @@ internal object LiveCall {
                     val extra=engine.createVideoTrack("scp-screen",screen)
                     screenTrack=extra
                     extra.setEnabled(false)
-                    pc.addTrack(extra,listOf("scp-screen"))
+                    screenSender996=pc.addTrack(extra,listOf("scp-screen"))
                 }
                 app.startForegroundService(android.content.Intent(app,CallService995::class.java).putExtra("token",token))
             }
@@ -498,6 +522,7 @@ internal object LiveCall {
         cameraOn=false;video=false
         pipe?.dispose();pipe=null;direct=false
         connection?.dispose();connection=null
+        screenSender996=null
         screenTrack?.dispose();screenTrack=null
         screenSource?.dispose();screenSource=null
         cameraTrack?.dispose();cameraTrack=null
