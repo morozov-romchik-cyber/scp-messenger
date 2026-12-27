@@ -49,13 +49,16 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     Toast.makeText(ctx,if(ok)"Сохранено в галерею" else "Не удалось сохранить в галерею",0).show()
 }
 
-@Composable internal fun MessageActionsDialog(item:LocalMessage,uid:String,deck:ChatDeck,onHistory:()->Unit,onFavorite:()->Unit,onSave:()->Unit,onClose:()->Unit,onReply:()->Unit,
+@Composable internal fun MessageActionsDialog(item:LocalMessage,store:LocalStore,uid:String,deck:ChatDeck,onHistory:()->Unit,onFavorite:()->Unit,onSave:()->Unit,onClose:()->Unit,onReply:()->Unit,
     onEdit:()->Unit,onForward:()->Unit,onSelect:()->Unit,onDelete:(Boolean)->Unit,onReact:(String)->Unit){
+    var speech by remember(item.id){mutableStateOf(false)}
+    if(speech){SpeechNote(store,item){speech=false};return}
     val note=item.style6()
     val art=isArt(note.text)||note.sticker
     val body=if(art)"" else styledBody(note.text).text.ifBlank{if(item.kind=="file")item.body else ""}
     CompactActions(uid,body,null,if(item.outgoing)null else item.peer,if(item.visual())onSave else null,onReply,
         if(item.peer!="local-favorites")onFavorite else null,onForward,onClose,if(active246(access(LocalContext.current,uid)))reactions246+LocalStore.REACTIONS else LocalStore.REACTIONS,item.reaction,onReact){
+         if(item.kind=="file" && !item.linked && item.body.matches(Regex("voice-[0-9]+[.]m4a")) && item.state in setOf("saved","pending","delivered"))ActionRow(Icons.Default.Mic,tr("Расшифровать")){speech=true}
         ActionRow(if(item.id in deck.pins)Icons.Default.Close else Icons.Default.PushPin,if(item.id in deck.pins)"Открепить" else "Закрепить"){deck.toggle(item.id);onClose()}
         if(item.revision>0)ActionRow(Icons.Default.History,"История изменений",onHistory)
         if(item.outgoing&&!art)ActionRow(Icons.Default.Edit,"Редактировать",onEdit)
@@ -118,7 +121,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     Row(Modifier.fillMaxWidth().clickable(onClick=run).heightIn(min=42.dp).padding(horizontal=14.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
         Icon(icon,null,Modifier.size(20.dp),tint=Color.LightGray)
         Spacer(Modifier.width(14.dp))
-        Text(label,color=Color.White,fontSize=15.sp)
+        Text(tr(label),color=Color.White,fontSize=15.sp)
     }
 }
 

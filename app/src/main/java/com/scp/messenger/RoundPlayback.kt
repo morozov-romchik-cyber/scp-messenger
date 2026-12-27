@@ -95,6 +95,13 @@ import kotlin.math.*
     val ctx=LocalContext.current
     var alive by remember{mutableStateOf(true)}
     val texture=remember{TextureView(ctx)}
+    var effect by remember{mutableIntStateOf(0)}
+    LaunchedEffect(effect){
+        val m=android.graphics.ColorMatrix()
+        if(effect==1)m.setSaturation(0f)
+        if(effect==2)m.setScale(.45f,1.35f,.55f,1f)
+        texture.setLayerPaint(android.graphics.Paint().apply{colorFilter=android.graphics.ColorMatrixColorFilter(m)})
+    }
     fun crop(){
         if(!ready || player.videoHeight<=0 || player.videoWidth<=0)return
         val ratio=player.videoWidth.toFloat()/player.videoHeight
@@ -157,6 +164,9 @@ import kotlin.math.*
             AndroidView(factory={texture},modifier=Modifier.fillMaxSize())
             Canvas(Modifier.fillMaxSize()){
                 drawArc(Color.White,-90f,360f*progress,false,style=androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+            }
+            IconButton(onClick={effect=(effect+1)%3},modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=4.dp).size(34.dp).background(Color.Black.copy(alpha=.55f),CircleShape)){
+                Icon(Icons.Default.Filter,tr("Фильтр видео"),tint=Color.White)
             }
             if(!playing)Icon(Icons.Default.PlayArrow,"Продолжить",tint=Color.White)
             IconButton(onClick=onClose,modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp).size(36.dp).background(Color.Black.copy(alpha=.5f),CircleShape)){

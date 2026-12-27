@@ -628,7 +628,7 @@ internal object LiveCall {
                     val opt=DataChannel.Init().apply{negotiated=true;this.id=2;ordered=true}
                     videoPipe=pc.createDataChannel("scp-call-997",opt)?.let{ dc->
                         DirectPipe(peer,dc){n->main.post{if(token==id && fastPeer){
-                            if(n<Ink993.BASE)screenState997(n)
+                            if(n>=WatchTogether.BASE)WatchTogether.receive?.invoke(n-WatchTogether.BASE) else if(n<Ink993.BASE)screenState997(n)
                             else {
                                 val raw=n-Ink993.BASE
                                 val i=1-(raw/10000000000000001L).toInt()

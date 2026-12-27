@@ -1326,7 +1326,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     if(burst994.isNotEmpty() && LocalEffects.current)key(burst994){Burst994(burst994){burst994=""}}
     actionItem?.let { item ->
-        MessageActionsDialog(item,session.uid,deck,onHistory={actionItem=null;previous=item},onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
+        MessageActionsDialog(item,store,session.uid,deck,onHistory={actionItem=null;previous=item},onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
             actionItem=null
             if(item.state in setOf("offered","download_unavailable","download_requested"))openOrExport(item)
             else if(android.os.Build.VERSION.SDK_INT<29){exportTarget=item;exportPicker.launch(item.body)}

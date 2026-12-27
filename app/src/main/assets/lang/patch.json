@@ -784,10 +784,10 @@
   "Borrar"
  ],
  "Готово": [
-  "Done",
-  "完成",
-  "Fertig",
-  "Terminé",
+  "Ready",
+  "就绪",
+  "Bereit",
+  "Prêt",
   "Listo"
  ],
  "Предпочтительный кодек": [
@@ -1146,5 +1146,82 @@
   "Kein Browser",
   "Aucun navigateur",
   "Sin navegador"
+ ],
+ "Совместный просмотр и голосовые сообщения": [
+  "Watch together and voice notes",
+  "一起观看与语音消息",
+  "Gemeinsam schauen und Sprachnachrichten",
+  "Visionnage partagé et messages vocaux",
+  "Reproducción conjunta y notas de voz"
+ ],
+ "В личном видеозвонке откройте значок кино и выберите один и тот же файл на обоих устройствах. Пауза и перемотка синхронизируются.": [
+  "In a video call, tap the movie icon and select the same file on both devices. Pause and seek together.",
+  "在双人视频通话中，点按电影图标，在两部设备上选择同一文件。暂停和跳转会同步。",
+  "Im Videoanruf auf das Filmsymbol tippen und auf beiden Geräten dieselbe Datei wählen. Pause und Spulen werden synchronisiert.",
+  "Pendant un appel vidéo, touchez le symbole du film et choisissez le même fichier sur les deux appareils. La pause et le déplacement sont synchronisés.",
+  "En una videollamada, pulsa el icono de película y elige el mismo archivo en ambos dispositivos. Se sincronizan la pausa y los saltos."
+ ],
+ "Локальная расшифровка коротких голосовых на совместимых устройствах и фильтры при просмотре кружков.": [
+  "On-device transcription of short voice notes on supported devices and playback filters for video notes.",
+  "支持的设备可在本地转写短语音，播放视频消息时可使用滤镜。",
+  "Lokale Transkription kurzer Sprachnachrichten auf unterstützten Geräten und Wiedergabefilter für Videonachrichten.",
+  "Transcription locale de courts messages vocaux sur les appareils compatibles et filtres de lecture pour les messages vidéo.",
+  "Transcripción local de notas de voz cortas en dispositivos compatibles y filtros de reproducción para notas de vídeo."
+ ],
+ "Совместный просмотр": [
+  "Watch together",
+  "一起观看",
+  "Gemeinsam schauen",
+  "Regarder ensemble",
+  "Ver juntos"
+ ],
+ "Оба участника должны выбрать одинаковое видео. Сверяем длительность.": [
+  "Both participants must choose the same video. Checking duration.",
+  "双方需选择同一视频。正在核对时长。",
+  "Beide müssen dasselbe Video auswählen. Die Dauer wird verglichen.",
+  "Choisissez tous les deux la même vidéo. Vérification de la durée.",
+  "Ambos deben elegir el mismo vídeo. Comprobando la duración."
+ ],
+ "Выбрать видео": [
+  "Choose video",
+  "选择视频",
+  "Video auswählen",
+  "Choisir une vidéo",
+  "Elegir vídeo"
+ ],
+ "Ошибка видео": [
+  "Video error",
+  "视频错误",
+  "Videofehler",
+  "Erreur vidéo",
+  "Error de vídeo"
+ ],
+ "Расшифровать": [
+  "Transcribe",
+  "转写",
+  "Transkribieren",
+  "Transcrire",
+  "Transcribir"
+ ],
+ "Не удалось распознать речь. Проверьте языковой пакет и разрешения.": [
+  "Transcription failed. Check the language pack and permissions.",
+  "转写失败。请检查语言包和权限。",
+  "Transkription fehlgeschlagen. Sprachpaket und Berechtigungen prüfen.",
+  "Échec de la transcription. Vérifiez le pack de langue et les autorisations.",
+  "Error de transcripción. Revisa el paquete de idioma y los permisos."
+ ],
+ "До 60 секунд. Нужен локальный распознаватель Android 13+ и доступ к микрофону. Некоторые устройства могут использовать микрофон вместо файла.": [
+  "Up to 60 seconds. Requires Android 13+ on-device recognition and microphone access. Some devices may use the microphone instead of the file.",
+  "最长 60 秒。需要 Android 13 及以上版本的本地识别和麦克风权限。部分设备可能使用麦克风而非文件。",
+  "Bis zu 60 Sekunden. Erfordert lokale Erkennung ab Android 13 und Mikrofonzugriff. Manche Geräte nutzen eventuell das Mikrofon statt der Datei.",
+  "60 secondes maximum. Reconnaissance locale sous Android 13+ et accès au micro requis. Certains appareils peuvent utiliser le micro au lieu du fichier.",
+  "Hasta 60 segundos. Requiere reconocimiento local de Android 13+ y acceso al micrófono. Algunos dispositivos pueden usar el micrófono en lugar del archivo."
+ ],
+ "Фильтр видео": [
+  "Video filter",
+  "视频滤镜",
+  "Videofilter",
+  "Filtre vidéo",
+  "Filtro de vídeo"
  ]
 }

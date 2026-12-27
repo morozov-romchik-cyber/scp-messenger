@@ -61,11 +61,13 @@ private fun name995(n:Int)=when(n){
     val c=LiveCall
     val room=c.room999
     var configuring by remember(c.token995){mutableStateOf(false)}
+    var watch by remember(c.token995){mutableStateOf(false)}
     var audio by remember(c.token995){mutableStateOf(false)}
     var full by remember(c.token995,c.focus){mutableStateOf(false)}
     Dialog(onDismissRequest={if(full)full=false else c.minimized=true},
         properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         val view=androidx.compose.ui.platform.LocalView.current
+        if(watch)WatchDialog{watch=false}
         DisposableEffect(full,view){
             val window=(view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             val bars=androidx.core.view.WindowInsetsCompat.Type.systemBars()
@@ -84,6 +86,7 @@ private fun name995(n:Int)=when(n){
                     Text((room?.let{it.count.toString()+"/10  "}?:"")+name995(c.focus),color=Color.White,maxLines=1)
                     Text(if(c.focus==2 && c.receivedSize998.isNotBlank())c.receivedSize998 else if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=12.sp,color=mint995,maxLines=1)
                 }
+                if(room==null && c.pipe!=null)Tool995(Icons.Default.Movie,"Совместный просмотр"){watch=true}
                 Tool995(Icons.Default.Tune,"Звук и статистика"){audio=true}
                 if(c.sharing)Tool995(Icons.Default.Settings,"Разрешение"){configuring=true}
                 Tool995(Icons.Default.ZoomIn,"Масштаб"){c.resize(if(c.zoom>=3f)1f else c.zoom+0.5f)}
