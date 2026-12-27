@@ -13,6 +13,7 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
     private val peers=room.members.filter{it!=me && it in names && it !in room.rules.muted}
     private val links=mutableStateMapOf<String,Link>()
     private val sessions=mutableMapOf<String,String>()
+    private val retries=mutableMapOf<String,Int>()
     private val retired=mutableSetOf<String>()
     private lateinit var factory:PeerConnectionFactory
     private lateinit var local:List<MediaStreamTrack>
@@ -44,10 +45,15 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
             val last=sessions[sender]
             if(last!=from){
                 if(last!=null){retired+=last;drop(sender)}
+                retries.remove(sender)
                 sessions[sender]=from
             }
             if(type=="hello")send(sender,"here")
             if(me<sender && links[sender]==null)open(sender,null)
+            else if(me<sender && links[sender]?.online==true && type=="hello"){
+                drop(sender)
+                open(sender,null)
+            }
             return
         }
         if(sessions[sender]!=from)return
@@ -68,6 +74,16 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
         val link=Link(peer,4+2*peers.indexOf(peer))
         links[peer]=link
         runCatching{link.connect(sdp)}.onFailure{drop(peer)}
+    }
+    private fun retry(peer:String){
+        drop(peer)
+        val epochThen=sessions[peer]?:return
+        val n=retries.getOrDefault(peer,0)
+        if(n>=2)return
+        retries[peer]=n+1
+        main.postDelayed({
+            if(active && sessions[peer]==epochThen && links[peer]==null)send(peer,"hello")
+        },1500L*(n+1))
     }
     private fun drop(peer:String){
         val l=links.remove(peer)?:return
@@ -152,13 +168,14 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
                     later{
                         if(s==PeerConnection.PeerConnectionState.CONNECTED && !online){
                             online=true
+                            retries.remove(peer)
                             if(LiveCall.focus==1 && count==2)LiveCall.choose(index)
                             if(LiveCall.sharing)send(peer,"screen","1")
                             levels()
                         }
                         if(s==PeerConnection.PeerConnectionState.DISCONNECTED || s==PeerConnection.PeerConnectionState.FAILED){
                             online=false
-                            later(7000){if(!online){drop(peer);send(peer,"hello")}}
+                            later(7000){if(!online)retry(peer)}
                         }
                     }
                 }
@@ -167,7 +184,7 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
             local.forEach{track->engine.addTrack(track,listOf(if(track.id()=="scp-screen")"scp-screen" else "scp"))}
             if(offer==null)engine.createOffer(obs(),MediaConstraints())
             else engine.setRemoteDescription(obs{bind();engine.createAnswer(obs(),MediaConstraints())},SessionDescription(SessionDescription.Type.OFFER,offer))
-            later(42000){if(!online)drop(peer)}
+            later(42000){if(!online)retry(peer)}
         }
         fun close(){
             listOfNotNull(camera,display).forEach{LiveCall.detach999(it)}

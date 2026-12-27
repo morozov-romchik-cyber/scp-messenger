@@ -70,8 +70,10 @@ internal class Playback999(projection:MediaProjection,private val deliver:(ByteA
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
         .setBufferSizeInBytes(maxOf(5120,AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT))).build()
     fun start(){
-        recorder.startRecording()
-        check(recorder.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+        try{
+            recorder.startRecording()
+            check(recorder.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+        }catch(e:Exception){recorder.release();throw e}
         thread(isDaemon=true,name="SCP-media"){
             try{
                 while(!closed){
@@ -85,7 +87,7 @@ internal class Playback999(projection:MediaProjection,private val deliver:(ByteA
                     ByteBuffer.wrap(packet).putLong(android.os.SystemClock.elapsedRealtimeNanos())
                     if(!closed)deliver(packet)
                 }
-            }finally{recorder.release()}
+            }catch(_:IllegalStateException){closed=true}finally{recorder.release()}
         }
     }
     fun stop(){

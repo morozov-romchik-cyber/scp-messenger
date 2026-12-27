@@ -53,8 +53,9 @@ internal object LiveCall {
         val r=room999?:return
         if(r.uid!=uid)return
         val current=storage.rooms().firstOrNull{it.id==r.room.id}
+        val known=trust.list().map{it.id}.toSet()
         if(current==null || current.members!=r.room.members || current.rules.muted!=r.room.rules.muted ||
-            current.members.any{it!=r.me && trust.isBlocked(it)})
+            current.members.any{it!=r.me && (it !in known || trust.isBlocked(it))})
             main.post{if(room999===r)end()}
     }
     fun roomDial999(r:Room999){
@@ -242,7 +243,7 @@ internal object LiveCall {
             sharing=true
             playback(cap)
             signal("screen995",(++seq).toString())
-            if(focus==3)choose(if(room999!=null)1 else 0)
+            if(focus==3)choose(room999?.windows()?.firstOrNull()?:if(room999!=null)1 else 0)
         }.onFailure{
             stopShare()
             android.widget.Toast.makeText(app,tr("Показ недоступен"),android.widget.Toast.LENGTH_LONG).show()
@@ -261,7 +262,7 @@ internal object LiveCall {
         if(sharing)signal("screen995",(-(++seq)).toString())
         sharing=false
         sent996=""
-        if(focus==3)choose(if(room999!=null)1 else 0)
+        if(focus==3)choose(room999?.windows()?.firstOrNull()?:if(room999!=null)1 else 0)
         val cap=display
         display=null
         runCatching{cap?.stopCapture()}
@@ -353,7 +354,7 @@ internal object LiveCall {
             val receivers=connection?.transceivers.orEmpty()
             for(t in receivers){
                 when(val media=t.receiver.track()){
-                    is AudioTrack->{remoteVoice999=media;media.setEnabled(true);media.setVolume(volume999)}
+                    is AudioTrack->{remoteVoice999=media;media.setEnabled(true);media.setVolume(volume999.toDouble())}
                     is VideoTrack->if(video){
                         media.setEnabled(true)
                         val mid=t.mid
