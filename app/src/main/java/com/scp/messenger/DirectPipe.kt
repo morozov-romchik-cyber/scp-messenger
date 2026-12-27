@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
 
 /** Ordered DTLS stream bound to the peer of the authenticated SDP exchange. */
-internal class DirectPipe(val peer:String,private val channel:DataChannel):DataChannel.Observer {
+internal class DirectPipe(val peer:String,private val channel:DataChannel,private val onScreen:((Long)->Unit)?=null):DataChannel.Observer {
     val inbox=ArrayBlockingQueue<ByteArray>(32)
     private var frame:ByteBuffer?=null
     private var closed=false
@@ -14,6 +14,12 @@ internal class DirectPipe(val peer:String,private val channel:DataChannel):DataC
     override fun onStateChange() { RelaySession.current()?.wake?.trySend(Unit) }
     override fun onMessage(buffer:DataChannel.Buffer) {
         val src=buffer.data
+        // An eight-byte control frame cannot overlap a framed encrypted message.
+        if(onScreen!=null && buffer.binary && src.remaining()==8){
+            val n=src.long
+            if(n in -1000000L..1000000L && n!=0L)onScreen(n)
+            return
+        }
         if(!buffer.binary || src.remaining() !in 9..16392)return
         val length=src.int
         val offset=src.int
@@ -30,8 +36,17 @@ internal class DirectPipe(val peer:String,private val channel:DataChannel):DataC
             if(inbox.offer(target.array())) RelaySession.current()?.wake?.trySend(Unit)
         }
     }
+    @Synchronized fun screen(n:Long){
+        if(!closed && onScreen!=null && channel.state()==DataChannel.State.OPEN){
+            val data=ByteBuffer.allocate(8)
+            data.putLong(n)
+            data.flip()
+            channel.send(DataChannel.Buffer(data,true))
+        }
+    }
     @Synchronized fun send(bytes:ByteArray):Boolean {
         if(closed || bytes.size !in 1..196608 || channel.state()!=DataChannel.State.OPEN || channel.bufferedAmount()>524288L)return false
+        if(onScreen!=null && bytes.size+channel.bufferedAmount()>24576L)return false
         var position=0
         while(position<bytes.size) {
             val size=minOf(16384,bytes.size-position)

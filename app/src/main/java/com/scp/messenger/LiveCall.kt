@@ -32,6 +32,17 @@ internal object LiveCall {
     private var incomingVideo by mutableStateOf<VideoTrack?>(null)
     @Volatile var pipe:DirectPipe?=null
         private set
+    private var videoPipe:DirectPipe?=null
+    private var fastPeer=false
+    private var cameraSender997:RtpSender?=null
+    private var adaptive997:Stream997?=null
+    private fun screenState997(v:Long){
+        if(video && capable && kotlin.math.abs(v)>receivedSeq){
+            receivedSeq=kotlin.math.abs(v)
+            watching=v>0
+            if(watching || focus==2)choose(if(watching)2 else 0)
+        }
+    }
     var direct by mutableStateOf(false)
     var video by mutableStateOf(false)
     var cameraOn by mutableStateOf(false)
@@ -148,13 +159,8 @@ internal object LiveCall {
             val m=app.resources.displayMetrics
             val quality=quality996
             val (w,height)=quality.size(m.widthPixels,m.heightPixels)
-            // ScreenCapturerAndroid ignores its FPS argument. Limit frames at the source too.
-            requireNotNull(screenSource).adaptOutputFormat(w,height,quality.fps)
-            screenSender996?.let { sender->
-                val params=sender.parameters
-                params.encodings.forEach { it.maxFramerate=quality.fps }
-                sender.setParameters(params)
-            }
+            adaptive997=Stream997(w,height,quality.fps,requireNotNull(screenSource),screenSender996,cameraSender997)
+            adaptive997?.start()
             cap.startCapture(w,height,quality.fps)
             screenTrack?.setEnabled(true)
             sharing=true
@@ -170,6 +176,8 @@ internal object LiveCall {
             runCatching{CallService995.active?.show(false)}
             return
         }
+        adaptive997?.stop()
+        adaptive997=null
         screenTrack?.setEnabled(false)
         if(sharing)signal("screen995",(-(++seq)).toString())
         sharing=false
@@ -202,6 +210,7 @@ internal object LiveCall {
         private set
     private fun monitor(token:String){
         if(token!=id || direct || started==0L)return
+        val controller=adaptive997
         connection?.getStats { report->
             val packets=report.statsMap.values.filter{it.type=="inbound-rtp"}
             fun received(kind:String)=packets.filter{it.members["kind"]==kind || it.members["mediaType"]==kind}
@@ -216,13 +225,18 @@ internal object LiveCall {
             val width=screen?.get("frameWidth") as? Number
             val height=screen?.get("frameHeight") as? Number
             val fps=screen?.get("framesPerSecond") as? Number
+            val transport=report.statsMap.values.firstOrNull{it.type=="transport" && it.members["selectedCandidatePairId"]!=null}
+            val pair=(transport?.members?.get("selectedCandidatePairId") as? String)?.let{report.statsMap[it]?.members}
+            val rtt=(pair?.get("currentRoundTripTime") as? Number)?.toDouble()
+            val outgoing=(pair?.get("availableOutgoingBitrate") as? Number)?.toDouble()
             val sent=if(width!=null && height!=null && fps!=null)
                 "↑ ${width.toInt()}×${height.toInt()} · ${fps.toInt()} FPS" else ""
             main.post{
                 if(id==token){
-                    sent996=if(sharing)sent else ""
+                    if(controller!=null && controller===adaptive997 && sharing)controller.sample(screen,rtt,outgoing)
+                    sent996=if(sharing && controller===adaptive997)sent else ""
                     reception=((android.os.SystemClock.elapsedRealtime()-started)/1000).toString()+" с • Получено • звук "+audio/1024+" КБ"+(if(video)" • видео "+frames/1024+" КБ" else "")
-                    main.postDelayed({monitor(token)},2000)
+                    main.postDelayed({monitor(token)},if(sharing)1000L else 2000L)
                 }
             }
         }
@@ -257,8 +271,9 @@ internal object LiveCall {
     }
     fun retry(p:CallPacket) { queue.add(p) }
     private fun signal(event:String,sdp:String="") {
+        if(event=="screen995" && fastPeer)runCatching{videoPipe?.screen(sdp.toLong())}
         queue.add(CallPacket(peer,JSONObject().put("kind","rtc").put("event",event)
-            .put("share995",video).put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
+            .put("pipe997",video && videoPipe!=null).put("share995",video).put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
@@ -286,6 +301,7 @@ internal object LiveCall {
                 if(direct && (body.optBoolean("video") || !sdp.contains("m=application"))) { direct=false;return@post }
                 peer=sender;label=name;id=token;remote=sdp;video=body.optBoolean("video");stage="Входящий звонок"
                 capable=video && body.optBoolean("share995")
+                fastPeer=capable && body.optBoolean("pipe997")
                 incoming=true;appContext=context.applicationContext
                 sound(context,uid)
                 if (!MessageAlerts.resumed) MessageAlerts.post(context,uid,sender,call=true)
@@ -293,11 +309,7 @@ internal object LiveCall {
             } else if (token==id && peer==sender) {
                 if(event=="screen995" && video && capable){
                     val v=sdp.toLongOrNull()?:return@post
-                    if(kotlin.math.abs(v)>receivedSeq){
-                        receivedSeq=kotlin.math.abs(v)
-                        watching=v>0
-                        if(watching || focus==2)choose(if(watching)2 else 0)
-                    }
+                    screenState997(v)
                 }
                 if(event=="end") end(false)
                 if(event=="ice" && sdp.length<3000)runCatching {
@@ -311,6 +323,7 @@ internal object LiveCall {
                 if(event=="answer" && remote==null && connection!=null && sdp.startsWith("v=0")) {
                     silence()
                     capable=video && body.optBoolean("share995")
+                    fastPeer=capable && body.optBoolean("pipe997")
                     remote=sdp
                     connection?.setRemoteDescription(observer(token){remoteReady()},SessionDescription(SessionDescription.Type.ANSWER,sdp))
                 }
@@ -393,6 +406,7 @@ internal object LiveCall {
                     if(id==token) when(state) {
                         PeerConnection.PeerConnectionState.CONNECTED -> {
                             silence()
+                            if(video && fastPeer)pipe=videoPipe
                             if(started==0L){
                                 started=android.os.SystemClock.elapsedRealtime()
                                 if(!direct){
@@ -459,7 +473,7 @@ internal object LiveCall {
                 cap.initialize(helper,app,src.capturerObserver)
                 val vt=engine.createVideoTrack("scp-camera",src)
                 cameraTrack=vt
-                pc.addTrack(vt,listOf("scp"))
+                cameraSender997=pc.addTrack(vt,listOf("scp"))
                 cap.startCapture(640,480,15)
                 cameraOn=true
                 if(!incoming || capable){
@@ -469,6 +483,12 @@ internal object LiveCall {
                     screenTrack=extra
                     extra.setEnabled(false)
                     screenSender996=pc.addTrack(extra,listOf("scp-screen"))
+                }
+                if(!incoming || fastPeer){
+                    val opt=DataChannel.Init().apply{negotiated=true;this.id=2;ordered=true}
+                    videoPipe=pc.createDataChannel("scp-call-997",opt)?.let{ dc->
+                        DirectPipe(peer,dc){n->main.post{if(token==id && fastPeer)screenState997(n)}}
+                    }
                 }
                 app.startForegroundService(android.content.Intent(app,CallService995::class.java).putExtra("token",token))
             }
@@ -520,7 +540,11 @@ internal object LiveCall {
         runCatching { capture?.stopCapture() }
         capture?.dispose();capture=null
         cameraOn=false;video=false
-        pipe?.dispose();pipe=null;direct=false
+        val currentPipe=pipe
+        pipe=null
+        if(currentPipe!==videoPipe)currentPipe?.dispose()
+        videoPipe?.dispose();videoPipe=null;fastPeer=false;direct=false
+        cameraSender997=null
         connection?.dispose();connection=null
         screenSender996=null
         screenTrack?.dispose();screenTrack=null

@@ -49,6 +49,7 @@ internal class InternetTransport(
     private var prefetched: JSONObject? = null
     private var canChain = false
     private var chainCount = 0
+    private var directYield997=false
     private var wasBackground = false
     private var idlePolls = 0
     private var nextPoll = 0L
@@ -247,7 +248,8 @@ internal class InternetTransport(
     private fun sendEnvelope(peer:String,id:String,body:JSONObject):Boolean{
         val encrypted=encrypt(peer,id,body)
         val pipe=LiveCall.pipe
-        if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" && id !in directPending) {
+        if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
+            (LiveCall.direct || body.getString("kind") in setOf("text","control","receipt")) && id !in directPending) {
             val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
             if(runCatching{pipe.send(bytes)}.getOrDefault(false)) {
                 if(body.getString("kind") in setOf("text","offer","control","fanout","voice")) directPending[id]=clock()
@@ -564,10 +566,31 @@ internal class InternetTransport(
         if (typing != null) typed=typing
         if (profile != null) profilePending=profile
         typingUntil.entries.removeAll { it.value <= clock() }
+        var changed = false
+        val pipe=LiveCall.pipe
+        if(pipe!=null) {
+            for(i in 0 until 8) {
+                val bytes=pipe.inbox.poll() ?: break
+                runCatching {
+                    val packet=JSONObject(String(bytes,Charsets.UTF_8))
+                    val id=UUID.fromString(packet.getString("id")).toString()
+                    val body=decrypt(pipe.peer,id,packet.getString("data"))
+                    if(pipe===LiveCall.pipe && process(pipe.peer,id,packet,body,true)) changed=true
+                }
+            }
+        }
+        // Publish direct chat changes before a potentially slow HTTP poll.
+        // Alternate when busy so inbound traffic never starves outgoing messages.
+        if(changed && !directYield997){
+            directYield997=true
+            sleepMs=20L
+            return true
+        }
+        directYield997=false
         sleepMs = 5000L
         if (clock() < blockedUntil) {
-            sleepMs = blockedUntil - clock()
-            return false
+            sleepMs = if(pipe?.inbox?.isEmpty()==false)20L else blockedUntil-clock()
+            return changed
         }
         ensureReady()
         RelaySession.current()?.takeIf{it.uid==accountId}?.address992?.value?.takeIf{valid245(it)}?.let{networkName=it}
@@ -593,19 +616,7 @@ internal class InternetTransport(
             activeUntil = clock() + 15000L
             if (recent.size < 90) nextPoll = minOf(nextPoll,clock()+300L)
         }
-        var changed = false
-        val pipe=LiveCall.pipe
-        if(pipe!=null) {
-            for(i in 0 until 8) {
-                val bytes=pipe.inbox.poll() ?: break
-                runCatching {
-                    val packet=JSONObject(String(bytes,Charsets.UTF_8))
-                    val id=UUID.fromString(packet.getString("id")).toString()
-                    val body=decrypt(pipe.peer,id,packet.getString("data"))
-                    if(pipe===LiveCall.pipe && process(pipe.peer,id,packet,body,true)) changed=true
-                }
-            }
-        }
+        if(pipe!=null && store.receipts.all.isNotEmpty())deliverReceipt()
         if (clock() >= nextPoll && clock() >= blockedUntil) {
             var received = false
             try {
@@ -633,8 +644,8 @@ internal class InternetTransport(
                 recent.size >= 90 -> 2100L
                 clock() < activeUntil -> 850L
                 idlePolls>=10 && store.economic() -> 10000L
-                idlePolls>=10 -> 5000L
-                idlePolls>=4 -> 2500L
+                idlePolls>=10 -> 1700L
+                idlePolls>=4 -> if(store.economic())2500L else 1300L
                 recent.size < 65 -> 1000L
                 else -> 1500L
             }
@@ -648,6 +659,7 @@ internal class InternetTransport(
             clock() < blockedUntil -> blockedUntil - clock()
             LiveCall.pipe?.inbox?.isEmpty()==false -> 10L
             prefetched != null -> 20L
+            directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
             sent == 3 -> 33L
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
