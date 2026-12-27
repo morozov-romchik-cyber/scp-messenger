@@ -747,5 +747,61 @@
   "✓ Nachricht oder Dateiinfo vom Server angenommen. ✓✓ Empfang vom Zielgerät bestätigt. Dateien werden separat geladen.",
   "✓ Message ou infos du fichier acceptés par le serveur. ✓✓ Réception confirmée par l’appareil du destinataire. Téléchargement séparé du fichier.",
   "✓ El servidor aceptó el mensaje o los datos del archivo. ✓✓ El dispositivo confirmó la recepción. El archivo se descarga aparte."
+ ],
+ "Инструменты видеозвонка": [
+  "Video call tools",
+  "视频通话工具",
+  "Videoanruf-Werkzeuge",
+  "Outils d’appel vidéo",
+  "Herramientas de videollamada"
+ ],
+ "Выберите кодек перед личным звонком. В статистике видны скорость отправки видео и активные кодеки.": [
+  "Choose a preferred codec before a private call. Stats show video upload speed and codecs.",
+  "通话前可选择首选编码。统计显示上传速度和编码。",
+  "Wähle vor dem Einzelgespräch einen Codec. Die Statistik zeigt Video-Upload und Codecs.",
+  "Choisissez un codec avant l’appel privé. Les statistiques indiquent débit vidéo sortant et codecs.",
+  "Elige un códec antes de la llamada privada. Las estadísticas muestran la subida de vídeo y los códecs."
+ ],
+ "Откройте показ без увеличения на двух обновлённых телефонах и нажмите «Рисовать».": [
+  "View the shared screen at 1× on two updated phones and tap Draw.",
+  "双方更新后，以原始倍率查看共享屏幕并点按绘图。",
+  "Öffne die Freigabe auf beiden aktualisierten Geräten bei 1× und tippe auf Zeichnen.",
+  "Affichez le partage à 1× sur deux téléphones à jour et touchez Dessiner.",
+  "Abre la pantalla compartida a 1× en ambos teléfonos actualizados y toca Dibujar."
+ ],
+ "Рисовать": [
+  "Draw",
+  "绘图",
+  "Zeichnen",
+  "Dessiner",
+  "Dibujar"
+ ],
+ "Стереть": [
+  "Clear",
+  "清除",
+  "Löschen",
+  "Effacer",
+  "Borrar"
+ ],
+ "Готово": [
+  "Done",
+  "完成",
+  "Fertig",
+  "Terminé",
+  "Listo"
+ ],
+ "Предпочтительный кодек": [
+  "Preferred codec",
+  "首选编码",
+  "Bevorzugter Codec",
+  "Codec préféré",
+  "Códec preferido"
+ ],
+ "Авто": [
+  "Auto",
+  "自动",
+  "Auto",
+  "Auto",
+  "Auto"
  ]
 }

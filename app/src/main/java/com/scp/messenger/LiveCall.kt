@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +44,9 @@ internal object LiveCall {
     var talking999 by mutableStateOf(false)
     var network999 by mutableStateOf("")
     private var previousBytes999=0L
+    var codec993 by mutableStateOf("Auto")
+    private var sentBytes993=0L
+    fun draw993(v:Long){if(fastPeer)videoPipe?.screen(v)}
     private var previousTime999=0L
     fun level999(value:Float){
         volume999=value
@@ -80,7 +84,7 @@ internal object LiveCall {
         if(video && capable && kotlin.math.abs(v)>receivedSeq){
             receivedSeq=kotlin.math.abs(v)
             watching=v>0
-            if(!watching)receivedSize998=""
+            if(!watching){receivedSize998="";Ink993.reset(0)}
             if(watching || focus==2)choose(if(watching)2 else 0)
         }
     }
@@ -168,9 +172,14 @@ internal object LiveCall {
         var lastWidth=0
         var lastHeight=0
         val sink=VideoSink{frame->
-            if(remoteDisplay && (lastWidth!=frame.rotatedWidth || lastHeight!=frame.rotatedHeight)){
+            if((remoteDisplay || track===screenTrack) && (lastWidth!=frame.rotatedWidth || lastHeight!=frame.rotatedHeight)){
                 lastWidth=frame.rotatedWidth
                 lastHeight=frame.rotatedHeight
+                val ratio=lastWidth.toFloat()/lastHeight.coerceAtLeast(1)
+                main.post{
+                    if(remoteScreen===track && watching)Ink993.ratios[0]=ratio
+                    if(screenTrack===track && sharing)Ink993.ratios[1]=ratio
+                }
                 val size="↓ $lastWidth×$lastHeight"
                 main.post{if(watching && remoteScreen===track || room999!=null && stream(focus)===track)receivedSize998=size}
             }
@@ -250,6 +259,7 @@ internal object LiveCall {
         }
     }
     fun stopShare(){
+        Ink993.reset(1)
         if(display==null && helper995==null && !sharing){
             runCatching{CallService995.active?.show(false)}
             return
@@ -305,6 +315,9 @@ internal object LiveCall {
                     report.statsMap[key]?.members?.get("trackIdentifier")=="scp-screen"
                 }==true
             }?.members
+            val outgoingVideo=report.statsMap.values.filter{it.type=="outbound-rtp" && it.members["kind"]=="video"}
+            val sentBytes=outgoingVideo.sumOf{(it.members["bytesSent"] as? Number)?.toLong()?:0L}
+            val codecs=outgoingVideo.mapNotNull{report.statsMap[it.members["codecId"] as? String ?: ""]?.members?.get("mimeType") as? String}.distinct().joinToString(" ")
             val width=screen?.get("frameWidth") as? Number
             val height=screen?.get("frameHeight") as? Number
             val fps=screen?.get("framesPerSecond") as? Number
@@ -319,6 +332,11 @@ internal object LiveCall {
                     val now=android.os.SystemClock.elapsedRealtime()
                     val rate=if(previousTime999>0 && now>previousTime999)((audio+frames-previousBytes999)*8/(now-previousTime999)).coerceAtLeast(0) else 0L
                     network999="RTT "+(rtt?.let{(it*1000).toInt().toString()}?:"—")+" ms  ·  ↓ $rate kbit/s  ·  "+tr("Потери")+" $lost"
+                    if(video && previousTime999>0 && now>previousTime999){
+                        val upload=((sentBytes-sentBytes993)*8/(now-previousTime999)).coerceAtLeast(0)
+                        network999+="\n↑ $upload kbit/s  $codecs  $sent"
+                    }
+                    sentBytes993=sentBytes
                     previousBytes999=audio+frames;previousTime999=now
                     talking999=speaking
                     if(controller!=null && controller===adaptive997 && sharing)controller.sample(screen,rtt,outgoing)
@@ -609,7 +627,14 @@ internal object LiveCall {
                 if(pc!=null && (!incoming || fastPeer)){
                     val opt=DataChannel.Init().apply{negotiated=true;this.id=2;ordered=true}
                     videoPipe=pc.createDataChannel("scp-call-997",opt)?.let{ dc->
-                        DirectPipe(peer,dc){n->main.post{if(token==id && fastPeer)screenState997(n)}}
+                        DirectPipe(peer,dc){n->main.post{if(token==id && fastPeer){
+                            if(n<Ink993.BASE)screenState997(n)
+                            else {
+                                val raw=n-Ink993.BASE
+                                val i=1-(raw/10000000000000001L).toInt()
+                                if(if(i==0)watching else sharing)Ink993.accept(i,raw%10000000000000001L)
+                            }
+                        }}}
                     }
                 }
             }
@@ -619,6 +644,14 @@ internal object LiveCall {
                 stage="Соединено";started=android.os.SystemClock.elapsedRealtime()
                 requireNotNull(room999).start(engine,listOfNotNull(track,cameraTrack,screenTrack))
                 return
+            }
+            if(video && codec993!="Auto")runCatching{
+                val kind=MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
+                val codecs=engine.getRtpSenderCapabilities(kind).codecs
+                if(codecs.any{it.name.equals(codec993,true)}){
+                    val sorted=codecs.sortedBy{if(it.name.equals(codec993,true))0 else 1}
+                    pc.transceivers.filter{it.mediaType==kind}.forEach{it.setCodecPreferences(sorted)}
+                }
             }
             val offer=remote
             if(offer==null) pc.createOffer(observer(token),MediaConstraints())
@@ -662,7 +695,7 @@ internal object LiveCall {
         room999?.close();room999=null
         sound999?.close();sound999=null;soundCap999=false
         quality996=quality996.copy(sound=false)
-        previousTime999=0;previousBytes999=0;network999="";talking999=false
+        Ink993.reset(0);Ink993.reset(1);sentBytes993=0;previousTime999=0;previousBytes999=0;network999="";talking999=false
         remoteVoice999=null;volume999=1f;withCamera999=true
         pendingIce.clear();ready=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
@@ -724,6 +757,14 @@ internal fun CallWindow(context:Context) {
             Text(tr(if(LiveCall.direct)"Без камеры и микрофона" else if(LiveCall.video) "Видеозвонок" else "Голосовой звонок")+" • "+tr(LiveCall.stage))
             if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
             if(!asking && !LiveCall.direct)AudioPanel999()
+            if(asking && LiveCall.video && LiveCall.room999==null){
+                Text(tr("Предпочтительный кодек"))
+                Row(Modifier.horizontalScroll(rememberScrollState())){
+                    listOf("Auto","H264","VP9","AV1").forEach{v->
+                        FilterChip(selected=LiveCall.codec993==v,onClick={LiveCall.codec993=v},label={Text(if(v=="Auto")tr("Авто") else v)})
+                    }
+                }
+            }
             if(asking && LiveCall.video){
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                     Checkbox(LiveCall.withCamera999,{LiveCall.withCamera999=it})

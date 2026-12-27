@@ -92,6 +92,7 @@ private fun name995(n:Int)=when(n){
                 Video995(c.focus,Modifier.fillMaxSize().clip(RoundedCornerShape(if(full)0.dp else 18.dp))
                     .pointerInput(c.focus){detectTransformGestures{_,_,zoom,_->c.resize(c.zoom*zoom)}}
                     .clickable{full=!full},true)
+                if(room==null && c.focus in 2..3 && c.zoom==1f && c.pipe!=null)Ink993.overlay(c.focus-2)
                 Box(Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(8.dp)){
                     Tool995(if(full)Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                         if(full)"Вернуться к звонку" else "На весь экран",Color(0xaa171a20)){full=!full}
