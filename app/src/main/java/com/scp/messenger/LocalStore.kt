@@ -282,7 +282,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             blob?.let { put("blob_ref",it.first); put("blob_peer",it.second) }
             if (source != null) put("source", source)
         }
-        val deadline=if(message.kind=="text")message.style6().until else 0L
+        val deadline=if(message.kind in setOf("text","file"))message.style6().until else 0L
         val db=writableDatabase
         if(deadline>0)db.beginTransaction()
         val inserted=try{
@@ -982,8 +982,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(!due)return false
         db.beginTransaction()
         try{
-            db.rawQuery("SELECT m.id,m.peer FROM messages m JOIN timers t ON m.id=t.id WHERE t.deadline<=? AND m.kind='text'",arrayOf(now.toString())).use{
-                while(it.moveToNext())hide(LocalMessage(it.getString(0),it.getString(1),"",false,0L,"hidden"),"hidden")
+            db.rawQuery("SELECT m.id,m.peer FROM messages m JOIN timers t ON m.id=t.id WHERE t.deadline<=? AND m.kind IN ('text','file')",arrayOf(now.toString())).use{
+                while(it.moveToNext()){
+                    val expired=message(it.getString(1),it.getString(0))?:continue
+                    if(expired.state !in setOf("hidden","revoked"))hide(expired,"hidden")
+                }
             }
             db.delete("timers","deadline<=?",arrayOf(now.toString()))
             db.setTransactionSuccessful()
@@ -992,7 +995,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     fun history(peer: String): List<LocalMessage> { expireNotes();return read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer)) }
 
-    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer)).filter{it.kind!="text" || it.style6().until.let{t->t==0L || t>System.currentTimeMillis()}}
+    fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer)).filter{it.kind !in setOf("text","file") || it.style6().until.let{t->t==0L || t>System.currentTimeMillis()}}
 
     fun receiveText(item: LocalMessage): Boolean {
         require(!item.outgoing && item.kind == "text")

@@ -69,6 +69,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     val ctx=LocalContext.current
     var page by remember{mutableStateOf("")}
     val url=link?:Regex("""(?:https?://|scp://|www\.)[^\s<>]+""").find(body)?.value?.trimEnd('.',',',')')
+    if(page=="translate"){Translate994(body){page=""};return}
     if(page=="part"){
         ModalBottomSheet(onDismissRequest=close,containerColor=Color(0xff101010)){
             Column(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding()){
@@ -94,6 +95,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
             Column(Modifier.fillMaxWidth().background(Color(0xff101010),RoundedCornerShape(16.dp)).padding(vertical=5.dp)){
                 ActionRow(Icons.Default.Reply,"Ответить",reply)
                 if(body.isNotBlank()){
+                    ActionRow(Icons.Default.Translate,tr("Перевести")){page="translate"}
                     ActionRow(Icons.Default.ContentCopy,"Копировать"){copyMessage(ctx,body);close()}
                     ActionRow(Icons.Default.SelectAll,"Копировать часть текста"){page="part"}
                 }

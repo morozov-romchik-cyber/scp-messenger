@@ -212,6 +212,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var message by remember { mutableStateOf("") }
     val inbox991=remember(session.uid){Inbox991()}
     var sent by remember { mutableStateOf(listOf<LocalMessage>()) }
+    var burst994 by remember{mutableStateOf("")}
     var actionItem by remember { mutableStateOf<LocalMessage?>(null) }
     var editingItem by remember { mutableStateOf<LocalMessage?>(null) }
     var savedDraft by remember { mutableStateOf("") }
@@ -907,6 +908,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     if (tab in 0..1) {
                         if (tab == 0) {
                             GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
+                            if(trusted.isNotEmpty())Story994(store,trusted){wakeRelay.trySend(Unit);historyRevision++}
                             var bots300 by remember{mutableStateOf(false)}
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 FilledTonalButton(onClick={selectedChat=favorite;sent=emptyList();message=""},modifier=Modifier.weight(1f)){
@@ -1322,6 +1324,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         val live=sent.find{it.id==item.id&&it.peer==item.peer}
         if(live!=null)EditLog(store,live){previous=null}
     }
+    if(burst994.isNotEmpty() && LocalEffects.current)key(burst994){Burst994(burst994){burst994=""}}
     actionItem?.let { item ->
         MessageActionsDialog(item,session.uid,deck,onHistory={actionItem=null;previous=item},onFavorite={runMessageAction{store.forward(item,FAVORITES_ID)}},onSave={
             actionItem=null
@@ -1334,7 +1337,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             onForward = { forwardItems = listOf(item); actionItem = null },
             onSelect = { selectionIds = setOf(item.id); actionItem = null },
             onDelete = { everyone -> deleteEveryone = everyone; deleteItems = listOf(item); actionItem = null },
-            onReact = { emoji -> runMessageAction { store.react(item,emoji) } })
+            onReact = { emoji -> burst994=emoji;runMessageAction { store.react(item,emoji) } })
     }
     profileTarget?.let { target ->
         val savedProfile by produceState<PublicProfile?>(null,target.id, trusted){
@@ -1372,17 +1375,23 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     pendingAttachment?.let { uri ->
+        var expire994 by remember(uri){mutableStateOf(false)}
         val peer=pendingAttachmentPeer
         AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text(tr("Отправить файл"))},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
                 FilterChip(photoMask,{photoMask=!photoMask},{Text("Скрыть вложение под спойлером")})
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(expire994,{expire994=it},enabled=!sending)
+                    Text(tr("Скрыть через 24 часа"))
+                }
+                if(expire994)Text(tr("Нужна новая версия у обоих. Сохранённые копии останутся."),fontSize=12.sp)
                 Text(tr("Получатель скачает файл только по желанию."),color=Muted,fontSize=11.sp)
             }
         },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
             val destination=peer ?: return@TextButton
-            val caption=NoteStyle(attachmentCaption,photoMask)
+            val caption=NoteStyle(attachmentCaption,photoMask,until=if(expire994)System.currentTimeMillis()+86400000L else 0L)
             val name=pendingAttachmentName
             val reply=replyItem?.takeIf{it.peer==destination}
             sending=true
@@ -1538,6 +1547,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
                     Text(tr("Удалён с устройства"), color = if (mine) Color.DarkGray else Muted, fontSize = 11.sp)
                 } else TextButton(onClick = onExport, enabled = message.state != "download_requested", colors = ButtonDefaults.textButtonColors(contentColor = if (mine) Color.Black else White)) { Text(attachmentAction(message)) }
             } else MessageText(note.text, color = if (mine) Color.Black else White, fontSize = look.font.sp)
+            if(message.kind=="file" && message.state=="download_requested")Download994(store,message)
             if(message.reaction != null || message.peerReaction != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOfNotNull(message.reaction,message.peerReaction).groupingBy { it }.eachCount().forEach { (emoji,count) -> Text(emoji + if(count>1) " "+count else "", modifier = Modifier.reaction240(emoji+count).background(if(mine) Color(0xFFE8E8E8) else Card,RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 3.dp), color = if(mine) Color.Black else White, fontSize = 13.sp) }
             }

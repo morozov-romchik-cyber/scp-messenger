@@ -803,5 +803,82 @@
   "Auto",
   "Auto",
   "Auto"
+ ],
+ "Перевод и временные сообщения": [
+  "Translation and timed messages",
+  "翻译和限时消息",
+  "Übersetzung und Nachrichten mit Ablaufzeit",
+  "Traduction et messages temporaires",
+  "Traducción y mensajes temporales"
+ ],
+ "Нажмите на текст для перевода. Истории отправляются на 24 часа в выбранные чаты. Таймер доступен и для файлов.": [
+  "Tap text to translate. Send 24-hour stories to selected chats. Files also support a timer.",
+  "点按文字翻译。可向所选聊天发送24小时动态，也可为文件设置时限。",
+  "Tippe zum Übersetzen auf Text. Sende 24-Stunden-Storys an ausgewählte Chats. Auch Dateien haben einen Timer.",
+  "Touchez le texte pour le traduire. Envoyez des stories de 24 h aux discussions choisies. Minuteur disponible pour les fichiers.",
+  "Toca el texto para traducirlo. Envía historias de 24 horas a chats seleccionados. Hay temporizador para archivos."
+ ],
+ "Добавлены анимация реакций и скорость загрузки файлов по частям.": [
+  "Added reaction animations and download speed for chunked files.",
+  "新增表情动画和分块下载速度。",
+  "Reaktionsanimation und Geschwindigkeit für blockweise Downloads hinzugefügt.",
+  "Animation des réactions et débit des téléchargements par blocs.",
+  "Animaciones de reacciones y velocidad de descarga por bloques."
+ ],
+ "Перевести": [
+  "Translate",
+  "翻译",
+  "Übersetzen",
+  "Traduire",
+  "Traducir"
+ ],
+ "Исходный язык": [
+  "Source language",
+  "源语言",
+  "Ausgangssprache",
+  "Langue source",
+  "Idioma de origen"
+ ],
+ "Язык перевода": [
+  "Target language",
+  "目标语言",
+  "Zielsprache",
+  "Langue cible",
+  "Idioma de destino"
+ ],
+ "При первом переводе загрузятся языковые пакеты.": [
+  "Language packs download on first use.",
+  "首次使用时将下载语言包。",
+  "Beim ersten Mal werden Sprachpakete geladen.",
+  "Langues téléchargées à la première utilisation.",
+  "Los idiomas se descargan al usar por primera vez."
+ ],
+ "История на 24 часа": [
+  "24-hour story",
+  "24小时动态",
+  "24-Stunden-Story",
+  "Story de 24 h",
+  "Historia de 24 horas"
+ ],
+ "Отправить исчезающий текст в выбранные личные чаты": [
+  "Send disappearing text to selected private chats",
+  "向所选私聊发送限时文字",
+  "Temporären Text an ausgewählte private Chats senden",
+  "Envoyer du texte temporaire aux discussions privées choisies",
+  "Enviar texto temporal a chats privados seleccionados"
+ ],
+ "Скрыть через 24 часа": [
+  "Hide after 24 hours",
+  "24小时后隐藏",
+  "Nach 24 Stunden ausblenden",
+  "Masquer après 24 h",
+  "Ocultar tras 24 horas"
+ ],
+ "Нужна новая версия у обоих. Сохранённые копии останутся.": [
+  "Both devices need this update. Exported copies remain.",
+  "双方都需更新。已导出的副本将保留。",
+  "Beide Geräte brauchen das Update. Exportierte Kopien bleiben.",
+  "Les deux appareils doivent être à jour. Les copies exportées restent.",
+  "Ambos deben actualizar. Las copias exportadas se conservan."
  ]
 }
