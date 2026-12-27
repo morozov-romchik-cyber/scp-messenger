@@ -56,7 +56,20 @@ private fun name995(n:Int)=when(n){
 
 @Composable internal fun Panel995(context:Context){
     val c=LiveCall
-    Dialog(onDismissRequest={c.minimized=true},properties=DialogProperties(usePlatformDefaultWidth=false,dismissOnClickOutside=false)){
+    var full by remember(c.token995,c.focus){mutableStateOf(false)}
+    Dialog(onDismissRequest={if(full)full=false else c.minimized=true},
+        properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        val view=androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(full,view){
+            val window=(view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            val bars=androidx.core.view.WindowInsetsCompat.Type.systemBars()
+            val system=window?.let{androidx.core.view.WindowCompat.getInsetsController(it,view)}
+            if(full){
+                system?.systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                system?.hide(bars)
+            }
+            onDispose{if(full)system?.show(bars)}
+        }
         Column(Modifier.fillMaxSize().background(Color.Black).then(if(full)Modifier else Modifier.safeDrawingPadding().padding(8.dp)),
             verticalArrangement=Arrangement.spacedBy(6.dp)){
             if(!full)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
