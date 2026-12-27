@@ -95,6 +95,7 @@ private val prices=listOf(0,50,100,150)
                 tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(tr(label))})}
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(tab==11,{tab=11},{Text(tr("Операции"))})
                 FilterChip(tab==10,{tab=10},{Text("Vault")})
                 FilterChip(tab==9,{tab=9},{Text(tr("Смена"))})
                 FilterChip(tab==7,{tab=7},{Text(tr("Кошелёк · SC"))})
@@ -123,6 +124,7 @@ private val prices=listOf(0,50,100,150)
                     }
                     val s=stats
                     when(tab){
+                        11->Museum995(uid)
                         10->Vault249(uid)
                         9->Shift248(uid){tab=1}
                         8->Premium246(uid,record){send("foundation")}

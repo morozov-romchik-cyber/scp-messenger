@@ -2,6 +2,10 @@
 // credit share a durable operation ID, including after the client reconnects.
 export function initCredits(sql){
  for(const query of [
+  "CREATE TABLE IF NOT EXISTS units995(owner TEXT PRIMARY KEY,tag TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS relics995(id INTEGER PRIMARY KEY AUTOINCREMENT,origin TEXT NOT NULL,period TEXT NOT NULL,owner TEXT NOT NULL,rarity INTEGER NOT NULL,price INTEGER DEFAULT 0,revision INTEGER DEFAULT 0,UNIQUE(origin,period))",
+  "CREATE INDEX IF NOT EXISTS stock995 ON relics995(owner,id)",
+  "CREATE INDEX IF NOT EXISTS sale995 ON relics995(price,id)",
   "CREATE TABLE IF NOT EXISTS premium_marks(owner TEXT PRIMARY KEY,mark INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS helper_rewards(id TEXT PRIMARY KEY,amount INTEGER,days INTEGER,sender TEXT,until_ms INTEGER)",
   "CREATE TRIGGER IF NOT EXISTS clear_helper_reward AFTER DELETE ON helper_mail BEGIN DELETE FROM helper_rewards WHERE id=OLD.id; END",
@@ -41,6 +45,21 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
  const user=name=>rows("SELECT fingerprint FROM names WHERE username=?",name)[0]?.fingerprint;
  const cursor=v=>/^[0-9]{1,15}$/.test(v??"");
  const save=(who,what)=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,who,what,now);
+ const day995=Math.floor(now/86400000);
+ const monday=day995-(day995+3)%7;
+ const month=new Date(now).toISOString().slice(0,7);
+ if(op==="museum"){
+  const week=rows("SELECT unit,COUNT(*) n FROM shifts248 WHERE day BETWEEN ? AND ? GROUP BY unit ORDER BY n DESC,unit",monday,day995);
+  const completed=rows("SELECT COUNT(*) n FROM shifts248 WHERE owner=? AND day BETWEEN ? AND ?",sender,monday,day995)[0].n;
+  const reputation=rows("SELECT COUNT(*) n FROM shifts248 WHERE owner=?",sender)[0].n;
+  const clan=rows("SELECT tag FROM units995 WHERE owner=?",sender)[0]?.tag||"";
+  const members=clan?rows("SELECT COUNT(*) n FROM units995 WHERE tag=?",clan)[0].n:0;
+  const claimed=period=>!!rows("SELECT id FROM relics995 WHERE origin=? AND period=?",sender,period).length;
+  return result({week,completed,reputation,clan,members,credits:balance(),
+    weekly:completed>=3&&!claimed("w"+monday),monthly:premiumEnd(sql,sender)>now&&!claimed("m"+month),
+    mine:rows("SELECT id,rarity,price,revision FROM relics995 WHERE owner=? ORDER BY id DESC LIMIT 100",sender),
+    market:rows("SELECT id,rarity,price,revision FROM relics995 WHERE price>0 AND owner<>? ORDER BY price,id LIMIT 100",sender)});
+ }
  if(op==="shift"){
   const day=Math.floor(now/86400000);
   const division=rows("SELECT division FROM scp_cards WHERE owner=?",sender)[0]?.division||0;
@@ -110,7 +129,34 @@ export function ledger({sql,rows,sender,recipient,root,rank,mask,now,data,balanc
  const [name,value,option]=args, amount=Number(value);
  const valid=/^[1-9][0-9]{0,5}$/.test(value??"");
  const own=rows("SELECT username FROM names WHERE fingerprint=?",sender)[0].username;
- if(op==="setting"){
+ if(op==="squad"){
+  if(name==="0")sql.exec("DELETE FROM units995 WHERE owner=?",sender);
+  else{
+   if(!/^[A-Z0-9_]{3,16}$/.test(name))return invalid();
+   sql.exec("INSERT OR REPLACE INTO units995 VALUES(?,?)",sender,name);
+  }
+ }else if(op==="relic"){
+  if(name==="week"){
+   if(rows("SELECT COUNT(*) n FROM shifts248 WHERE owner=? AND day BETWEEN ? AND ?",sender,monday,day995)[0].n<3)return deny();
+  }else if(name!=="month"||premiumEnd(sql,sender)<=now)return deny();
+  const period=name==="week"?"w"+monday:"m"+month;
+  if(rows("SELECT id FROM relics995 WHERE origin=? AND period=?",sender,period).length)return closed();
+  const draw=crypto.getRandomValues(new Uint8Array(1))[0];
+  sql.exec("INSERT INTO relics995(origin,period,owner,rarity) VALUES(?,?,?,?)",sender,period,sender,draw<8?3:draw<64?2:1);
+ }else if(op==="list995"||op==="buy995"){
+  if(!cursor(name)||!cursor(option)||(!valid&&value!=="0"))return invalid();
+  const item=rows("SELECT * FROM relics995 WHERE id=?",Number(name))[0];
+  if(!item||item.revision!==Number(option))return closed();
+  if(amount && (!cfg.shop||!cfg.transfers))return closed();
+  if(op==="list995"){
+   if(item.owner!==sender)return deny();
+   sql.exec("UPDATE relics995 SET price=?,revision=revision+1 WHERE id=?",amount,item.id);
+  }else{
+   if(!amount||item.price!==amount||item.owner===sender||balance()<amount||removed(item.owner)||personnel(item.owner).blocked)return closed();
+   award(sender,-amount,"SCP #"+item.id);award(item.owner,amount,"Продажа #"+item.id);
+   sql.exec("UPDATE relics995 SET owner=?,price=0,revision=revision+1 WHERE id=?",sender,item.id);
+  }
+ }else if(op==="setting"){
   if(!isRoot)return deny();
   if(!Object.hasOwn(defaults,name)||!(name.endsWith("Price")?/^[1-9][0-9]{0,3}$/:/^[01]$/).test(value))return invalid();
   sql.exec("INSERT OR REPLACE INTO sc_settings VALUES(?,?)",name,amount);

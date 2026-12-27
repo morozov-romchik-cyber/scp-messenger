@@ -487,6 +487,25 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await solve(reader,2)).count,1);
   assert.equal((await solve(target245,3)).points,1);
   assert.equal((await wallet(reader,"shift")).body.top.length,2);
+  assert.equal((await wallet(reader,"relic:week:"+txid())).status,403);
+  assert.equal((await wallet(target245,"relic:month:"+txid())).status,200);
+  assert.equal((await wallet(target245,"relic:month:"+txid())).status,409);
+  const museum=async who=>(await wallet(who,"museum")).body;
+  const lot=(await museum(target245)).mine[0];
+  assert.equal((await wallet(target245,"list995:"+lot.id+":5:0:"+txid())).status,409);
+  assert.equal((await wallet(a,"setting:transfers:1:"+txid())).status,200);
+  assert.equal((await wallet(reader,"list995:"+lot.id+":5:0:"+txid())).status,403);
+  assert.equal((await wallet(target245,"list995:"+lot.id+":5:0:"+txid())).status,200);
+  const purchase="buy995:"+lot.id+":5:1:"+txid();
+  const seller=(await museum(target245)).credits,buyer=(await museum(reader)).credits;
+  assert.equal((await wallet(reader,purchase)).status,200);
+  assert.equal((await wallet(reader,purchase)).body.repeat,true);
+  assert.equal((await wallet(reader,"buy995:"+lot.id+":5:1:"+txid())).status,409);
+  assert.equal((await museum(reader)).credits,buyer-5);
+  assert.equal((await museum(target245)).credits,seller+5);
+  assert.equal((await museum(reader)).mine[0].id,lot.id);
+  for(const who of [reader,target245])assert.equal((await wallet(who,"squad:TEAM:"+txid())).status,200);
+  assert.equal((await museum(reader)).members,2);
   // A local display name can belong to a different registered fingerprint.
   const ownerBefore=(await run(a,"foundation")).body;
   const otherBefore=(await run(target245,"foundation")).body;

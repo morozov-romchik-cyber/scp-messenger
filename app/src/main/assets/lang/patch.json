@@ -880,5 +880,152 @@
   "Beide Geräte brauchen das Update. Exportierte Kopien bleiben.",
   "Les deux appareils doivent être à jour. Les copies exportées restent.",
   "Ambos deben actualizar. Las copias exportadas se conservan."
+ ],
+ "Фонд и коллекционные предметы": [
+  "Foundation and collectibles",
+  "基金会与藏品",
+  "Stiftung und Sammlerstücke",
+  "Fondation et objets de collection",
+  "Fundación y coleccionables"
+ ],
+ "Фонд SCP → Операции. Три успешные смены за неделю дают предмет. Кланы открыты по тегу. Нужен обновлённый сервер.": [
+  "SCP Foundation → Operations. Complete three shifts in a week for an item. Join open clans by tag. Requires an updated server.",
+  "基金会 → 行动。每周完成三次值班可领取藏品。凭标签加入开放战队。需更新服务器。",
+  "SCP-Stiftung → Einsätze. Drei Schichten pro Woche bringen ein Objekt. Offene Clans per Tag. Serverupdate nötig.",
+  "Fondation SCP → Opérations. Trois services par semaine donnent un objet. Clans ouverts par tag. Serveur à jour requis.",
+  "Fundación SCP → Operaciones. Tres turnos semanales dan un objeto. Clanes abiertos por etiqueta. Requiere servidor actualizado."
+ ],
+ "Операции": [
+  "Operations",
+  "行动",
+  "Einsätze",
+  "Opérations",
+  "Operaciones"
+ ],
+ "Подтвердить": [
+  "Confirm",
+  "确认",
+  "Bestätigen",
+  "Confirmer",
+  "Confirmar"
+ ],
+ "Проверьте связь и обновление сервера. Обновите список.": [
+  "Check the connection and server version. Refresh the list.",
+  "请检查网络和服务器版本并刷新列表。",
+  "Verbindung und Serverversion prüfen. Liste aktualisieren.",
+  "Vérifiez la connexion et la version du serveur. Actualisez la liste.",
+  "Comprueba la conexión y la versión del servidor. Actualiza la lista."
+ ],
+ "Репутация за смены": [
+  "Shift reputation",
+  "值班声望",
+  "Schichtruf",
+  "Réputation de service",
+  "Reputación por turnos"
+ ],
+ "Клан": [
+  "Clan",
+  "战队",
+  "Clan",
+  "Clan",
+  "Clan"
+ ],
+ "Общий тег клана": [
+  "Shared clan tag",
+  "公共战队标签",
+  "Gemeinsamer Clan-Tag",
+  "Tag de clan commun",
+  "Etiqueta común"
+ ],
+ "Вступить": [
+  "Join",
+  "加入",
+  "Beitreten",
+  "Rejoindre",
+  "Unirse"
+ ],
+ "Выйти из клана": [
+  "Leave clan",
+  "退出战队",
+  "Clan verlassen",
+  "Quitter le clan",
+  "Salir del clan"
+ ],
+ "Зачёт недели": [
+  "Weekly standings",
+  "每周排名",
+  "Wochenwertung",
+  "Classement hebdomadaire",
+  "Clasificación semanal"
+ ],
+ "Получить предмет": [
+  "Claim item",
+  "领取藏品",
+  "Objekt abholen",
+  "Récupérer l’objet",
+  "Reclamar objeto"
+ ],
+ "Торговая площадка": [
+  "Marketplace",
+  "交易市场",
+  "Marktplatz",
+  "Marché",
+  "Mercado"
+ ],
+ "Купить": [
+  "Buy",
+  "购买",
+  "Kaufen",
+  "Acheter",
+  "Comprar"
+ ],
+ "Продать": [
+  "Sell",
+  "出售",
+  "Verkaufen",
+  "Vendre",
+  "Vender"
+ ],
+ "Снять с продажи": [
+  "Withdraw listing",
+  "下架",
+  "Angebot entfernen",
+  "Retirer de la vente",
+  "Retirar de la venta"
+ ],
+ "Без подразделения": [
+  "No department",
+  "无部门",
+  "Keine Abteilung",
+  "Sans service",
+  "Sin departamento"
+ ],
+ "Научный отдел": [
+  "Science",
+  "科研部",
+  "Forschung",
+  "Recherche",
+  "Investigación"
+ ],
+ "Служба безопасности": [
+  "Security",
+  "安保部",
+  "Sicherheit",
+  "Sécurité",
+  "Seguridad"
+ ],
+ "Медицинская служба": [
+  "Medical",
+  "医疗部",
+  "Medizin",
+  "Service médical",
+  "Servicio médico"
+ ],
+ "Мобильная опергруппа": [
+  "Mobile task force",
+  "机动特遣队",
+  "Mobile Einsatzgruppe",
+  "Force mobile",
+  "Equipo móvil"
  ]
 }
