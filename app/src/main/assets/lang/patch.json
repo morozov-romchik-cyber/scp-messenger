@@ -1090,5 +1090,61 @@
   "Emoji-Status",
   "Statut emoji",
   "Estado de emoji"
+ ],
+ "Офлайн-доставка файлов": [
+  "Offline file delivery",
+  "离线文件传输",
+  "Offline-Dateiversand",
+  "Livraison hors ligne",
+  "Entrega sin conexión"
+ ],
+ "При отправке можно загрузить зашифрованную копию до 80 МиБ на 24 часа. Дождитесь готовности. Нужны обновлённые сервер и оба устройства.": [
+  "Optionally upload an encrypted copy up to 80 MiB for 24 hours. Wait until ready. Update the server and both devices.",
+  "可选择上传最多80 MiB的加密副本，保留24小时。请等待就绪。服务器和双方设备均须更新。",
+  "Optional verschlüsselte Kopie bis 80 MiB für 24 Stunden hochladen. Warte auf die Bestätigung. Server und beide Geräte aktualisieren.",
+  "Copie chiffrée facultative de 80 Mio maximum pendant 24 h. Attendez la confirmation. Mettez à jour le serveur et les deux appareils.",
+  "Copia cifrada opcional de hasta 80 MiB durante 24 horas. Espera la confirmación. Actualiza el servidor y ambos dispositivos."
+ ],
+ "Зашифрованная копия на сервере · 24 ч · до 80 МиБ": [
+  "Encrypted server copy · 24 h · up to 80 MiB",
+  "加密服务器副本 · 24小时 · 最多80 MiB",
+  "Verschlüsselte Serverkopie · 24 h · bis 80 MiB",
+  "Copie chiffrée sur serveur · 24 h · 80 Mio max.",
+  "Copia cifrada en servidor · 24 h · hasta 80 MiB"
+ ],
+ "Копия недоступна": [
+  "Copy unavailable",
+  "副本不可用",
+  "Kopie nicht verfügbar",
+  "Copie indisponible",
+  "Copia no disponible"
+ ],
+ "Офлайн-копия готова": [
+  "Offline copy ready",
+  "离线副本已就绪",
+  "Offline-Kopie bereit",
+  "Copie hors ligne prête",
+  "Copia sin conexión lista"
+ ],
+ "Офлайн-копия": [
+  "Offline copy",
+  "离线副本",
+  "Offline-Kopie",
+  "Copie hors ligne",
+  "Copia sin conexión"
+ ],
+ "Сборки на GitHub": [
+  "Builds on GitHub",
+  "GitHub 构建",
+  "Builds auf GitHub",
+  "Versions sur GitHub",
+  "Versiones en GitHub"
+ ],
+ "Нет браузера": [
+  "No browser",
+  "没有浏览器",
+  "Kein Browser",
+  "Aucun navigateur",
+  "Sin navegador"
  ]
 }

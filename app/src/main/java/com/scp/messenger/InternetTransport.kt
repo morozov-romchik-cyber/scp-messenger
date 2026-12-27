@@ -431,6 +431,7 @@ internal class InternetTransport(
                 require(decoder.decode(hash).size==32)
                 if(store.receiveOffer(offer)) {
                     store.rememberDigest(offer,hash)
+                    if(payload.optBoolean("offline998"))store.cache998.edit().putBoolean("get:"+id,true).apply()
                     queueReceipt(sender,id)
                     historyChanged=true
                 }
@@ -663,7 +664,13 @@ internal class InternetTransport(
             }
         }
         deliverReceipt()
+        cacheProgress=false
+        historyChanged=false
         requestBlock()
+        if(historyChanged)changed=true
+        if(!cacheProgress && recent.size<78 && LiveCall.stage.isEmpty() && clock()>=cacheRetry)
+            runCatching{pushCache998()}.onFailure{cacheRetry=clock()+15000L}
+        
         if (sent > 0 && prefetched == null) {
             while (sent < 3 && flushOne()) sent++
         }
@@ -674,6 +681,7 @@ internal class InternetTransport(
             prefetched != null -> 20L
             directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
+            cacheProgress -> 120L
             sent == 3 -> 33L
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
@@ -682,6 +690,56 @@ internal class InternetTransport(
     }
 
     private val pulls=mutableMapOf<String,Long>()
+    private var cacheProgress=false
+    private var cacheRetry=0L
+    private fun chunk998(id:String,offset:Long)=UUID.nameUUIDFromBytes("file998:$id:$offset".toByteArray()).toString()
+    private fun pushCache998(){
+        val prefs=store.cache998
+        val job=prefs.all.entries.firstOrNull{it.key.startsWith("job:")}?:return
+        val id=job.key.removePrefix("job:")
+        val peer=job.value as String
+        val m=store.message(peer,id)
+        val since=prefs.getLong("since:"+id,0)
+        if(m==null || !store.canServe(m) || trust.isBlocked(peer) || trust.list().none{it.id==peer} ||
+            System.currentTimeMillis()-since !in 0L..86400000L){
+            prefs.edit().remove(job.key).remove("since:"+id).remove("offset:"+id).apply()
+            return
+        }
+        val pos=prefs.getLong("offset:"+id,0)
+        val bytes=store.serveRange(m,pos)
+        val key=chunk998(id,pos)
+        val body=JSONObject().put("target",id).put("offset",pos).put("bytes",encoder.encodeToString(bytes))
+        val status=request("put998",peer,key,encrypt(peer,key,body)).first
+        if(status!=201){
+            if(status in listOf(400,403,409)){
+                prefs.edit().remove(job.key).putBoolean("failed:"+id,true).apply()
+            }
+            cacheRetry=clock()+15000L
+            return
+        }
+        val edit=prefs.edit().putLong("offset:"+id,pos+bytes.size)
+        if(pos+bytes.size>=m.size)edit.remove(job.key)
+        edit.apply()
+        cacheProgress=true
+    }
+    private fun pullCache998(m:LocalMessage,pos:Long):Boolean{
+        val key=chunk998(m.id,pos)
+        val (status,item)=request("get998",m.peer,key)
+        if(status!=200)return false
+        val signed=JSONObject(item.getString("proof")).put("action","put998").put("sender",m.peer)
+            .put("recipient",identity.fingerprint).put("id",key).put("data",item.getString("data"))
+        verify(signed,item.getString("key"),m.peer)
+        val body=decrypt(m.peer,key,item.getString("data"))
+        require(body.getString("target")==m.id && body.getLong("offset")==pos)
+        val done=store.acceptRange(m,pos,decoder.decode(body.getString("bytes")))
+        if(done){
+            historyChanged=true
+            store.cache998.edit().remove("get:"+m.id).apply()
+            peerStatuses=peerStatuses-m.peer
+        }
+        pulls.remove(m.id)
+        return true
+    }
     private fun requestBlock() {
         if (clock()<blockedUntil) return
         for(peer in trust.list()) {
@@ -690,6 +748,10 @@ internal class InternetTransport(
                 (pulls[it.id] ?: 0L)<=clock() && store.expected(it)!=null
             } ?: continue
             val pos=store.nextOffset(note)
+            if(store.cache998.getBoolean("get:"+note.id,false) && recent.size<85){
+                val fetched=runCatching{pullCache998(note,pos)}.getOrDefault(false)
+                if(fetched){cacheProgress=true;return}
+            }
             pulls[note.id]=clock()+30000L
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
@@ -755,7 +817,7 @@ internal class InternetTransport(
                     return@runCatching true
                 }
                 if (item.kind == "file" && (item.linked || item.size !in 1L..MAX_VOICE || !item.body.matches(Regex("voice-[0-9]+[.]m4a")))) {
-                    body.put("kind","offer").put("size",item.size).put("caption",item.caption).put("hash",store.fileDigest(item))
+                    body.put("kind","offer").put("offline998",store.cache998.contains("since:"+item.id)).put("size",item.size).put("caption",item.caption).put("hash",store.fileDigest(item))
                 } else if (item.kind == "file") {
                     val out = java.io.ByteArrayOutputStream()
                     store.writeAttachment(item,out)

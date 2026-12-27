@@ -574,5 +574,12 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal(db.prepare("SELECT count(*) n FROM helper_rewards WHERE id=?").get(boxes[0].id).n,0);
   now=boxes[0].until_ms+1;
   assert.equal((await staff(a,target245,"member")).body.premiumMark,undefined);
+  const src998=device("src998"),dst998=device("dst998"),blob998=randomUUID();
+  assert.equal((await call(dst998,"key","","",generateKeyPairSync("rsa",{modulusLength:2048}).publicKey.export({type:"spki",format:"der"}).toString("base64"))).status,200);
+  assert.equal((await call(src998,"put998",dst998.id,blob998,"ZGF0YQ==")).status,201);
+  assert.equal((await call(reader,"get998",src998.id,blob998)).status,404);
+  assert.equal((await call(dst998,"get998",src998.id,blob998)).body.data,"ZGF0YQ==");
+  sql.exec("UPDATE cache998 SET expires=? WHERE id=?",now-1,blob998);
+  assert.equal((await call(dst998,"get998",src998.id,blob998)).status,404);
   db.close();
 });

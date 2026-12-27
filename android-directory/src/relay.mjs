@@ -86,6 +86,8 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS relay_receipts (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_keys (owner TEXT PRIMARY KEY, key TEXT NOT NULL, proof TEXT NOT NULL)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
+ sql.exec("CREATE TABLE IF NOT EXISTS cache998(sender TEXT,recipient TEXT,id TEXT,data TEXT,proof TEXT,expires INTEGER,PRIMARY KEY(sender,recipient,id))");
+ sql.exec("CREATE INDEX IF NOT EXISTS cache_expiry998 ON cache998(expires)");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_fifo ON relay_items(recipient)");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_inbox ON relay_items(recipient,expires)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_links (sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,recipient))");
@@ -147,6 +149,7 @@ export function purgeRelay(sql,now,nonceOwner=null){
  sql.exec("DELETE FROM profile_reports WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM tickets WHERE stamp<?",now-30*86400000);
  sql.exec("DELETE FROM relay_items WHERE expires<=?",now);
+ sql.exec("DELETE FROM cache998 WHERE expires<=?",now);
  sql.exec("DELETE FROM relay_receipts WHERE expires<=?",now);
  // The alarm also collects nonces of owners who no longer poll.
  if(nonceOwner)sql.exec("DELETE FROM relay_nonces WHERE owner=? AND expires<=?",nonceOwner,now);
@@ -156,14 +159,14 @@ export function purgeRelay(sql,now,nonceOwner=null){
 }
 export function relayPayload(b){
  const {action,sender,recipient,id,data,nonce,issuedAt}=b;
- if(!["key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
+ if(!["put998","get998","key","get","send","poll","quiet","ack","ackNext","defer","staff","invite","accept","forget"].includes(action)||!fp.test(sender)||!uuid.test(nonce)||!Number.isSafeInteger(issuedAt)||![recipient,id,data].every(v=>typeof v==="string"))throw Error("invalid");
  if(action==="staff"){
   if(id || !fp.test(recipient) || !/^(?:bindadmin:(?:none|[a-f0-9]{64})|ledger:[A-Za-z0-9_,:]{1,800}|devices|terminate:[a-f0-9]{32}|credit:[a-zA-Z0-9_]{3,32}:[1-9][0-9]{0,5}:[a-f0-9]{32}|foundation|unit:[0-4]|skin:[0-3]|paid:[a-zA-Z0-9_]{3,32}:(?:50|100|250):[a-zA-Z0-9_-]{6,64}|vault:[2-5]|dispatch:[2-5]:[a-zA-Z0-9_-]{1,1100}|beta500:[01]|beta500|feedback500:[a-zA-Z0-9_-]{1,1200}|sysadmin:[01]|grantxp:[1-9][0-9]{0,5}(?::[a-f0-9]{32})?|bot:[a-zA-Z0-9_-]{1,16000}|console|pause:(?:0|15|60|180)|penalty:[1-9]:[1-9][0-9]{0,3}|appealstatus|(?:appeal|warn|alias):[A-Za-z0-9_-]{1,1200}|(?:pardon|rejectban):[0-9]{1,16}|inspect|status|shared|member|members:[a-f0-9-]{36}:[0-9]{1,16}|dossier:[0-9]{1,10}|mybadge|hidebadge:[01]|badges|appoint:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}(?::[0-9]{1,6}:[0-9]{1,2})?|newbadge:(?:admin|moderator|helper|user):[a-zA-Z0-9_-]{1,160}|dropbadge:[a-f0-9-]{36}|pin:(?:[a-f0-9-]{36}|-)|assign:[a-f0-9-]{36}:[1-5]|ban:(?:-1|[1-9][0-9]{0,7})|erase|wipe|rtcconfig|mycode|rotate|inbox|clearbot|offer:[a-f0-9-]{36}:SCP-[A-F0-9]{16}|(?:take|skip):[a-f0-9-]{36}|feeds|create:[A-Za-z0-9_-]{1,320}|(?:read|code):[a-f0-9-]{36}|join:[a-f0-9-]{36}(?::[a-f0-9-]{36})?|avatar:[a-f0-9-]{36}:[A-Za-z0-9_-]{1,8000}|editor:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[A-Za-z0-9_-]{1,192}|cover:[a-f0-9-]{36}|(?:resolve|follow):[a-z][a-z0-9_-]{2,31}|rules:[a-f0-9-]{36}:(?:private:-|(?:public|request):[a-z][a-z0-9_-]{2,31}):(?:0|10|30|60|300):[01]|verify:[a-f0-9-]{36}:[01]|(?:approve|reject):[a-f0-9-]{36}:[a-z0-9_]{3,32}|rights:[a-f0-9-]{36}:[a-z0-9_]{3,32}:[0-3]|insights:[a-f0-9-]{36}|social:[a-f0-9-]{36}:[0-9]{1,15}:(?:view|pin|unpin|draw|enter|thread|room|say[A-Za-z0-9_-]{1,1200}|react[0-3]|vote[1-6]|comment[A-Za-z0-9_-]{1,1200})|(?:exclude|restore243):[a-f0-9-]{36}:[a-z0-9_]{3,32}|unlock243:[a-f0-9-]{36}:[a-f0-9-]{36}:[1-9][0-9]{0,2}|(?:post|publish243):[a-f0-9-]{36}:(?:opts[A-Za-z0-9_-]{1,2000}:)?(?:_9j_[A-Za-z0-9_-]{1,59996}:)?[A-Za-z0-9_-]{1,1600}|stats|people:[0-9]{1,9}|metrics|reset:(?:all|packets|top|people)|audit|roster|reports|council|close:[0-9a-f-]{36}|(?:report|o5|alert):[A-Za-z0-9_-]{1,1200}|block(?::(?:1|24|72|168))?|unblock|(?:user|helper|moderator|admin):[1-5])$/.test(data))throw Error("invalid");
  }
  else if(action==="key"){if(recipient||id||data.length>1024||!b64.test(data))throw Error("invalid");}
  else if(["get","invite","accept","forget"].includes(action)){if(!fp.test(recipient)||recipient===sender||id||data)throw Error("invalid");}
- else if(action==="send"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
- else if(action==="ack"||action==="ackNext"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
+ else if(action==="send"||action==="put998"){if(!fp.test(recipient)||recipient===sender||!uuid.test(id)||data.length>180000||!b64.test(data))throw Error("invalid");}
+ else if(action==="get998"||action==="ack"||action==="ackNext"||action==="defer"){if(!fp.test(recipient)||!uuid.test(id)||data)throw Error("invalid");}
  else if(recipient||id||(data && data!=="lite" && !/^privacy[01][012]$/.test(data) && !(/^(?:privacy[01][012]:[a-f0-9]{32}:[a-zA-Z0-9_-]{1,192}|lite:[a-f0-9]{32})$/.test(data) && ["poll","quiet"].includes(action))))throw Error("invalid");
  return new TextEncoder().encode(["scp-relay-v1",action,sender,recipient,id,data,nonce,issuedAt].join("\n"));
 }
@@ -574,7 +577,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       if(recipient!==sender)return deny();
       if(op==="wipe"){
         if(sender!==root)return deny();
-        sql.exec("DELETE FROM relay_items");
+        sql.exec("DELETE FROM relay_items");sql.exec("DELETE FROM cache998");
         sql.exec("DELETE FROM relay_receipts");
         sql.exec("DELETE FROM feed_chat");sql.exec("DELETE FROM posts");
         sql.exec("DELETE FROM bulletin");sql.exec("DELETE FROM helper_mail");
@@ -898,7 +901,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
         sql.exec("UPDATE bots SET secret=NULL WHERE owner=?",recipient);
         for(const table of ["policies","traces","appeals","xp_grants","beta500"])sql.exec("DELETE FROM "+table+" WHERE owner=?",recipient);
         sql.exec("INSERT OR IGNORE INTO removed_accounts VALUES(?)",recipient);
-        for(const table of ["relay_items","relay_receipts","relay_links"])sql.exec("DELETE FROM "+table+" WHERE sender=? OR recipient=?",recipient,recipient);
+        for(const table of ["relay_items","relay_receipts","relay_links","cache998"])sql.exec("DELETE FROM "+table+" WHERE sender=? OR recipient=?",recipient,recipient);
         if(rows("SELECT 1 FROM sqlite_master WHERE name='signals'").length)sql.exec("DELETE FROM signals WHERE sender=? OR recipient=?",recipient,recipient);
         sql.exec("DELETE FROM agent_codes WHERE owner=?",recipient);
         sql.exec("DELETE FROM helper_mail WHERE dest=? OR feed IN (SELECT id FROM feeds WHERE owner=?)",recipient,recipient);
@@ -942,12 +945,26 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
     return result({beta500:sender===root&&!!rows("SELECT 1 FROM beta500 WHERE owner=?",recipient).length,owner:sender===root,canDelegate:sender===root&&recipient!==root&&!removed(recipient),self:sender===recipient,...(actor.role==="sysadmin"?{granted:granted260(recipient),recipientCredits:credits260(recipient)}:{}),...extra,...target,...personnel(recipient),...badge(sql,recipient),until:until(recipient),actor:actor.role,log});
   }
   if(recipient && removed(recipient))return result({error:"removed",subject:recipient},403);
-  if(["send","invite","accept"].includes(action)&&personnel(recipient).blocked)return result({error:"blocked",subject:recipient,until:until(recipient)},403);
+  if(["send","invite","accept","put998","get998"].includes(action)&&personnel(recipient).blocked)return result({error:"blocked",subject:recipient,until:until(recipient)},403);
   if(action==="key"){
    const old=sql.exec("SELECT key FROM relay_keys WHERE owner=?",sender).toArray()[0];
    if(old&&old.key!==data)return result({error:"key_conflict"},409);
    sql.exec("INSERT OR IGNORE INTO relay_keys VALUES(?,?,?)",sender,data,JSON.stringify({action,sender,recipient,id,data,nonce,issuedAt,signature}));
    return result({ok:true});
+  }
+  if(action==="put998" || action==="get998"){
+   const rows=(q,...args)=>sql.exec(q,...args).toArray();
+   const deny=()=>result({error:"forbidden"},403);
+   if(sender===recipient||rows("SELECT 1 FROM relay_links WHERE state='declined' AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))",sender,recipient,recipient,sender).length)return deny();
+   if(action==="get998"){
+    const chunk=rows("SELECT data,proof,public_key AS key FROM cache998 JOIN names ON fingerprint=sender WHERE sender=? AND recipient=? AND id=? AND expires>?",recipient,sender,id,now)[0];
+    return chunk?result(chunk):result({error:"not_cached"},404);
+   }
+   if(!rows("SELECT 1 FROM relay_keys WHERE owner=?",recipient).length)return result({error:"recipient_unavailable"},404);
+   if(rows("SELECT 1 FROM cache998 WHERE sender=? AND recipient=? AND id=?",sender,recipient,id).length)return result({ok:true},201);
+   if(rows("SELECT count(*) n FROM cache998 WHERE sender=?",sender)[0].n>=1024)return result({error:"storage_full"},409);
+   sql.exec("INSERT INTO cache998 VALUES(?,?,?,?,?,?)",sender,recipient,id,data,JSON.stringify({nonce,issuedAt,signature}),now+86400000);
+   return result({ok:true},201);
   }
   if(action==="get"){
    const row=sql.exec("SELECT relay_keys.proof,names.public_key FROM relay_keys JOIN names ON names.fingerprint=relay_keys.owner WHERE relay_keys.owner=?",recipient).toArray()[0];

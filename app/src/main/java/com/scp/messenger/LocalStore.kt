@@ -64,6 +64,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
     }
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
+    internal val cache998=app.getSharedPreferences("offline998_"+accountKey,Context.MODE_PRIVATE)
     internal val relayAccepted=app.getSharedPreferences("relay_accepted_"+accountKey,Context.MODE_PRIVATE)
     internal fun queuedCount(peer:String,accepted:Set<String>)=readableDatabase.rawQuery("SELECT id FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{cursor->
         var count=0
@@ -350,7 +351,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private fun digestOriginal(uri: Uri): ByteArray = scanOriginal(uri).first
 
     /** Outgoing files and favorites retain a read-only document reference, never a private copy. */
-    fun saveAttachment(peer: String, name: String, uri: Uri, caption: String = "", reply: LocalMessage? = null): LocalMessage {
+    fun saveAttachment(peer: String, name: String, uri: Uri, caption: String = "", reply: LocalMessage? = null,offline:Boolean=false): LocalMessage {
         require(caption.toByteArray(Charsets.UTF_8).size <= LanTransport.MAX_BYTES && (reply == null || reply.peer == peer))
         require(uri.scheme == "content")
         try {
@@ -359,10 +360,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             error("Выберите файл из постоянного хранилища телефона")
         }
         val (hash, size) = scanOriginal(uri,peer!="local-favorites")
+        if(offline)require(size in 1L..83886080L)
         val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())
+        if(offline)cache998.edit().putString("job:"+message.id,peer).putLong("since:"+message.id,System.currentTimeMillis()).commit()
         check(insert(message, encrypted)) { "Не удалось сохранить ссылку на файл" }
         return message
     }
