@@ -1065,7 +1065,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val profile = publicProfiles[chat.id]
                         if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(), fontWeight = FontWeight.SemiBold,maxLines=1)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(),color=name996(profile?.showcase?.rgb996?:-1,White), fontWeight = FontWeight.SemiBold,maxLines=1)
                         if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
                             bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
@@ -1638,7 +1638,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val premium994=RelaySession.current()?.takeIf{it.uid==user.getString("id")}?.myPremium994?.collectAsState()?.value
-                    Text(displayName, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text(displayName, color = name996(if((premium994?.first?:0L)>System.currentTimeMillis())card.rgb996 else -1,White), fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
                     badgeInfo?.let{info->
                         RolePlate(info.optString("role","user"),info.optString("badge"))
@@ -1648,7 +1648,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 }
             }
             ShowcaseBody(card)
-            Studio(profileStore,extra,points?:0L){extra=it}
+            Studio(user.getString("id"),profileStore,extra,points?:0L){extra=it}
             CollectionShelf(points?:0L)
             Text(tr("ПОДАРКИ")+"  /  "+presents.sumOf{it.second},color=Muted,fontSize=12.sp)
             presents.forEach{(id,n)->Text(gifts[id]+"  ×  "+n)}

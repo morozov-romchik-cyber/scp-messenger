@@ -36,11 +36,11 @@ private fun decodeCard(value:String):ImageBitmap? {
         BitmapFactory.decodeByteArray(b,0,b.size)?.asImageBitmap()
     }.getOrNull()
 }
-internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0,val portraitLoop:ImageBitmap?=null,val coverLoop:ImageBitmap?=null,val emoji:String=""){
+internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0,val portraitLoop:ImageBitmap?=null,val coverLoop:ImageBitmap?=null,val emoji:String="",val rgb996:Int=-1){
     companion object{
         fun parse(j:JSONObject)=Showcase(j.optString("status").take(64).filterNot{it.isISOControl()},
             j.optInt("rim").coerceIn(0,7),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
-            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"),decodeCard(j.optString("portraitLoop")),decodeCard(j.optString("coverLoop")),j.optString("emoji").takeIf{it in statusIcons}.orEmpty())
+            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"),decodeCard(j.optString("portraitLoop")),decodeCard(j.optString("coverLoop")),j.optString("emoji").takeIf{it in statusIcons}.orEmpty(),j.optInt("rgb996",-1))
     }
 }
 @Composable internal fun Portrait(photo:ImageBitmap?,card:Showcase?,size:Int){
@@ -96,14 +96,14 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
     }
     error("Фото слишком большое")
 }
-@Composable internal fun Studio(store:ProfileAppearance,data:JSONObject,xp:Long,changed:(JSONObject)->Unit){
+@Composable internal fun Studio(uid:String,store:ProfileAppearance,data:JSONObject,xp:Long,changed:(JSONObject)->Unit){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember{mutableStateOf(false)}
     var field by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var problem by remember{mutableStateOf("")}
-    var status by remember{mutableStateOf(data.optString("status"))}
+    var status by remember(data.optString("status")){mutableStateOf(data.optString("status"))}
     fun save(k:String,v:Any){
         val updated=store.extras().put(k,v)
         if(v is String && v.isNotEmpty())when(k){
@@ -139,7 +139,8 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
         }
     },confirmButton={TextButton(onClick={guide=false}){Text("Понятно")}})
     if(open){
-        Text("Эмодзи-статус")
+        Styles996(uid,store,data,changed)
+        Text(tr("Эмодзи-статус"))
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
             statusIcons.forEach{icon->
                 val selected=data.optString("emoji")==icon
@@ -161,7 +162,7 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
             names.indices.chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 pair.forEach{i->
                     val need=awards.getOrNull(i-4)?.first?:0L
-                    FilterChip(data.optInt(k)==i,{save(k,i)},{Text(names[i]+if(xp<need)" · $need XP" else "",fontSize=12.sp)},enabled=xp>=need)
+                    FilterChip(data.optInt(k)==i,{save(k,i)},{Text(names[i]+if(xp<need)" · $need XP" else "",fontSize=12.sp)},enabled=xp>=need || active246(access(ctx,uid)))
                 }
             }}
         }

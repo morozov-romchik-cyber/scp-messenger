@@ -1027,5 +1027,68 @@
   "Mobile Einsatzgruppe",
   "Force mobile",
   "Equipo móvil"
+ ],
+ "Наборы оформления Premium": [
+  "Premium styles",
+  "高级外观预设",
+  "Premium-Designs",
+  "Styles Premium",
+  "Estilos Premium"
+ ],
+ "Сохраните два варианта профиля или до двадцати с Premium. Для Premium доступны выбор цвета имени и все рамки.": [
+  "Save two profile styles or up to twenty with Premium. Premium includes name color and all frames.",
+  "可保存两套外观，高级会员可保存二十套、自定义名字颜色并使用全部头像框。",
+  "Speichere zwei Designs oder bis zu zwanzig mit Premium. Premium bietet Namensfarbe und alle Rahmen.",
+  "Enregistrez deux styles ou vingt avec Premium. Premium inclut la couleur du nom et tous les cadres.",
+  "Guarda dos estilos o hasta veinte con Premium. Premium incluye color del nombre y todos los marcos."
+ ],
+ "Слоты оформления": [
+  "Style slots",
+  "外观预设",
+  "Designplätze",
+  "Styles enregistrés",
+  "Espacios de estilo"
+ ],
+ "Сохранить": [
+  "Save",
+  "保存",
+  "Speichern",
+  "Enregistrer",
+  "Guardar"
+ ],
+ "Применить": [
+  "Apply",
+  "应用",
+  "Anwenden",
+  "Appliquer",
+  "Aplicar"
+ ],
+ "Заменить оформление?": [
+  "Replace this style?",
+  "替换此外观？",
+  "Design ersetzen?",
+  "Remplacer ce style ?",
+  "¿Sustituir estilo?"
+ ],
+ "Цвет имени": [
+  "Name color",
+  "名字颜色",
+  "Namensfarbe",
+  "Couleur du nom",
+  "Color del nombre"
+ ],
+ "Сбросить": [
+  "Reset",
+  "重置",
+  "Zurücksetzen",
+  "Réinitialiser",
+  "Restablecer"
+ ],
+ "Эмодзи-статус": [
+  "Emoji status",
+  "表情状态",
+  "Emoji-Status",
+  "Statut emoji",
+  "Estado de emoji"
  ]
 }
