@@ -1,6 +1,8 @@
 package com.scp.messenger
 
 import android.content.Context
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +27,8 @@ private fun name995(n:Int)=when(n){
     0->"@"+LiveCall.label
     1->tr("Вы")
     2->tr("Экран")+" · @"+LiveCall.label
-    else->tr("Ваш экран")
+    3->tr("Ваш экран")
+    else->(if(n%2==1)tr("Экран")+" · " else "")+LiveCall.room999?.at(n)?.name.orEmpty()
 }
 
 @Composable internal fun Video995(n:Int,modifier:Modifier,big:Boolean=false){
@@ -56,6 +59,9 @@ private fun name995(n:Int)=when(n){
 
 @Composable internal fun Panel995(context:Context){
     val c=LiveCall
+    val room=c.room999
+    var configuring by remember(c.token995){mutableStateOf(false)}
+    var audio by remember(c.token995){mutableStateOf(false)}
     var full by remember(c.token995,c.focus){mutableStateOf(false)}
     Dialog(onDismissRequest={if(full)full=false else c.minimized=true},
         properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
@@ -75,13 +81,16 @@ private fun name995(n:Int)=when(n){
             if(!full)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Tool995(Icons.Default.KeyboardArrowDown,"Свернуть в меню"){c.minimized=true}
                 Column(Modifier.weight(1f).padding(horizontal=10.dp)){
-                    Text(name995(c.focus),color=Color.White,maxLines=1)
+                    Text((room?.let{it.count.toString()+"/10  "}?:"")+name995(c.focus),color=Color.White,maxLines=1)
                     Text(if(c.focus==2 && c.receivedSize998.isNotBlank())c.receivedSize998 else if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=12.sp,color=mint995,maxLines=1)
                 }
+                Tool995(Icons.Default.Tune,"Звук и статистика"){audio=true}
+                if(c.sharing)Tool995(Icons.Default.Settings,"Разрешение"){configuring=true}
                 Tool995(Icons.Default.ZoomIn,"Масштаб"){c.resize(if(c.zoom>=3f)1f else c.zoom+0.5f)}
             }
             Box(Modifier.fillMaxWidth().weight(1f)){
                 Video995(c.focus,Modifier.fillMaxSize().clip(RoundedCornerShape(if(full)0.dp else 18.dp))
+                    .pointerInput(c.focus){detectTransformGestures{_,_,zoom,_->c.resize(c.zoom*zoom)}}
                     .clickable{full=!full},true)
                 Box(Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(8.dp)){
                     Tool995(if(full)Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
@@ -89,23 +98,30 @@ private fun name995(n:Int)=when(n){
                 }
             }
             if(!full){
-            Row(Modifier.fillMaxWidth().heightIn(max=96.dp).weight(0.26f,false),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                val items=listOf(0,1,2,3).filter{it<2 || it==2 && c.watching || it==3 && c.sharing}
+            Row(Modifier.fillMaxWidth().heightIn(max=96.dp).weight(0.26f,false)
+                .then(if(room==null)Modifier else Modifier.horizontalScroll(rememberScrollState())),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                val items=if(room==null)listOf(0,1,2,3).filter{it<2 || it==2 && c.watching || it==3 && c.sharing}
+                    else listOf(1)+listOfNotNull(3.takeIf{c.sharing})+room.windows()
                 for(n in items)key(n){
                     val shape=RoundedCornerShape(12.dp)
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
-                        .border(2.dp,if(n==c.focus)mint995 else panel995,shape).clickable{c.choose(n)}){
+                    val talking=if(room==null)n==0 && c.talking999 else n>=4 && room.at(n)?.speaking==true
+                    Box((if(room==null)Modifier.weight(1f) else Modifier.width(118.dp)).fillMaxHeight().clip(shape)
+                        .border(2.dp,if(talking)mint995 else if(n==c.focus)Color.White else panel995,shape).clickable{c.choose(n)}){
                         Video995(n,Modifier.fillMaxSize().padding(2.dp))
                         Text(name995(n),Modifier.align(Alignment.BottomStart).background(Color(0xb0000000)).padding(4.dp),
                             color=Color.White,fontSize=10.sp,maxLines=1)
                     }
                 }
             }
-            var configuring by remember(c.token995){mutableStateOf(false)}
+            if(audio)AlertDialog(onDismissRequest={audio=false},title={Text(tr("Звук и статистика"))},
+                text={Column(Modifier.verticalScroll(rememberScrollState())){AudioPanel999()}},
+                confirmButton={TextButton(onClick={audio=false}){Text(tr("Закрыть"))}})
             if(configuring)QualityPicker996({configuring=false}){ quality->
                 configuring=false
-                c.quality996=quality
-                request995(context)
+                if(c.sharing)c.change999(quality) else {
+                    c.quality996=quality
+                    request995(context)
+                }
             }
             Button(enabled=c.sharing || !c.requesting,modifier=Modifier.fillMaxWidth(),
                 colors=ButtonDefaults.buttonColors(containerColor=if(c.sharing)Color(0xff942432) else Color(0xff17664d)),
@@ -119,9 +135,9 @@ private fun name995(n:Int)=when(n){
             }
             Row(Modifier.fillMaxWidth().background(panel995,RoundedCornerShape(24.dp)).padding(vertical=6.dp),
                 horizontalArrangement=Arrangement.SpaceEvenly){
-                Tool995(if(c.cameraOn)Icons.Default.Videocam else Icons.Default.VideocamOff,"Камера"){c.toggleCamera()}
+                if(c.withCamera999)Tool995(if(c.cameraOn)Icons.Default.Videocam else Icons.Default.VideocamOff,"Камера"){c.toggleCamera()}
                 Tool995(if(c.muted)Icons.Default.MicOff else Icons.Default.Mic,"Микрофон"){c.mute()}
-                Tool995(Icons.Default.FlipCameraAndroid,"Сменить"){if(c.cameraOn)c.flip()}
+                if(c.withCamera999)Tool995(Icons.Default.FlipCameraAndroid,"Сменить"){if(c.cameraOn)c.flip()}
                 Tool995(if(c.loud)Icons.Default.VolumeUp else Icons.Default.Phone,"Динамик"){c.speaker()}
                 Tool995(Icons.Default.CallEnd,"Завершить",Color(0xffcf283e)){c.end()}
             }

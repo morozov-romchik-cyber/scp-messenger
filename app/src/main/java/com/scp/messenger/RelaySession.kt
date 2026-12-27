@@ -162,6 +162,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     }
                     failures=0
                     if (changed) revision++
+                    LiveCall.checkRoom999(uid,storage,peers)
                     val label="Ваш адрес: @"+relay.networkName+" • "+(relay.warning ?: "Интернет-канал подключён")
                     view.value=RelayView(revision,label,relay.acceptedIds(),relay.onlinePeers,relay.incomingRequests,
                         relay.peerStatuses,relay.typingUntil.toMap(),relay.remoteProfiles.toMap())

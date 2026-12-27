@@ -657,6 +657,7 @@ internal class InternetTransport(
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
+            LiveCall.queued999() && recent.size<90 -> 80L
             LiveCall.pipe?.inbox?.isEmpty()==false -> 10L
             prefetched != null -> 20L
             directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)

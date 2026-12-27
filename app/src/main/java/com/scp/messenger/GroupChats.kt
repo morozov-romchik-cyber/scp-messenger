@@ -242,7 +242,19 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 current.rules.topics.forEach{t->FilterChip(topic==t,{topicDrafts[topic]=draft;topic=t;draft=topicDrafts[t].orEmpty()},{Text(t+" · "+byTopic[t].orEmpty().size+if(t!=topic && !topicDrafts[t].isNullOrBlank())" ✎" else "")})}
                 TextButton(onClick={profile=true}){Text(if(me==current.owner)"Управление" else "Досье")}
             }
-            key(current.id){RadioRoom257(session.uid,current,me,peers)}
+            Row(Modifier.horizontalScroll(rememberScrollState())){
+                if(me in current.members && LiveCall.stage.isEmpty() && Radio257.active==null){
+                    TextButton(onClick={
+                        when{
+                            current.members.size>10->failure="Комната доступна для групп до 10 человек"
+                            me in current.rules.muted->failure="Вам ограничена голосовая связь"
+                            missing->failure="Сначала добавьте участников в доверенные контакты"
+                            else->{LiveCall.roomDial999(Room999(session.uid,current,me,names));back();open=false}
+                        }
+                    }){Text("◉ "+tr("Голосовая комната"))}
+                }
+                key(current.id){RadioRoom257(session.uid,current,me,peers)}
+            }
             held?.let{m->
                 AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
                     TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}

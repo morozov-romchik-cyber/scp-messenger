@@ -6,7 +6,7 @@ import org.webrtc.VideoSource
 /** Called on the main thread. Sample deltas, never compare lifetime totals to a delay threshold. */
 internal class Stream997(
     private val width:Int, private val height:Int, private val maxFps:Int,
-    private val source:VideoSource, private val screen:RtpSender?, private val camera:RtpSender?
+    private val source:VideoSource, private val screen:RtpSender?, private val camera:RtpSender?,private val fast:Boolean=false
 ){
     private var tier=0
     private var pressure=0
@@ -43,15 +43,15 @@ internal class Stream997(
         }
     }
     private fun applyTier(){
-        val longSide=minOf(maxOf(width,height),intArrayOf(3840,3840,3840,2560,1920)[tier])
+        val longSide=minOf(if(fast)1280 else 3840,maxOf(width,height),intArrayOf(3840,3840,3840,2560,1920)[tier])
         fun scale(n:Int)=(n*longSide/maxOf(width,height)/2*2).coerceAtLeast(2)
-        val fps=minOf(maxFps,intArrayOf(240,30,18,12,8)[tier])
-        val limit=minOf(ceiling,intArrayOf(32000000,17500000,9500000,5200000,2600000)[tier])
+        val fps=minOf(if(fast)32 else 240,maxFps,intArrayOf(240,30,18,12,8)[tier])
+        val limit=minOf(if(fast)1800000 else ceiling,ceiling,intArrayOf(32000000,17500000,9500000,5200000,2600000)[tier])
         source.adaptOutputFormat(scale(width),scale(height),fps)
         runCatching{
             screen?.let{sender->
                 val p=sender.parameters
-                p.degradationPreference=org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                p.degradationPreference=if(fast)org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE else org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
                 p.encodings.forEach{it.maxFramerate=fps;it.maxBitrateBps=limit}
                 sender.setParameters(p)
             }

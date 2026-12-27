@@ -43,7 +43,7 @@ class CallService995:Service(){
         builder.addAction(action("end","Завершить"))
         if(Build.VERSION.SDK_INT>=29){
             var mask=if(Build.VERSION.SDK_INT>=30)ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            if(Build.VERSION.SDK_INT>=30 && LiveCall.video)mask=mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if(Build.VERSION.SDK_INT>=30 && LiveCall.video && LiveCall.withCamera999)mask=mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             if(screen)mask=mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             startForeground(995,builder.build(),mask)
         }else startForeground(995,builder.build())

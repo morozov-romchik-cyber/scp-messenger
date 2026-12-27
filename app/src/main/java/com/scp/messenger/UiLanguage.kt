@@ -124,5 +124,13 @@ private val extra995=mapOf(
     "Обновите приложение на обоих устройствах." to listOf("Update the app on both devices.","请在双方设备上更新应用。","App auf beiden Geräten aktualisieren.","Mettez l’application à jour sur les deux appareils.","Actualiza la aplicación en ambos dispositivos."),
     "При сворачивании микрофон может оставаться включённым." to listOf("Your microphone may stay on in the background.","切换到后台后麦克风可能保持开启。","Das Mikrofon kann im Hintergrund aktiv bleiben.","Le micro peut rester actif en arrière-plan.","El micrófono puede seguir activo en segundo plano."),
     "На весь экран" to listOf("Full screen","全屏","Vollbild","Plein écran","Pantalla completa"),
-    "Вернуться к звонку" to listOf("Back to call","返回通话","Zurück zum Anruf","Retour à l’appel","Volver a la llamada")
+    "Вернуться к звонку" to listOf("Back to call","返回通话","Zurück zum Anruf","Retour à l’appel","Volver a la llamada"),
+    "Голосовая комната" to listOf("Voice room","语音房间","Sprachraum","Salon vocal","Sala de voz"),
+    "Звук и статистика" to listOf("Audio and stats","音频和统计","Ton und Statistik","Audio et statistiques","Audio y estadísticas"),
+    "Минимальная задержка" to listOf("Low latency","低延迟","Geringe Latenz","Faible latence","Baja latencia"),
+    "Звук приложений и игр" to listOf("App and game audio","应用和游戏音频","App- und Spielton","Son des applis et jeux","Audio de aplicaciones y juegos"),
+    "Звук устройства передаётся независимо от микрофона." to listOf("Device audio is shared even when the mic is muted.","麦克风静音时仍共享设备音频。","Geräteton wird auch bei stummem Mikrofon geteilt.","Le son reste partagé même si le micro est coupé.","El sonido se comparte aunque se silencie el micrófono."),
+    "Применить" to listOf("Apply","应用","Anwenden","Appliquer","Aplicar"),
+    "Потери" to listOf("Lost packets","丢包","Paketverlust","Paquets perdus","Paquetes perdidos"),
+    "Телефон" to listOf("Earpiece","听筒","Hörer","Écouteur","Auricular")
 )
