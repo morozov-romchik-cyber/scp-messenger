@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
         consentToken=LiveCall.token995
         LiveCall.requesting=true
         runCatching {
-            shareResult.launch(getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+            shareResult.launch(requireNotNull(getSystemService(android.media.projection.MediaProjectionManager::class.java)).createScreenCaptureIntent())
         }.onFailure { consentToken=null;LiveCall.requesting=false }
     }
     override fun onUserLeaveHint(){
@@ -181,8 +181,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if(kicked==0L)SessionGate(session.uid,logoutNow){
-                        if(LiveCall.pip) Video995(LiveCall.focus,Modifier.fillMaxSize())
-                        else Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
+                        Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
                     }
                 }
             }
@@ -228,6 +227,10 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var deleteItems by remember { mutableStateOf(emptyList<LocalMessage>()) }
     var deleteEveryone by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
+    if(LiveCall.pip){
+        Video995(if(LiveCall.focus==3)0 else LiveCall.focus,Modifier.fillMaxSize())
+        return
+    }
     val composerFocus = remember { FocusRequester() }
     // Legacy locally typed contacts are unverified. Keep their history on disk but do not expose them as real accounts.
     val chats = emptyList<Chat>()

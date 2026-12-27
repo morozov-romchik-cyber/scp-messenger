@@ -154,7 +154,10 @@ internal object LiveCall {
         }
     }
     fun stopShare(){
-        if(display==null && helper995==null && !sharing)return
+        if(display==null && helper995==null && !sharing){
+            runCatching{CallService995.active?.show(false)}
+            return
+        }
         screenTrack?.setEnabled(false)
         if(sharing)signal("screen995",(-(++seq)).toString())
         sharing=false
@@ -510,8 +513,21 @@ internal object LiveCall {
 
 @Composable
 internal fun CallWindow(context:Context) {
+    var requested by remember { mutableStateOf("") }
+    var approved by remember { mutableStateOf("") }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if(grants[android.Manifest.permission.RECORD_AUDIO]==true && (!LiveCall.video || grants[android.Manifest.permission.CAMERA]==true))LiveCall.connect(context) else LiveCall.end()
+        if(requested.isNotEmpty() && requested==LiveCall.token995){
+            if(grants[android.Manifest.permission.RECORD_AUDIO]==true && (!LiveCall.video || grants[android.Manifest.permission.CAMERA]==true))approved=requested else LiveCall.end()
+        }
+        requested=""
+    }
+    LaunchedEffect(approved){
+        if(approved.isNotEmpty()){
+            // Android can deliver the permission result before ON_RESUME.
+            while(approved==LiveCall.token995 && !MessageAlerts.resumed)delay(50)
+            if(approved==LiveCall.token995)LiveCall.connect(context)
+            approved=""
+        }
     }
     if(LiveCall.stage.isEmpty() || LiveCall.minimized)return
     if(LiveCall.direct && LiveCall.stage=="Соединено")return
@@ -519,15 +535,15 @@ internal fun CallWindow(context:Context) {
     if(LiveCall.video && !asking){Panel995(context);return}
     AlertDialog(onDismissRequest={if(!asking && !LiveCall.direct)LiveCall.minimized=true},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text((if(LiveCall.direct)"Без камеры и микрофона • " else if(LiveCall.video) "Видеозвонок • " else "Аудиозвонок • ")+LiveCall.stage)
+            Text(tr(if(LiveCall.direct)"Без камеры и микрофона" else if(LiveCall.video) "Видеозвонок" else "Голосовой звонок")+" • "+tr(LiveCall.stage))
             if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
             if(!asking && !LiveCall.direct)TextButton(onClick={LiveCall.minimized=true}){Text("Свернуть в меню")}
-            if(asking) Text("Прямое соединение WebRTC без TURN. Собеседник, Google и Cloudflare могут видеть ваш IP. Видеозвонок продолжится в фоне. При сбое сообщения пойдут через сервер.")
+            if(asking) Text(tr("Собеседник, Google и Cloudflare могут видеть ваш IP при прямом соединении WebRTC.")+" "+tr(if(LiveCall.video)"При сворачивании камера и микрофон могут оставаться включёнными." else "Соединение завершится при выходе из приложения."))
             else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }
                 TextButton(onClick={LiveCall.speaker()}) { Text(if(LiveCall.loud)"Телефон" else "Динамик") }
             }
         }
-    },confirmButton={if(asking) Button(onClick={if(LiveCall.direct) LiveCall.connect(context) else permission.launch(if(LiveCall.video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO))}){Text(if(LiveCall.direct)"Подключиться" else if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить")}},
-    dismissButton={TextButton(onClick={LiveCall.end()}) {Text(if(asking)"Отмена" else "Завершить")}})
+    },confirmButton={if(asking) Button(onClick={if(LiveCall.direct) LiveCall.connect(context) else {requested=LiveCall.token995;permission.launch(if(LiveCall.video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO))}}){Text(tr(if(LiveCall.direct)"Подключиться" else if(LiveCall.stage=="Входящий звонок")"Ответить" else "Позвонить"))}},
+    dismissButton={TextButton(onClick={LiveCall.end()}) {Text(tr(if(asking)"Отмена" else "Завершить"))}})
 }

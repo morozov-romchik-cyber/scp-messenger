@@ -106,5 +106,15 @@ private val extra995=mapOf(
     "Файлы до" to listOf("Files up to", "文件上限", "Dateien bis", "Fichiers jusqu’à", "Archivos de hasta"),
     "без паузы" to listOf("no delay", "无间隔", "ohne Pause", "sans pause", "sin pausa"),
     "пауза" to listOf("delay", "间隔", "Pause", "pause", "pausa"),
-    "Создание групп и каналов (серверный L4)" to listOf("Groups and channels (server L4)", "创建群组和频道（服务器 L4）", "Gruppen und Kanäle (Server L4)", "Groupes et canaux (serveur L4)", "Grupos y canales (servidor L4)")
+    "Создание групп и каналов (серверный L4)" to listOf("Groups and channels (server L4)", "创建群组和频道（服务器 L4）", "Gruppen und Kanäle (Server L4)", "Groupes et canaux (serveur L4)", "Grupos y canales (servidor L4)"),
+    "Входящий звонок" to listOf("Incoming call","来电","Eingehender Anruf","Appel entrant","Llamada entrante"),
+    "Начать звонок?" to listOf("Start call?","发起通话？","Anrufen?","Appeler ?","¿Llamar?"),
+    "Без камеры и микрофона" to listOf("No camera or microphone","无摄像头或麦克风","Ohne Kamera und Mikrofon","Sans caméra ni micro","Sin cámara ni micrófono"),
+    "Голосовой звонок" to listOf("Voice call","语音通话","Sprachanruf","Appel vocal","Llamada de voz"),
+    "Ответить" to listOf("Answer","接听","Annehmen","Répondre","Responder"),
+    "Позвонить" to listOf("Call","呼叫","Anrufen","Appeler","Llamar"),
+    "Подключиться" to listOf("Connect","连接","Verbinden","Se connecter","Conectar"),
+    "Собеседник, Google и Cloudflare могут видеть ваш IP при прямом соединении WebRTC." to listOf("Your contact, Google and Cloudflare may see your IP during direct WebRTC connections.","直接 WebRTC 连接时，对方、Google 和 Cloudflare 可能看到你的 IP。","Bei direktem WebRTC können Kontakt, Google und Cloudflare deine IP sehen.","En WebRTC direct, votre contact, Google et Cloudflare peuvent voir votre IP.","En WebRTC directo, tu contacto, Google y Cloudflare pueden ver tu IP."),
+    "При сворачивании камера и микрофон могут оставаться включёнными." to listOf("Camera and microphone may stay on when minimized.","最小化后摄像头和麦克风可能保持开启。","Kamera und Mikrofon können beim Minimieren aktiv bleiben.","La caméra et le micro peuvent rester actifs après réduction.","La cámara y el micrófono pueden seguir activos al minimizar."),
+    "Соединение завершится при выходе из приложения." to listOf("Leaving the app ends the connection.","离开应用后将断开连接。","Beim Verlassen der App endet die Verbindung.","La connexion se termine en quittant l’application.","La conexión termina al salir de la aplicación.")
 )

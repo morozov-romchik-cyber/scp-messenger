@@ -36,9 +36,6 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
     Text("✦  SCP PREMIUM",color=Color(0xffffd477),fontSize=22.sp)
     Text(if(end>System.currentTimeMillis())"Активна до "+date245(end) else "Подписка не активна")
     Benefits994()
-    if(end>System.currentTimeMillis()){
-        else Text("Для выбора значка обновите сервер Фонда.")
-    }
 
     Text("30 дней · $price SC. Без автопродления. Новый срок добавляется к оставшимся дням.")
     if(!open)Text("Продажи временно закрыты")

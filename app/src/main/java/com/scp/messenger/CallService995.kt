@@ -27,7 +27,7 @@ class CallService995:Service(){
         return START_NOT_STICKY
     }
     fun show(screen:Boolean){
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        requireNotNull(getSystemService(NotificationManager::class.java)).createNotificationChannel(
             NotificationChannel("video995",tr("Видеозвонок"),NotificationManager.IMPORTANCE_LOW))
         fun action(name:String,title:String):Notification.Action{
             val i=Intent(this,CallService995::class.java).setAction(name).putExtra("token",LiveCall.token995)

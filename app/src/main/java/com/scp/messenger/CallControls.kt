@@ -47,7 +47,7 @@ internal fun rewards(level:Int):String {
         IconButton(onClick={open=!open;view.performHapticFeedback(1)}){Icon(Icons.Default.Call,"Звонки",Modifier.graphicsLayer{rotationZ=angle})}
         DropdownMenu(expanded=open,onDismissRequest={open=false}){
             listOf(false,true).forEach { video ->
-                DropdownMenuItem(text={Text(if(video)"Видеозвонок" else "Голосовой звонок")},
+                DropdownMenuItem(text={Text(tr(if(video)"Видеозвонок" else "Голосовой звонок"))},
                     leadingIcon={Icon(if(video)Icons.Default.Videocam else Icons.Default.Call,null)},
                     onClick={open=false;if(LiveCall.direct && LiveCall.stage=="Соединено")replace=video else LiveCall.dial(peer,name,video)})
             }
