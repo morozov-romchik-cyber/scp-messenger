@@ -838,7 +838,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
                     Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(6,"Фонд SCP",Icons.Default.Star),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
                     if(n==6)HorizontalDivider(Modifier.padding(horizontal=18.dp,vertical=10.dp),color=Line)
-                    NavigationDrawerItem(modifier=Modifier.padding(horizontal=10.dp,vertical=2.dp).press239(),shape=RoundedCornerShape(16.dp),label={Text(label)},selected=selected==n,icon={Icon(icon,null,tint=if(selected==n)accent else Muted)},onClick={
+                    NavigationDrawerItem(modifier=Modifier.padding(horizontal=10.dp,vertical=2.dp).press239(),shape=RoundedCornerShape(16.dp),label={Text(tr(label))},selected=selected==n,icon={Icon(icon,null,tint=if(selected==n)accent else Muted)},onClick={
                         if(n>=4)options=n else selected=n;query="";scope.launch{drawer.close()}
                     })
                 }
@@ -873,7 +873,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("SCP   /   MESSENGER",fontFamily=FontFamily.Monospace,fontSize=10.sp,letterSpacing=1.6.sp,color=MaterialTheme.colorScheme.primary)
-                    Text(listOf(tr("Чаты"),tr("Контакты"),"Файлы",tr("Мой профиль"))[selected],fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                    Text(listOf(tr("Чаты"),tr("Контакты"),tr("Файлы"),tr("Мой профиль"))[selected],fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
                 }
                 IconButton(onClick={options=6}){Icon(Icons.Default.Star,"Фонд SCP")}
                 PersonnelPanel(session.uid,localStaff=hasLocalPost(user))
@@ -912,7 +912,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 FilledTonalButton(onClick={selectedChat=favorite;sent=emptyList();message=""},modifier=Modifier.weight(1f)){
                                     Icon(Icons.Default.Star,null,Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(tr("Избранное"),maxLines=1)
                                 }
-                                OutlinedButton(onClick={bots300=!bots300},modifier=Modifier.weight(1f)){Text(if(bots300)"Скрыть ботов" else "Боты  ＋")}
+                                OutlinedButton(onClick={bots300=!bots300},modifier=Modifier.weight(1f)){Text(if(bots300)tr("Скрыть ботов") else tr("Боты")+"  ＋")}
                             }
                             if(bots300){
                                 HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
@@ -955,20 +955,20 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         }
                         var network300 by remember{mutableStateOf(false)}
                         Row(Modifier.fillMaxWidth().clickable{network300=!network300}.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
-                            Text(if(tab==0)"ДИАЛОГИ  /  "+shownTrusted.size else "КОНТАКТЫ  /  "+trusted.size,Modifier.weight(1f),fontSize=11.sp,fontFamily=FontFamily.Monospace,color=Muted)
-                            Text(if(network300)"Скрыть сеть ↑" else "Сеть ↓",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+                            Text(if(tab==0)tr("ДИАЛОГИ")+"  /  "+shownTrusted.size else tr("КОНТАКТЫ")+"  /  "+trusted.size,Modifier.weight(1f),fontSize=11.sp,fontFamily=FontFamily.Monospace,color=Muted)
+                            Text(if(network300)tr("Скрыть сеть")+" ↑" else tr("Сеть")+" ↓",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
                         }
                         if(network300 || globalTransportStatus.isNotBlank() && !globalTransportStatus.contains("Интернет-канал подключён")){
                             Text(globalTransportStatus,color=Muted,fontSize=12.sp)
-                            if(network300)Text(networkStatus+" · Рядом "+nearby.size,color=Muted,fontSize=11.sp)
+                            if(network300)Text(networkStatus+ " · "+tr("Рядом")+" "+nearby.size,color=Muted,fontSize=11.sp)
                         }
-                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text("В локальной сети пользователи не найдены", color = Muted, fontSize = 12.sp)
-                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) "Введите никнейм для поиска в интернете или в сети Wi-Fi" else if(archived)"В архиве пока нет чатов" else "Нет переписок. Добавьте собеседника в разделе «Контакты».", color = Muted, fontSize = 12.sp)
+                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text(tr("В локальной сети пользователи не найдены"), color = Muted, fontSize = 12.sp)
+                        else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) tr("Введите никнейм для поиска в интернете или в сети Wi-Fi") else if(archived)tr("В архиве пока нет чатов") else tr("Нет переписок. Добавьте собеседника в разделе «Контакты»."), color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if(tab==0 && (archived || archiveIds.isNotEmpty() || folder.isNotEmpty() || folders.values.any{it.isNotBlank()})){
                             androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                item{FilterChip(archived,{archived=!archived;folder=""},{Text("Архив · "+archiveIds.count{hiddenChats[it]!=true})})}
-                                items((listOf("")+folders.values).distinct()){f->FilterChip(selected=!archived&&f==folder,onClick={archived=false;folder=f},label={Text(f.ifBlank{"Все"})})}
+                                item{FilterChip(archived,{archived=!archived;folder=""},{Text(tr("Архив")+" · "+archiveIds.count{hiddenChats[it]!=true})})}
+                                items((listOf("")+folders.values).distinct()){f->FilterChip(selected=!archived&&f==folder,onClick={archived=false;folder=f},label={Text(f.ifBlank{tr("Все")})})}
                             }
                         }
                         LazyColumn(state = if (tab == 0) chatsScroll else contactsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {

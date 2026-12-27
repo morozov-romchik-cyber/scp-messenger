@@ -25,6 +25,11 @@ internal object UiLanguage {
             obj.keys().asSequence().associateWith{obj.getString(it)}
         }.getOrDefault(emptyMap())
         table=if(code=="ru")next else next+extra995.mapValues{it.value[choices.keys.indexOf(code)-1]}
+        if(code!="ru"){
+            val index=choices.keys.indexOf(code)-1
+            val patch=JSONObject(context.assets.open("lang/patch.json").bufferedReader().use{it.readText()})
+            table=table+patch.keys().asSequence().associateWith{patch.getJSONArray(it).getString(index)}
+        }
         current=code
     }
     fun text(value: String): String = table[value] ?: value

@@ -63,6 +63,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.webrtc-sdk:android:144.7559.01")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

@@ -729,9 +729,9 @@ internal fun CallWindow(context:Context) {
                     Checkbox(LiveCall.withCamera999,{LiveCall.withCamera999=it})
                     Text(tr("Камера"))
                 }
-                if(LiveCall.room999!=null)Text("В комнату могут входить доверенные участники группы. Они услышат вас и увидят включённые камеру и демонстрацию.")
+                if(LiveCall.room999!=null)Text(tr("В комнату могут входить доверенные участники группы. Они услышат вас и увидят включённые камеру и демонстрацию."))
             }
-            if(!asking && !LiveCall.direct)TextButton(onClick={LiveCall.minimized=true}){Text("Свернуть в меню")}
+            if(!asking && !LiveCall.direct)TextButton(onClick={LiveCall.minimized=true}){Text(tr("Свернуть в меню"))}
             if(asking) Text(tr("Собеседник, Google и Cloudflare могут видеть ваш IP при прямом соединении WebRTC.")+" "+tr(if(LiveCall.video)"При сворачивании камера и микрофон могут оставаться включёнными." else if(LiveCall.direct)"Соединение завершится при выходе из приложения." else "При сворачивании микрофон может оставаться включённым."))
             else if(!LiveCall.direct) Row {
                 TextButton(onClick={LiveCall.mute()}) { Text(if(LiveCall.muted)"Вкл. микр." else "Выкл. микр.") }

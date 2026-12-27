@@ -88,16 +88,16 @@ private val prices=listOf(0,50,100,150)
         Column(Modifier.fillMaxSize().background(Color(0xff08090b)).padding(horizontal=16.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 TextButton(onClick=close){Text("←",color=Color.White,fontSize=24.sp)}
-                Text("Фонд SCP",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=21.sp)
-                TextButton(enabled=!busy,onClick={send("foundation")}){Text("Обновить")}
+                Text(tr("Фонд SCP"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=21.sp)
+                TextButton(enabled=!busy,onClick={send("foundation")}){Text(tr("Обновить"))}
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(label)})}
+                tabs.forEachIndexed{i,label->FilterChip(tab==i,{tab=i;status=""},{Text(tr(label))})}
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 FilterChip(tab==10,{tab=10},{Text("Vault")})
-                FilterChip(tab==9,{tab=9},{Text("Смена")})
-                FilterChip(tab==7,{tab=7},{Text("Кошелёк · SC")})
+                FilterChip(tab==9,{tab=9},{Text(tr("Смена"))})
+                FilterChip(tab==7,{tab=7},{Text(tr("Кошелёк · SC"))})
                 FilterChip(tab==8,{tab=8},{Text("✦ Premium")})
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -117,7 +117,7 @@ private val prices=listOf(0,50,100,150)
                             if(!address.equals(name,true))Text("Локальное имя · @$name",color=Color.LightGray,fontSize=13.sp)
                             Text(divisions[prefs.getInt("division",0).coerceIn(0,4)])
                             Text((if(level>0)"L$level" else "L—")+"   /   $xp XP   /   "+(balance?.toString()?:"—")+" SC",color=accent) 
-                            Text("Нажмите, чтобы перевернуть",fontSize=12.sp,color=Color.LightGray)
+                            Text(tr("Нажмите, чтобы перевернуть"),fontSize=12.sp,color=Color.LightGray)
                             }
                         }
                     }
@@ -128,7 +128,7 @@ private val prices=listOf(0,50,100,150)
                         8->Premium246(uid,record){send("foundation")}
                         7->Wallet245(uid,record){send("foundation")}
                         0->{
-                            Text("Ежедневные задания",fontSize=20.sp,fontWeight=FontWeight.Bold)
+                            Text(tr("Ежедневные задания"),fontSize=20.sp,fontWeight=FontWeight.Bold)
                             Text("Доставьте сообщения или файлы. Отправка в группу считается один раз. Избранное не учитывается.")
                             listOf(3,10,20).forEachIndexed{i,n->
                                 val progress=s?.firstOrNull()?.coerceAtMost(n.toLong())?:0L
@@ -205,7 +205,7 @@ private val prices=listOf(0,50,100,150)
                 }
             }
         }
-        if(pending.isNotBlank())AlertDialog(onDismissRequest={pending=""},title={Text(question)},confirmButton={TextButton(onClick={send(pending);pending=""}){Text("Подтвердить")}},dismissButton={TextButton(onClick={pending=""}){Text("Отмена")}})
+        if(pending.isNotBlank())AlertDialog(onDismissRequest={pending=""},title={Text(question)},confirmButton={TextButton(onClick={send(pending);pending=""}){Text("Подтвердить")}},dismissButton={TextButton(onClick={pending=""}){Text(tr("Отмена"))}})
     }
 }
 
@@ -254,5 +254,5 @@ private val prices=listOf(0,50,100,150)
                     .onFailure{status=it.message?:"Ошибка выдачи"}
                 busy=false
             }
-        }){Text("Выдать")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+        }){Text("Выдать")}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
 }

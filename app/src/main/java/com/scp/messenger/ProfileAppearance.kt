@@ -212,6 +212,6 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
     if(role=="sysadmin")return
     if(profileView && member?.review==true)ProfileReview(uid,peerId)
     val online=near || member?.online==true
-    Text(note?:when{online->"В сети";member?.online==false->"Не в сети";else->"Статус неизвестен"},
+    Text(note?:when{online->tr("В сети");member?.online==false->tr("Не в сети");else->tr("Статус неизвестен")},
         color=if(online)Color.White else Color.LightGray,fontSize=12.sp)
 }

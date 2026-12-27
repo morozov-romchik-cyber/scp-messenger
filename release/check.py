@@ -24,8 +24,17 @@ codes = [tuple(map(int, entry['version'].split('.'))) for entry in notes]
 check(codes and codes == sorted(set(codes), reverse=True), 'Duplicate or unordered releases')
 for entry in notes:
     v = entry['version']
-    check(re.fullmatch(r'\d\.\d\.\d\.\d(?:\.\d)?', v) and int(v.replace('.', '')) == entry['code'], v)
+    check(re.fullmatch(r'\d\.\d\.\d\.\d(?:\.\d){0,2}', v) and int(v.replace('.', '')) == entry['code'], v)
     check(entry['title'].strip() and entry['changes'] and all(s.strip() for s in entry['changes']), v)
+patch=json.loads((src / 'assets/lang/patch.json').read_text(encoding='utf-8'))
+for key,values in patch.items():
+    check(len(values)==5 and all(v.strip() and not re.search('[А-Яа-яЁё]',v) for v in values),key)
+for key in ['Мой профиль','Чаты','Контакты','Данные и память','Фонд SCP','Настройки чатов','Конфиденциальность','Файлы','Вложения','ДИАЛОГИ','Группы','Боты','Каналы','Не в сети','Все записи']:
+    check(key in patch,key)
+for entry in notes[:6]:
+    for key in [entry['title'],*entry['changes']]:
+        check(key in patch,'Missing translation: '+key)
+print('Localization:',len(patch),'strings in six languages')
 current = notes[0]['version']
 print('Release history:', current, len(notes))
 android = '{http://schemas.android.com/apk/res/android}'

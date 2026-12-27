@@ -86,7 +86,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
     }
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         ChannelButton(session.uid,Modifier.weight(1f),false)
-        TerminalKey("01  //  COMMS","Группы · "+rooms.size,Modifier.weight(1f)){open=true}
+        TerminalKey("01  //  COMMS",tr("Группы")+" · "+rooms.size,Modifier.weight(1f)){open=true}
     }
     if(!open)return
     var topic by remember(room?.id){mutableStateOf(general242)}
@@ -103,11 +103,11 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
         val peers=contacts.filter { it.id!=me }.distinctBy { it.id }
         val selected=chosen.intersect(peers.map { it.id }.toSet())
         if(!creating) {
-            AlertDialog(onDismissRequest={back()},title={Text("Группы")},text={
+            AlertDialog(onDismissRequest={back()},title={Text(tr("Группы"))},text={
                 LazyColumn(Modifier.width(280.dp).heightIn(max=260.dp)) {
                     item{
                         var code by remember{mutableStateOf("")}
-                        OutlinedTextField(code,{code=it.trim().take(160)},singleLine=true,label={Text("Код группы")})
+                        OutlinedTextField(code,{code=it.trim().take(160)},singleLine=true,label={Text(tr("Код группы"))})
                         TextButton(enabled=!busy && me.isNotBlank() && code.isNotBlank(),onClick={
                             val parts=code.split(":")
                             if(parts.size!=3 || parts.first()!="SCP2" || peers.none{it.id==parts[1]})failure="Проверьте код и добавьте владельца в контакты"
@@ -120,10 +120,10 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                     busy=false
                                 }
                             }
-                        }){Text("Подать заявку")}
+                        }){Text(tr("Подать заявку"))}
                         if(failure.isNotBlank())Text(failure)
                     }
-                    if(rooms.isEmpty())item {Text("Групп пока нет")}
+                    if(rooms.isEmpty())item {Text(tr("Групп пока нет"))}
                     items(rooms,key={it.id}) { g ->
                         Row(verticalAlignment=Alignment.CenterVertically){
                             CommunityAvatar(g.avatar)
@@ -131,15 +131,15 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         }
                     }
                 }
-            },confirmButton={Button(enabled=level>=4,onClick={chosen=emptySet();title="";creating=true}){Text(if(level>=4)"Создать группу" else "Создание с L4")}},
-            dismissButton={TextButton(onClick={back()}){Text("Закрыть")}})
+            },confirmButton={Button(enabled=level>=4,onClick={chosen=emptySet();title="";creating=true}){Text(if(level>=4)tr("Создать группу") else tr("Создание с L4"))}},
+            dismissButton={TextButton(onClick={back()}){Text(tr("Закрыть"))}})
         } else {
             Dialog(onDismissRequest={back()}) {
                 Surface(Modifier.fillMaxWidth().heightIn(max=440.dp),shape=RoundedCornerShape(16.dp),color=Color(0xff141414),contentColor=Color.White) {
                     Column(Modifier.padding(14.dp)) {
                         LazyColumn(Modifier.weight(1f,false).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             item { TerminalCode("SCP   //   НОВАЯ ГРУППА") }
-                            item { OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},singleLine=true,label={Text("Название группы")}) }
+                            item { OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},singleLine=true,label={Text(tr("Название группы"))}) }
                             item { Text("Выберите 2–15 контактов. Позже можно принять заявки.",fontSize=13.sp) }
                             items(peers) { p ->
                                 val active=p.id in selected
@@ -152,7 +152,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         }
                         Text(if(peers.size<2)"Добавьте ещё контактов — "+(2-peers.size) else "Выбрано — "+selected.size,fontSize=12.sp)
                         Row {
-                            TextButton(onClick={back()}){Text("Назад")}
+                            TextButton(onClick={back()}){Text(tr("Назад"))}
                             Button(enabled=level>=4 && me.isNotBlank() && title.isNotBlank() && selected.size in 2..15,onClick={
                                 if(!busy) {
                                     val participants=(selected+me).sorted()
@@ -168,7 +168,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                                         busy=false
                                     }
                                 }
-                            }){Text("Создать")}
+                            }){Text(tr("Создать"))}
                         }
                     }
                 }
@@ -195,7 +195,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 TextButton(onClick={attach=false;runCatching{picker.launch(types)}.onFailure{failure="Не удалось открыть выбор файлов"}}){Text(title)}
             }
         }
-    },confirmButton={TextButton(onClick={attach=false}){Text("Отмена")}})
+    },confirmButton={TextButton(onClick={attach=false}){Text(tr("Отмена"))}})
     val bans by session.bans.collectAsState()
     var profile by remember(current.id){ mutableStateOf(false) }
     val peers=contacts.associateBy{it.id}
@@ -259,7 +259,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
                     TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}
                     if(!isArt(JSONObject(m.body).optString("text")))TextButton(onClick={copyMessage(context,JSONObject(m.body).optString("text"));held=null}){Text("Копировать")}
-                }},confirmButton={TextButton(onClick={held=null}){Text("Закрыть")}})
+                }},confirmButton={TextButton(onClick={held=null}){Text(tr("Закрыть"))}})
             }
             val scroll=rememberLazyListState()
             val chatScope=rememberCoroutineScope()
@@ -323,7 +323,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             }
             if(quote.isNotBlank())Row(verticalAlignment=Alignment.CenterVertically){
                 Text("↩ "+quote,Modifier.weight(1f).padding(10.dp),maxLines=2,color=Color.White)
-                TextButton(onClick={quote=""}){Text("Отмена")}
+                TextButton(onClick={quote=""}){Text(tr("Отмена"))}
             }
             if(me in current.rules.muted)Text("Владелец отключил текст и стикеры",Modifier.padding(8.dp),color=muted,fontSize=12.sp)
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
@@ -344,7 +344,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                             }
                         }
                     }
-                },confirmButton={TextButton(onClick={maker=false}){Text("Закрыть")}})
+                },confirmButton={TextButton(onClick={maker=false}){Text(tr("Закрыть"))}})
                 IconButton(enabled=!busy && !missing && me !in current.rules.noFiles,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
                 OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && me !in current.rules.muted && draft.isNotBlank(),onClick={
@@ -399,7 +399,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 }}
             }
         }
-    },confirmButton={TextButton(onClick={profile=false}){Text("Закрыть",color=Color.White)}})
+    },confirmButton={TextButton(onClick={profile=false}){Text(tr("Закрыть"),color=Color.White)}})
 }
 
 @Composable internal fun TerminalCode(value:String) {

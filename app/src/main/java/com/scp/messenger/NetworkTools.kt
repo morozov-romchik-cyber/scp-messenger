@@ -58,7 +58,7 @@ internal fun banLabel(until:Long)=when(until){
 
 @Composable internal fun ChannelButton(uid:String,modifier:Modifier,staff:Boolean){
     var opened by remember {mutableStateOf(false)}
-    TerminalKey("02  //  FEEDS","Каналы",modifier){opened=true}
+    TerminalKey("02  //  FEEDS",tr("Каналы"),modifier){opened=true}
     if(opened)ChannelBrowser(uid,staff){opened=false}
 }
 
@@ -454,7 +454,7 @@ internal fun banLabel(until:Long)=when(until){
                 Column(Modifier.fillMaxSize().background(Color.Black)){
                     Row(Modifier.fillMaxWidth().background(Color(0xff121212)).padding(vertical=9.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
                         IconButton(onClick={back()}){Icon(Icons.Default.ArrowBack,"Назад",tint=Color.White)}
-                        Text("Каналы",Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                        Text(tr("Каналы"),Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White)
                         Box{
                             IconButton(onClick={menu=true},enabled=!busy){Icon(Icons.Default.MoreVert,"Действия с каналами",tint=Color.White)}
                             DropdownMenu(expanded=menu,onDismissRequest={menu=false}){

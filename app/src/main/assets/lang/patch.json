@@ -1,0 +1,674 @@
+{
+ "Мой профиль": [
+  "My profile",
+  "我的个人资料",
+  "Mein Profil",
+  "Mon profil",
+  "Mi perfil"
+ ],
+ "Чаты": [
+  "Chats",
+  "聊天",
+  "Chats",
+  "Discussions",
+  "Chats"
+ ],
+ "Контакты": [
+  "Contacts",
+  "联系人",
+  "Kontakte",
+  "Contacts",
+  "Contactos"
+ ],
+ "Данные и память": [
+  "Data and storage",
+  "数据与存储",
+  "Daten und Speicher",
+  "Données et stockage",
+  "Datos y almacenamiento"
+ ],
+ "Фонд SCP": [
+  "SCP Foundation",
+  "SCP基金会",
+  "SCP-Stiftung",
+  "Fondation SCP",
+  "Fundación SCP"
+ ],
+ "Настройки чатов": [
+  "Chat settings",
+  "聊天设置",
+  "Chat-Einstellungen",
+  "Paramètres des discussions",
+  "Ajustes de chat"
+ ],
+ "Конфиденциальность": [
+  "Privacy",
+  "隐私",
+  "Datenschutz",
+  "Confidentialité",
+  "Privacidad"
+ ],
+ "Файлы": [
+  "Files",
+  "文件",
+  "Dateien",
+  "Fichiers",
+  "Archivos"
+ ],
+ "Каналы": [
+  "Channels",
+  "频道",
+  "Kanäle",
+  "Chaînes",
+  "Canales"
+ ],
+ "Группы": [
+  "Groups",
+  "群组",
+  "Gruppen",
+  "Groupes",
+  "Grupos"
+ ],
+ "Боты": [
+  "Bots",
+  "机器人",
+  "Bots",
+  "Bots",
+  "Bots"
+ ],
+ "Скрыть ботов": [
+  "Hide bots",
+  "隐藏机器人",
+  "Bots ausblenden",
+  "Masquer les bots",
+  "Ocultar bots"
+ ],
+ "ДИАЛОГИ": [
+  "CHATS",
+  "会话",
+  "CHATS",
+  "DISCUSSIONS",
+  "CHATS"
+ ],
+ "КОНТАКТЫ": [
+  "CONTACTS",
+  "联系人",
+  "KONTAKTE",
+  "CONTACTS",
+  "CONTACTOS"
+ ],
+ "Сеть": [
+  "Network",
+  "网络",
+  "Netzwerk",
+  "Réseau",
+  "Red"
+ ],
+ "Скрыть сеть": [
+  "Hide network",
+  "隐藏网络",
+  "Netzwerk ausblenden",
+  "Masquer le réseau",
+  "Ocultar red"
+ ],
+ "В сети": [
+  "Online",
+  "在线",
+  "Online",
+  "En ligne",
+  "En línea"
+ ],
+ "Не в сети": [
+  "Offline",
+  "离线",
+  "Offline",
+  "Hors ligne",
+  "Sin conexión"
+ ],
+ "Статус неизвестен": [
+  "Unknown status",
+  "状态未知",
+  "Status unbekannt",
+  "Statut inconnu",
+  "Estado desconocido"
+ ],
+ "Вложения": [
+  "Attachments",
+  "附件",
+  "Anhänge",
+  "Pièces jointes",
+  "Adjuntos"
+ ],
+ "Выбрано": [
+  "Selected",
+  "已选择",
+  "Ausgewählt",
+  "Sélection",
+  "Selección"
+ ],
+ "Удалить всё": [
+  "Delete all",
+  "全部删除",
+  "Alle löschen",
+  "Tout supprimer",
+  "Eliminar todo"
+ ],
+ "Удалить": [
+  "Delete",
+  "删除",
+  "Löschen",
+  "Supprimer",
+  "Eliminar"
+ ],
+ "Выбрать": [
+  "Select",
+  "选择",
+  "Auswählen",
+  "Sélectionner",
+  "Seleccionar"
+ ],
+ "Снять выбор": [
+  "Clear selection",
+  "取消选择",
+  "Auswahl aufheben",
+  "Désélectionner",
+  "Borrar selección"
+ ],
+ "Память вложений": [
+  "Attachment storage",
+  "附件存储空间",
+  "Speicher für Anhänge",
+  "Stockage des pièces jointes",
+  "Espacio de adjuntos"
+ ],
+ "Только локальные копии": [
+  "Local copies only",
+  "仅本地副本",
+  "Nur lokale Kopien",
+  "Copies locales uniquement",
+  "Solo copias locales"
+ ],
+ "Фото": [
+  "Photos",
+  "照片",
+  "Fotos",
+  "Photos",
+  "Fotos"
+ ],
+ "Видео и кружки": [
+  "Videos and video notes",
+  "视频和视频消息",
+  "Videos und Videonachrichten",
+  "Vidéos et messages vidéo",
+  "Vídeos y videomensajes"
+ ],
+ "Аудио": [
+  "Audio",
+  "音频",
+  "Audio",
+  "Audio",
+  "Audio"
+ ],
+ "Документы и другое": [
+  "Documents and more",
+  "文档及其他",
+  "Dokumente und mehr",
+  "Documents et autres",
+  "Documentos y otros"
+ ],
+ "Нет вложений": [
+  "No attachments",
+  "暂无附件",
+  "Keine Anhänge",
+  "Aucune pièce jointe",
+  "Sin adjuntos"
+ ],
+ "Удалить вложения": [
+  "Delete attachments",
+  "删除附件",
+  "Anhänge löschen",
+  "Supprimer les pièces jointes",
+  "Eliminar adjuntos"
+ ],
+ "Копии исчезнут из приложения на этом устройстве. Восстановление не гарантировано. Оригиналы и файлы, сохранённые в галерею, останутся.": [
+  "Copies will be removed from the app on this device. Recovery is not guaranteed. Originals and files saved to the gallery will remain.",
+  "将删除此设备上应用内的副本，可能无法恢复。原文件和保存到相册的文件将保留。",
+  "Kopien werden auf diesem Gerät aus der App entfernt. Eine Wiederherstellung ist nicht garantiert. Originale und Dateien in der Galerie bleiben erhalten.",
+  "Les copies seront supprimées de l’application sur cet appareil. Leur récupération n’est pas garantie. Les originaux et les fichiers de la galerie seront conservés.",
+  "Se eliminarán las copias de la aplicación en este dispositivo. No se garantiza su recuperación. Se conservarán los originales y los archivos de la galería."
+ ],
+ "Удалено": [
+  "Deleted",
+  "已删除",
+  "Gelöscht",
+  "Supprimés",
+  "Eliminados"
+ ],
+ "Не удалось удалить": [
+  "Failed to delete",
+  "删除失败",
+  "Löschen fehlgeschlagen",
+  "Échec de la suppression",
+  "Error al eliminar"
+ ],
+ "Отмена": [
+  "Cancel",
+  "取消",
+  "Abbrechen",
+  "Annuler",
+  "Cancelar"
+ ],
+ "Все записи": [
+  "All entries",
+  "全部记录",
+  "Alle Einträge",
+  "Toutes les entrées",
+  "Todas las entradas"
+ ],
+ "Проверяем обновления…": [
+  "Checking for updates…",
+  "正在检查更新…",
+  "Suche nach Updates…",
+  "Recherche de mises à jour…",
+  "Buscando actualizaciones…"
+ ],
+ "Сохранённые записи · сервер недоступен": [
+  "Saved entries · server unavailable",
+  "本地记录 · 服务器不可用",
+  "Lokale Einträge · Server nicht erreichbar",
+  "Historique local · serveur indisponible",
+  "Historial local · servidor no disponible"
+ ],
+ "НОВЕЕ УСТАНОВЛЕННОЙ": [
+  "NEWER THAN INSTALLED",
+  "有新版本",
+  "NEUERE VERSION",
+  "VERSION PLUS RÉCENTE",
+  "VERSIÓN MÁS RECIENTE"
+ ],
+ "Оригинал": [
+  "Original",
+  "原文",
+  "Original",
+  "Original",
+  "Original"
+ ],
+ "Перевести архив · загрузить языковые пакеты": [
+  "Translate archive · download language packs",
+  "翻译历史记录 · 下载语言包",
+  "Archiv übersetzen · Sprachpakete laden",
+  "Traduire les archives · télécharger les langues",
+  "Traducir historial · descargar idiomas"
+ ],
+ "Перевод…": [
+  "Translating…",
+  "正在翻译…",
+  "Übersetzung läuft…",
+  "Traduction…",
+  "Traduciendo…"
+ ],
+ "Повторить перевод": [
+  "Retry translation",
+  "重新翻译",
+  "Erneut übersetzen",
+  "Réessayer la traduction",
+  "Reintentar traducción"
+ ],
+ "Машинный перевод": [
+  "Machine translation",
+  "机器翻译",
+  "Maschinelle Übersetzung",
+  "Traduction automatique",
+  "Traducción automática"
+ ],
+ "Скрыть": [
+  "Hide",
+  "隐藏",
+  "Ausblenden",
+  "Masquer",
+  "Ocultar"
+ ],
+ "Архив": [
+  "Archive",
+  "归档",
+  "Archiv",
+  "Archives",
+  "Archivo"
+ ],
+ "Все": [
+  "All",
+  "全部",
+  "Alle",
+  "Tout",
+  "Todos"
+ ],
+ "Рядом": [
+  "Nearby",
+  "附近",
+  "In der Nähe",
+  "À proximité",
+  "Cerca"
+ ],
+ "В локальной сети пользователи не найдены": [
+  "No users on the local network",
+  "局域网中未找到用户",
+  "Keine Nutzer im lokalen Netzwerk gefunden",
+  "Aucun utilisateur sur le réseau local",
+  "No hay usuarios en la red local"
+ ],
+ "Введите никнейм для поиска в интернете или в сети Wi-Fi": [
+  "Enter a username to search online or on Wi-Fi",
+  "输入用户名以在互联网或无线局域网中搜索",
+  "Zur Suche im Internet oder WLAN Nutzernamen eingeben",
+  "Saisissez un pseudo pour chercher sur Internet ou en Wi-Fi",
+  "Introduce un alias para buscar en Internet o por wifi"
+ ],
+ "В архиве пока нет чатов": [
+  "No archived chats",
+  "暂无归档聊天",
+  "Keine archivierten Chats",
+  "Aucune discussion archivée",
+  "No hay chats archivados"
+ ],
+ "Нет переписок. Добавьте собеседника в разделе «Контакты».": [
+  "No chats yet. Add someone in Contacts.",
+  "暂无聊天。请在联系人中添加好友。",
+  "Keine Chats. Füge jemanden unter Kontakte hinzu.",
+  "Aucune discussion. Ajoutez une personne dans Contacts.",
+  "Sin chats. Añade a alguien en Contactos."
+ ],
+ "Код группы": [
+  "Group code",
+  "群组代码",
+  "Gruppencode",
+  "Code du groupe",
+  "Código del grupo"
+ ],
+ "Подать заявку": [
+  "Request to join",
+  "申请加入",
+  "Beitritt beantragen",
+  "Demander à rejoindre",
+  "Solicitar acceso"
+ ],
+ "Групп пока нет": [
+  "No groups yet",
+  "暂无群组",
+  "Noch keine Gruppen",
+  "Aucun groupe",
+  "Aún no hay grupos"
+ ],
+ "Создать группу": [
+  "Create group",
+  "创建群组",
+  "Gruppe erstellen",
+  "Créer un groupe",
+  "Crear grupo"
+ ],
+ "Создание с L4": [
+  "Requires L4",
+  "需要 L4",
+  "Ab L4",
+  "À partir de L4",
+  "Desde L4"
+ ],
+ "Название группы": [
+  "Group name",
+  "群组名称",
+  "Gruppenname",
+  "Nom du groupe",
+  "Nombre del grupo"
+ ],
+ "Закрыть": [
+  "Close",
+  "关闭",
+  "Schließen",
+  "Fermer",
+  "Cerrar"
+ ],
+ "Назад": [
+  "Back",
+  "返回",
+  "Zurück",
+  "Retour",
+  "Volver"
+ ],
+ "Создать": [
+  "Create",
+  "创建",
+  "Erstellen",
+  "Créer",
+  "Crear"
+ ],
+ "Свернуть в меню": [
+  "Minimize to menu",
+  "最小化到菜单",
+  "Ins Menü minimieren",
+  "Réduire dans le menu",
+  "Minimizar al menú"
+ ],
+ "В комнату могут входить доверенные участники группы. Они услышат вас и увидят включённые камеру и демонстрацию.": [
+  "Trusted group members can join. They can hear you and see your camera or shared screen when enabled.",
+  "受信任的群成员可以加入。他们能听到你的声音，并看到已开启的摄像头和共享屏幕。",
+  "Vertraute Gruppenmitglieder können beitreten. Sie hören dich und sehen deine aktive Kamera und Bildschirmfreigabe.",
+  "Les membres de confiance peuvent rejoindre le salon. Ils vous entendent et voient votre caméra et votre écran si vous les activez.",
+  "Los miembros de confianza pueden entrar. Te oirán y verán tu cámara y pantalla si las activas."
+ ],
+ "Задания": [
+  "Tasks",
+  "任务",
+  "Aufgaben",
+  "Missions",
+  "Tareas"
+ ],
+ "Отделы": [
+  "Departments",
+  "部门",
+  "Abteilungen",
+  "Services",
+  "Departamentos"
+ ],
+ "Магазин": [
+  "Shop",
+  "商店",
+  "Shop",
+  "Boutique",
+  "Tienda"
+ ],
+ "Коллекция": [
+  "Collection",
+  "收藏",
+  "Sammlung",
+  "Collection",
+  "Colección"
+ ],
+ "Оплаты": [
+  "Payments",
+  "付款",
+  "Zahlungen",
+  "Paiements",
+  "Pagos"
+ ],
+ "Выдача SC": [
+  "Grant SC",
+  "发放 SC",
+  "SC vergeben",
+  "Attribuer des SC",
+  "Otorgar SC"
+ ],
+ "Смена": [
+  "Shift",
+  "班次",
+  "Schicht",
+  "Service",
+  "Turno"
+ ],
+ "Кошелёк · SC": [
+  "Wallet · SC",
+  "钱包 · SC",
+  "Guthaben · SC",
+  "Portefeuille · SC",
+  "Cartera · SC"
+ ],
+ "Обновить": [
+  "Refresh",
+  "刷新",
+  "Aktualisieren",
+  "Actualiser",
+  "Actualizar"
+ ],
+ "Нажмите, чтобы перевернуть": [
+  "Tap to flip",
+  "点击翻面",
+  "Zum Umdrehen tippen",
+  "Touchez pour retourner",
+  "Toca para girar"
+ ],
+ "Ежедневные задания": [
+  "Daily tasks",
+  "每日任务",
+  "Tägliche Aufgaben",
+  "Missions du jour",
+  "Tareas diarias"
+ ],
+ "Интерфейс и журнал обновлений": [
+  "Interface and update history",
+  "界面与更新历史",
+  "Oberfläche und Versionsverlauf",
+  "Interface et historique des mises à jour",
+  "Interfaz e historial de actualizaciones"
+ ],
+ "Меню, список чатов, память вложений и последние записи журнала используют выбранный язык.": [
+  "The menu, chat list, attachment storage and recent release notes now use your selected language.",
+  "菜单、聊天列表、附件存储和近期更新说明现已使用所选语言。",
+  "Menü, Chatliste, Anhangspeicher und aktuelle Versionshinweise verwenden die gewählte Sprache.",
+  "Le menu, la liste des discussions, le stockage des pièces jointes et les dernières notes suivent la langue choisie.",
+  "El menú, los chats, el almacenamiento de adjuntos y las últimas notas usan el idioma elegido."
+ ],
+ "Загрузите языковые пакеты для перевода старых записей на устройстве. Оригинал остаётся доступен.": [
+  "Download language packs to translate older entries on your device. The original remains available.",
+  "下载语言包后可在设备上翻译旧记录，仍可查看原文。",
+  "Lade Sprachpakete für ältere Einträge auf dein Gerät. Das Original bleibt verfügbar.",
+  "Téléchargez les langues pour traduire les anciennes entrées sur l’appareil. L’original reste accessible.",
+  "Descarga los idiomas para traducir entradas antiguas en tu dispositivo. El original sigue disponible."
+ ],
+ "Голосовые комнаты и демонстрация экрана": [
+  "Voice rooms and screen sharing",
+  "语音房间与屏幕共享",
+  "Sprachräume und Bildschirmfreigabe",
+  "Salons vocaux et partage d’écran",
+  "Salas de voz y pantalla compartida"
+ ],
+ "В группах до 10 доверенных участников откройте «Голосовая комната». Камера включается по выбору. Групповые звонки работают в тестовом режиме.": [
+  "Open Voice room in groups of up to 10 trusted members. Camera is optional. Group calls are experimental.",
+  "最多有10名受信任成员的群可打开语音房间。摄像头可选，群通话仍在测试中。",
+  "Öffne den Sprachraum in Gruppen mit bis zu 10 vertrauten Mitgliedern. Die Kamera ist optional. Gruppenanrufe sind experimentell.",
+  "Ouvrez un salon vocal dans les groupes de 10 membres de confiance maximum. Caméra facultative. Appels de groupe en phase de test.",
+  "Abre una sala de voz en grupos de hasta 10 miembros de confianza. Cámara opcional. Llamadas grupales en pruebas."
+ ],
+ "В личных видеозвонках можно передать звук разрешённых приложений и игр на Android 10+. Установите обновление на обоих устройствах.": [
+  "Share supported app and game audio in private video calls on Android 10+. Update both devices.",
+  "Android 10 及以上可在一对一视频通话中共享允许录音的应用和游戏声音。请更新双方设备。",
+  "Ab Android 10 kannst du in Einzelvideoanrufen Ton von unterstützten Apps und Spielen teilen. Aktualisiere beide Geräte.",
+  "Sous Android 10 ou plus, partagez le son des applis et jeux compatibles en appel vidéo privé. Mettez les deux appareils à jour.",
+  "En Android 10 o posterior comparte audio de juegos y apps compatibles en videollamadas privadas. Actualiza ambos dispositivos."
+ ],
+ "Меняйте качество во время показа, включайте минимальную задержку, увеличивайте изображение двумя пальцами. В настройках звонка доступны громкость и статистика.": [
+  "Adjust quality while sharing, enable low latency or pinch to zoom. Volume and statistics are in call settings.",
+  "共享时可调整画质、开启低延迟或双指缩放。音量和统计数据位于通话设置中。",
+  "Passe die Qualität beim Teilen an, aktiviere geringe Latenz oder zoome mit zwei Fingern. Lautstärke und Statistik stehen in den Anrufeinstellungen.",
+  "Réglez la qualité en direct, activez la faible latence ou zoomez à deux doigts. Volume et statistiques dans les réglages d’appel.",
+  "Cambia la calidad al compartir, activa la baja latencia o amplía con dos dedos. Volumen y estadísticas en los ajustes de llamada."
+ ],
+ "Камера собеседника и полноэкранный показ": [
+  "Remote camera and full screen",
+  "对方摄像头与全屏显示",
+  "Kamera der Gegenseite und Vollbild",
+  "Caméra du correspondant et plein écran",
+  "Cámara del interlocutor y pantalla completa"
+ ],
+ "Разделены входящие потоки камеры и экрана. Коснитесь большого видео для перехода на весь экран и обратно.": [
+  "Incoming camera and screen streams are separate. Tap the large video to enter or exit full screen.",
+  "已分开接收摄像头和共享屏幕的视频流。轻点大画面即可进入或退出全屏。",
+  "Kamera und Bildschirm werden getrennt empfangen. Tippe auf das große Video, um das Vollbild ein- oder auszuschalten.",
+  "Les flux caméra et écran reçus sont séparés. Touchez la grande vidéo pour activer ou quitter le plein écran.",
+  "La cámara y la pantalla se reciben por separado. Toca el vídeo grande para entrar o salir de pantalla completa."
+ ],
+ "При перегрузке сначала снижается частота кадров. Стрелка вниз показывает разрешение полученной трансляции.": [
+  "Under load, frame rate drops first. The down arrow shows the incoming resolution.",
+  "负载过高时优先降低帧率。向下箭头显示接收分辨率。",
+  "Bei Überlastung sinkt zuerst die Bildrate. Der Abwärtspfeil zeigt die empfangene Auflösung.",
+  "En cas de surcharge, la fréquence d’images baisse en premier. La flèche vers le bas indique la résolution reçue.",
+  "En caso de sobrecarga primero baja la tasa de fotogramas. La flecha hacia abajo muestra la resolución recibida."
+ ],
+ "В голосовых звонках настроены аудиофокус и буфер звука. Звонок можно продолжить в фоне и завершить из уведомления.": [
+  "Adjusted audio focus and buffering. Voice calls continue in the background and can be ended from the notification.",
+  "优化了音频焦点和缓冲。语音通话可在后台继续，也可通过通知挂断。",
+  "Audiofokus und Puffer angepasst. Sprachanrufe laufen im Hintergrund weiter und lassen sich über die Benachrichtigung beenden.",
+  "Priorité et mémoire tampon audio ajustées. Les appels vocaux continuent en arrière-plan et peuvent être terminés depuis la notification.",
+  "Se ajustaron el foco y el búfer de audio. Las llamadas de voz siguen en segundo plano y se pueden finalizar desde la notificación."
+ ],
+ "Быстрая передача в видеозвонках": [
+  "Faster video call transfers",
+  "加快视频通话传输",
+  "Schnellere Übertragung bei Videoanrufen",
+  "Transferts accélérés en appel vidéo",
+  "Transmisión más rápida en videollamadas"
+ ],
+ "Между обновлёнными устройствами команды показа и короткие сообщения идут по прямому каналу звонка. Сохранена резервная передача через сервер.": [
+  "Updated devices exchange sharing commands and short messages directly during calls, with server fallback.",
+  "更新后，双方设备在通话时直接传输共享指令和短消息，服务器作为备用通道。",
+  "Aktualisierte Geräte senden Freigabebefehle und Kurznachrichten im Anruf direkt. Der Server dient als Ersatz.",
+  "Les appareils à jour échangent directement commandes de partage et messages courts pendant l’appel. Le serveur reste disponible en secours.",
+  "Los dispositivos actualizados intercambian controles y mensajes breves directamente durante la llamada. El servidor queda como respaldo."
+ ],
+ "При перегрузке сети или кодировщика качество демонстрации временно снижается, затем плавно восстанавливается. Ускорена проверка новых сообщений в открытом приложении.": [
+  "Sharing quality drops temporarily under network or encoder load and recovers gradually. The open app checks for new messages faster.",
+  "网络或编码器过载时，共享画质暂时下降，随后逐步恢复。应用在前台时检查新消息更快。",
+  "Bei Netz- oder Encoderüberlastung sinkt die Qualität vorübergehend und steigt dann schrittweise wieder. Die offene App prüft schneller auf Nachrichten.",
+  "En cas de surcharge réseau ou d’encodage, la qualité baisse puis remonte progressivement. La recherche de messages est plus rapide au premier plan.",
+  "Si se sobrecarga la red o el codificador, la calidad baja y se recupera poco a poco. La app abierta busca mensajes más rápido."
+ ],
+ "Качество демонстрации экрана": [
+  "Screen sharing quality",
+  "屏幕共享画质",
+  "Qualität der Bildschirmfreigabe",
+  "Qualité du partage d’écran",
+  "Calidad de pantalla compartida"
+ ],
+ "Кнопка демонстрации видна уже во время вызова. Выберите качество заранее и начните показ после ответа собеседника.": [
+  "Select quality while ringing and start sharing after the other person answers.",
+  "拨号时即可点击共享按钮选择画质，对方接听后开始共享。",
+  "Wähle die Qualität beim Klingeln und starte die Freigabe nach der Annahme.",
+  "Choisissez la qualité pendant la sonnerie et lancez le partage après la réponse.",
+  "Elige la calidad mientras suena la llamada y empieza a compartir cuando respondan."
+ ],
+ "Настраиваемые пределы от 720p до 4K и от 32 до 240 FPS. При наличии статистики WebRTC стрелка вверх показывает фактическую отправку.": [
+  "Set limits from 720p to 4K and 32 to 240 FPS. The up arrow shows actual output when WebRTC statistics are available.",
+  "可设上限为720p至4K、32至240 FPS。有WebRTC统计数据时，向上箭头显示实际发送质量。",
+  "Grenzen von 720p bis 4K und 32 bis 240 FPS. Der Aufwärtspfeil zeigt bei verfügbaren WebRTC-Daten die tatsächliche Sendequalität.",
+  "Limites de 720p à 4K et de 32 à 240 FPS. La flèche vers le haut indique la qualité envoyée si les statistiques WebRTC sont disponibles.",
+  "Límites de 720p a 4K y de 32 a 240 FPS. La flecha hacia arriba muestra la calidad enviada si hay estadísticas WebRTC."
+ ],
+ "Демонстрация экрана и язык устройства": [
+  "Screen sharing and device language",
+  "屏幕共享和设备语言",
+  "Bildschirmfreigabe und Gerätesprache",
+  "Partage d’écran et langue de l’appareil",
+  "Pantalla compartida e idioma del dispositivo"
+ ],
+ "В видеозвонке можно выбрать крупное окно, показать экран и свернуть звонок. Для демонстрации обновите оба телефона.": [
+  "Select a main view, share your screen or minimize a video call. Update both phones for sharing.",
+  "视频通话时可选择主画面、共享屏幕或最小化通话。请更新双方手机以使用共享功能。",
+  "Wähle eine Hauptansicht, teile den Bildschirm oder minimiere den Videoanruf. Aktualisiere beide Telefone für die Freigabe.",
+  "Choisissez la vue principale, partagez l’écran ou réduisez l’appel vidéo. Mettez les deux téléphones à jour pour le partage.",
+  "Elige la vista principal, comparte pantalla o minimiza la videollamada. Actualiza los dos móviles para compartir."
+ ],
+ "Золотая плашка ✦ PREMIUM снова под допуском. В настройках языка появился выбор по устройству.": [
+  "The gold ✦ PREMIUM badge is back below clearance. Language settings can follow the device.",
+  "金色 ✦ PREMIUM 徽章已恢复显示在权限等级下方。语言设置可跟随设备。",
+  "Das goldene ✦ PREMIUM steht wieder unter der Freigabestufe. Die Sprache kann dem Gerät folgen.",
+  "Le badge doré ✦ PREMIUM revient sous le niveau d’accès. La langue peut suivre celle de l’appareil.",
+  "La insignia dorada ✦ PREMIUM vuelve bajo el nivel de acceso. El idioma puede seguir al del dispositivo."
+ ]
+}
