@@ -9,6 +9,7 @@ internal class Stream997(
     private val source:VideoSource, private val screen:RtpSender?, private val camera:RtpSender?
 ){
     private var tier=0
+    private var pressure=0
     private var stable=0
     private var previous:Map<String,*>?=null
     private var baseRtt=Double.POSITIVE_INFINITY
@@ -25,7 +26,7 @@ internal class Stream997(
             camera?.let{sender->
                 val p=sender.parameters
                 cameraLimits=p.encodings.map{it.maxBitrateBps}
-                p.encodings.forEach{it.maxBitrateBps=minOf(it.maxBitrateBps?:350000,350000)}
+                p.encodings.forEach{it.maxBitrateBps=minOf(it.maxBitrateBps?:700000,700000)}
                 sender.setParameters(p)
             }
         }
@@ -42,14 +43,15 @@ internal class Stream997(
         }
     }
     private fun applyTier(){
-        val longSide=minOf(maxOf(width,height),intArrayOf(3840,1600,1080,720,480)[tier])
+        val longSide=minOf(maxOf(width,height),intArrayOf(3840,3840,3840,2560,1920)[tier])
         fun scale(n:Int)=(n*longSide/maxOf(width,height)/2*2).coerceAtLeast(2)
-        val fps=minOf(maxFps,intArrayOf(240,30,24,16,10)[tier])
-        val limit=minOf(ceiling,intArrayOf(32000000,1900000,1000000,520000,240000)[tier])
+        val fps=minOf(maxFps,intArrayOf(240,30,18,12,8)[tier])
+        val limit=minOf(ceiling,intArrayOf(32000000,17500000,9500000,5200000,2600000)[tier])
         source.adaptOutputFormat(scale(width),scale(height),fps)
         runCatching{
             screen?.let{sender->
                 val p=sender.parameters
+                p.degradationPreference=org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
                 p.encodings.forEach{it.maxFramerate=fps;it.maxBitrateBps=limit}
                 sender.setParameters(p)
             }
@@ -78,10 +80,16 @@ internal class Stream997(
         val before=tier
         if(slow){
             stable=0
-            tier=minOf(4,tier+if(critical)2 else 1)
-        }else if(tier>0 && packets>0 && queue<0.035 && encode<0.035 && budget>needed[tier-1]*1.25){
-            if(++stable>=6){tier--;stable=0}
-        }else stable=0
+            // Brief RTT spikes must not collapse resolution. Drop frames first.
+            pressure+=if(critical)2 else 1
+            if(pressure>=2){
+                tier=minOf(if(queue>0.09 || encode>0.055 || constrained || critical)4 else maxOf(tier,2),tier+1)
+                pressure=0
+            }
+        }else if(tier>0 && queue<0.045 && encode<0.045 && budget>needed[tier-1]*1.10){
+            pressure=0
+            if(++stable>=4){tier--;stable=0}
+        }else {stable=0;pressure=0}
         if(before!=tier)applyTier()
     }
 }

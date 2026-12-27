@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
         if(!active)LiveCall.minimized=false
     }
     override fun onDestroy(){
-        if(isFinishing && LiveCall.video)LiveCall.end()
+        if(isFinishing && LiveCall.media998)LiveCall.end()
         super.onDestroy()
     }
     override fun onNewIntent(intent: android.content.Intent) {

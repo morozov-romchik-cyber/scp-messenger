@@ -9,7 +9,7 @@ class CallService995:Service(){
     companion object { internal var active:CallService995?=null }
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-        if(!LiveCall.video || LiveCall.token995.isEmpty()){
+        if(!LiveCall.media998 || LiveCall.token995.isEmpty()){
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -36,13 +36,14 @@ class CallService995:Service(){
         }
         val builder=Notification.Builder(this,"video995").setOngoing(true)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle(if(screen)tr("Вы показываете экран") else tr("Видеозвонок"))
+            .setContentTitle(if(screen)tr("Вы показываете экран") else tr(if(LiveCall.video)"Видеозвонок" else "Голосовой звонок"))
             .setContentIntent(PendingIntent.getActivity(this,995,Intent(this,MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE))
         if(screen)builder.addAction(action("stop","Остановить показ"))
         builder.addAction(action("end","Завершить"))
         if(Build.VERSION.SDK_INT>=29){
-            var mask=if(Build.VERSION.SDK_INT>=30)ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            var mask=if(Build.VERSION.SDK_INT>=30)ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            if(Build.VERSION.SDK_INT>=30 && LiveCall.video)mask=mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             if(screen)mask=mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             startForeground(995,builder.build(),mask)
         }else startForeground(995,builder.build())
@@ -52,7 +53,7 @@ class CallService995:Service(){
         if(active===this){
             active=null
             RelaySession.current()?.holdVideo(false)
-            if(LiveCall.video && LiveCall.running995)LiveCall.end()
+            if(LiveCall.media998)LiveCall.end()
         }
         super.onDestroy()
     }

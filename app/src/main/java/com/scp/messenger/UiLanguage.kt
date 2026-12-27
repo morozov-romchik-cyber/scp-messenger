@@ -121,5 +121,8 @@ private val extra995=mapOf(
     "Начать показ" to listOf("Start sharing","开始共享","Teilen","Partager","Compartir"),
     "Качество зависит от экрана, кодека и сети." to listOf("Quality depends on your display, codec and network.","实际质量取决于屏幕、编解码器和网络。","Die Qualität hängt von Bildschirm, Codec und Netzwerk ab.","La qualité dépend de l’écran, du codec et du réseau.","La calidad depende de la pantalla, el códec y la red."),
     "Показ можно начать после соединения." to listOf("Start sharing once connected.","连接后即可共享。","Teilen ist nach dem Verbindungsaufbau möglich.","Le partage sera disponible après la connexion.","Podrás compartir cuando se establezca la conexión."),
-    "Обновите приложение на обоих устройствах." to listOf("Update the app on both devices.","请在双方设备上更新应用。","App auf beiden Geräten aktualisieren.","Mettez l’application à jour sur les deux appareils.","Actualiza la aplicación en ambos dispositivos.")
+    "Обновите приложение на обоих устройствах." to listOf("Update the app on both devices.","请在双方设备上更新应用。","App auf beiden Geräten aktualisieren.","Mettez l’application à jour sur les deux appareils.","Actualiza la aplicación en ambos dispositivos."),
+    "При сворачивании микрофон может оставаться включённым." to listOf("Your microphone may stay on in the background.","切换到后台后麦克风可能保持开启。","Das Mikrofon kann im Hintergrund aktiv bleiben.","Le micro peut rester actif en arrière-plan.","El micrófono puede seguir activo en segundo plano."),
+    "На весь экран" to listOf("Full screen","全屏","Vollbild","Plein écran","Pantalla completa"),
+    "Вернуться к звонку" to listOf("Back to call","返回通话","Zurück zum Anruf","Retour à l’appel","Volver a la llamada")
 )

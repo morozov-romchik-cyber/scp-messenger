@@ -57,17 +57,25 @@ private fun name995(n:Int)=when(n){
 @Composable internal fun Panel995(context:Context){
     val c=LiveCall
     Dialog(onDismissRequest={c.minimized=true},properties=DialogProperties(usePlatformDefaultWidth=false,dismissOnClickOutside=false)){
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(8.dp),
+        Column(Modifier.fillMaxSize().background(Color.Black).then(if(full)Modifier else Modifier.safeDrawingPadding().padding(8.dp)),
             verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            if(!full)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Tool995(Icons.Default.KeyboardArrowDown,"Свернуть в меню"){c.minimized=true}
                 Column(Modifier.weight(1f).padding(horizontal=10.dp)){
                     Text(name995(c.focus),color=Color.White,maxLines=1)
-                    Text(if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=12.sp,color=mint995,maxLines=1)
+                    Text(if(c.focus==2 && c.receivedSize998.isNotBlank())c.receivedSize998 else if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=12.sp,color=mint995,maxLines=1)
                 }
                 Tool995(Icons.Default.ZoomIn,"Масштаб"){c.resize(if(c.zoom>=3f)1f else c.zoom+0.5f)}
             }
-            Video995(c.focus,Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)),true)
+            Box(Modifier.fillMaxWidth().weight(1f)){
+                Video995(c.focus,Modifier.fillMaxSize().clip(RoundedCornerShape(if(full)0.dp else 18.dp))
+                    .clickable{full=!full},true)
+                Box(Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(8.dp)){
+                    Tool995(if(full)Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        if(full)"Вернуться к звонку" else "На весь экран",Color(0xaa171a20)){full=!full}
+                }
+            }
+            if(!full){
             Row(Modifier.fillMaxWidth().heightIn(max=96.dp).weight(0.26f,false),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 val items=listOf(0,1,2,3).filter{it<2 || it==2 && c.watching || it==3 && c.sharing}
                 for(n in items)key(n){
@@ -103,6 +111,7 @@ private fun name995(n:Int)=when(n){
                 Tool995(Icons.Default.FlipCameraAndroid,"Сменить"){if(c.cameraOn)c.flip()}
                 Tool995(if(c.loud)Icons.Default.VolumeUp else Icons.Default.Phone,"Динамик"){c.speaker()}
                 Tool995(Icons.Default.CallEnd,"Завершить",Color(0xffcf283e)){c.end()}
+            }
             }
         }
     }
