@@ -56,7 +56,7 @@ internal fun Room.denied242(id:String,text:String,file:Boolean):String?{
 @Composable internal fun GroupPanel242(g:Room,me:String,busy:Boolean,member:(String)->String,save:(Room,String)->Unit){
     val ctx=LocalContext.current
     val r=g.rules
-    if(g.owner.isBlank()){Text("Прежний формат. Для управления составом создайте новую группу.");return}
+    if(g.owner.isBlank()){Text(tr("Прежний формат. Для управления составом создайте новую группу."));return}
     val admin=g.owner==me
     var page by remember(g.id){mutableStateOf("")}
     Row(Modifier.horizontalScroll(rememberScrollState())){
@@ -69,18 +69,18 @@ internal fun Room.denied242(id:String,text:String,file:Boolean):String?{
             Text(r.topics.joinToString(" · "))
             if(admin){
                 var name by remember{mutableStateOf("")}
-                OutlinedTextField(name,{name=it.filterNot{c->c.isISOControl()}.take(32)},label={Text("Новая тема")},singleLine=true)
+                OutlinedTextField(name,{name=it.filterNot{c->c.isISOControl()}.take(32)},label={Text(tr("Новая тема"))},singleLine=true)
                 TextButton(enabled=!busy && name.isNotBlank() && name.trim() !in r.topics && r.topics.size<16,onClick={
                     save(g.copy(rules=r.copy(topics=r.topics+name.trim())),"Новая тема · "+name.trim());name=""
-                }){Text("Добавить тему")}
+                }){Text(tr("Добавить тему"))}
             }
         }
         "Журнал"->r.log.forEach{Text(it,fontSize=13.sp)}
         "Заявки"->if(admin){
-            Text("Отправьте код контакту. Для обмена сообщениями всем участникам нужно добавить друг друга в контакты.")
-            TextButton(onClick={copyMessage(ctx,"SCP2:"+g.owner+":"+g.id)}){Text("Скопировать код группы")}
-            if(r.waiting.isEmpty())Text("Нет заявок")
-            if(g.members.size>=16)Text("В группе уже 16 участников")
+            Text(tr("Отправьте код контакту. Для обмена сообщениями всем участникам нужно добавить друг друга в контакты."))
+            TextButton(onClick={copyMessage(ctx,"SCP2:"+g.owner+":"+g.id)}){Text(tr("Скопировать код группы"))}
+            if(r.waiting.isEmpty())Text(tr("Нет заявок"))
+            if(g.members.size>=16)Text(tr("В группе уже 16 участников"))
             for(id in r.waiting){
                 Text(member(id))
                 Row{
@@ -100,21 +100,21 @@ internal fun Room.denied242(id:String,text:String,file:Boolean):String?{
             var role by remember(id,r.version){mutableStateOf(r.jobs[id].orEmpty())}
             var chat by remember(id,r.version){mutableStateOf(id !in r.muted)}
             var files by remember(id,r.version){mutableStateOf(id !in r.noFiles)}
-            OutlinedTextField(role,{role=it.filterNot{c->c.isISOControl()}.take(24)},singleLine=true,label={Text("Должность в группе")})
-            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(chat,{chat=it});Text("Текст и стикеры")}
-            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(files,{files=it});Text("Вложения")}
+            OutlinedTextField(role,{role=it.filterNot{c->c.isISOControl()}.take(24)},singleLine=true,label={Text(tr("Должность в группе"))})
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(chat,{chat=it});Text(tr("Текст и стикеры"))}
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(files,{files=it});Text(tr("Вложения"))}
             Button(enabled=!busy && !role.trim().equals("Владелец",true),onClick={
                 save(g.copy(rules=r.copy(jobs=r.jobs+(id to role.trim()),muted=if(chat)r.muted-id else r.muted+id,
                     noFiles=if(files)r.noFiles-id else r.noFiles+id)),"Права "+id.take(10)+" · "+role.trim()+" · текст "+(if(chat)"да" else "нет")+" · файлы "+(if(files)"да" else "нет"))
-            }){Text("Сохранить права")}
+            }){Text(tr("Сохранить права"))}
         }
         "Боты"->{
             var links by remember(r.version){mutableStateOf(r.links)}
             var words by remember(r.version){mutableStateOf(r.words)}
-            Text("Встроенные боты проверяют текст участников на устройстве. Владелец освобождён от фильтров.")
-            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(links,{links=it},enabled=admin);Text("Ссылки · HTTP, www, t.me")}
-            OutlinedTextField(words,{words=it.take(180)},enabled=admin,label={Text("Фильтр · фразы через запятую")})
-            if(admin)Button(enabled=!busy,onClick={save(g.copy(rules=r.copy(links=links,words=words.trim())),"Боты · ссылки "+(if(links)"вкл" else "выкл")+" · фильтр "+(if(words.isBlank())"выкл" else "вкл"))}){Text("Применить")}
+            Text(tr("Встроенные боты проверяют текст участников на устройстве. Владелец освобождён от фильтров."))
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(links,{links=it},enabled=admin);Text(tr("Ссылки · HTTP, www, t.me"))}
+            OutlinedTextField(words,{words=it.take(180)},enabled=admin,label={Text(tr("Фильтр · фразы через запятую"))})
+            if(admin)Button(enabled=!busy,onClick={save(g.copy(rules=r.copy(links=links,words=words.trim())),"Боты · ссылки "+(if(links)"вкл" else "выкл")+" · фильтр "+(if(words.isBlank())"выкл" else "вкл"))}){Text(tr("Применить"))}
         }
     }
 }

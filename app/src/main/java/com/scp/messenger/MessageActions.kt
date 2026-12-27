@@ -76,18 +76,18 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     if(page=="part"){
         ModalBottomSheet(onDismissRequest=close,containerColor=Color(0xff101010)){
             Column(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding()){
-                Text("Копировать часть текста",fontWeight=FontWeight.Bold,fontSize=19.sp)
-                Text("Удерживайте текст и выделите фрагмент",fontSize=12.sp,color=Color.LightGray)
+                Text(tr("Копировать часть текста"),fontWeight=FontWeight.Bold,fontSize=19.sp)
+                Text(tr("Удерживайте текст и выделите фрагмент"),fontSize=12.sp,color=Color.LightGray)
                 Box(Modifier.weight(1f,false).verticalScroll(rememberScrollState()).padding(vertical=16.dp)){
                     androidx.compose.foundation.text.selection.SelectionContainer{Text(body)}
                 }
-                Button(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Закрыть")}
+                Button(onClick=close,modifier=Modifier.fillMaxWidth()){Text(tr("Закрыть"))}
             }
         }
         return
     }
     if(page=="report"){
-        AlertDialog(onDismissRequest=close,title={Text("Пожаловаться")},text={Column(Modifier.verticalScroll(rememberScrollState())){DispatchForm(uid,"report",peer,if(link==null)"" else "$link ")}},confirmButton={TextButton(onClick=close){Text("Закрыть")}})
+        AlertDialog(onDismissRequest=close,title={Text(tr("Пожаловаться"))},text={Column(Modifier.verticalScroll(rememberScrollState())){DispatchForm(uid,"report",peer,if(link==null)"" else "$link ")}},confirmButton={TextButton(onClick=close){Text(tr("Закрыть"))}})
         return
     }
     androidx.compose.ui.window.Dialog(onDismissRequest=close){
@@ -161,12 +161,12 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
     if(busy){androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()};return}
     if(forward){
         val peers=remember(uid){TrustedPeers(ctx,uid).list()}
-        AlertDialog(onDismissRequest=close,title={Text("Переслать текст и ссылку")},text={
+        AlertDialog(onDismissRequest=close,title={Text(tr("Переслать текст и ссылку"))},text={
             Column(Modifier.verticalScroll(rememberScrollState())){
-                Text("Для открытия ссылки нужна подписка на канал.")
+                Text(tr("Для открытия ссылки нужна подписка на канал."))
                 peers.forEach{peer->TextButton(onClick={deliver(peer.id)}){Text("@"+peer.username)}}
             }
-        },confirmButton={TextButton(onClick=close){Text("Закрыть")}})
+        },confirmButton={TextButton(onClick=close){Text(tr("Закрыть"))}})
     }else CompactActions(uid,body,link,null,if(row.isNull("cover"))null else ::saveCover,
         {submit("thread");close()},{deliver("local-favorites")},{forward=true},close,icons,mine,
         {emoji->submit("react"+if(mine==emoji)0 else icons.indexOf(emoji)+1)}){

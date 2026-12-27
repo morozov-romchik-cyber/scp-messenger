@@ -104,7 +104,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
 @Composable internal fun ChatMedia(store:LocalStore,item:LocalMessage,download:()->Unit){
     val adult=LocalChatLook.current.adult
     if(!adult && item.markedAdult()){
-        Text("Медиа 18+ скрыто",Modifier.background(androidx.compose.ui.graphics.Color.Black).padding(16.dp),color=androidx.compose.ui.graphics.Color.White)
+        Text(tr("Медиа 18+ скрыто"),Modifier.background(androidx.compose.ui.graphics.Color.Black).padding(16.dp),color=androidx.compose.ui.graphics.Color.White)
         return
     }
     val initialId=item.id
@@ -150,9 +150,9 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
         var pos by remember{mutableStateOf(Offset.Zero)}
         Column(Modifier.fillMaxSize()){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                TextButton(onClick={full=false}){Text("Закрыть")}
-                TextButton(onClick={zoom=1f;pos=Offset.Zero}){Text("Сброс")}
-                TextButton(onClick={save.launch(item.body)}){Text("Сохранить")}
+                TextButton(onClick={full=false}){Text(tr("Закрыть"))}
+                TextButton(onClick={zoom=1f;pos=Offset.Zero}){Text(tr("Сброс"))}
+                TextButton(onClick={save.launch(item.body)}){Text(tr("Сохранить"))}
             }
             Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(gallery,edges){if(edges)detectTapGestures{point->
                 val i=gallery.indexOfFirst{it.id==current.id}
@@ -233,7 +233,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
                     override fun onSurfaceTextureUpdated(t:android.graphics.SurfaceTexture){}
                 }
             }})
-            if(error)Text("Видео недоступно. Можно сохранить оригинал.") else if(!ready)CircularProgressIndicator()
+            if(error)Text(tr("Видео недоступно. Можно сохранить оригинал.")) else if(!ready)CircularProgressIndicator()
         }
         if(ready && !error)Row(verticalAlignment=Alignment.CenterVertically){
             TextButton(onClick={if(playing)player.pause() else player.start();playing=!playing}){Text(if(playing)"Пауза" else "Пуск")}

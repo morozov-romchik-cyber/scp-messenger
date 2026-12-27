@@ -78,10 +78,10 @@ internal fun forgetLogin(c:Context,uid:String){
     OnBackground{if(p.getBoolean("bio-login",false)){locked=true;scan=false}}
     if(!locked)body() else {
         Column(Modifier.fillMaxSize().background(Color.Black).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-            Text("SCP  //  Вход",fontSize=22.sp,color=Color.White)
-            Text("Приложите палец к сканеру",color=Color.LightGray)
-            Button(onClick={scan=true},enabled=!scan){Text("Разблокировать")}
-            TextButton(onClick={logout()}){Text("Выйти и войти по паролю")}
+            Text(tr("SCP  //  Вход"),fontSize=22.sp,color=Color.White)
+            Text(tr("Приложите палец к сканеру"),color=Color.LightGray)
+            Button(onClick={scan=true},enabled=!scan){Text(tr("Разблокировать"))}
+            TextButton(onClick={logout()}){Text(tr("Выйти и войти по паролю"))}
         }
         if(scan)Scanner({locked=false;scan=false},{scan=false})
     }
@@ -94,15 +94,15 @@ internal fun forgetLogin(c:Context,uid:String){
     var opened by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-        Text("Вход по отпечатку или биометрии",Modifier.weight(1f))
+        Text(tr("Вход по отпечатку или биометрии"),Modifier.weight(1f))
         Switch(enabled,{scan=true})
     }
     if(scan){
-        if(Build.VERSION.SDK_INT<28)Text("Приложите палец к сканеру")
+        if(Build.VERSION.SDK_INT<28)Text(tr("Приложите палец к сканеру"))
         Scanner({edit(p.edit().putBoolean("bio-login",!enabled));scan=false;error=""},{scan=false;error="Биометрия недоступна или проверка отменена"})
     }
     if(error.isNotBlank())Text(error,color=Color.LightGray)
-    TextButton(onClick={opened=true}){Text("Активные сеансы →")}
+    TextButton(onClick={opened=true}){Text(tr("Активные сеансы →"))}
     if(opened)DeviceList(uid){opened=false}
 }
 
@@ -126,21 +126,21 @@ internal fun forgetLogin(c:Context,uid:String){
     LaunchedEffect(uid){refresh("devices")}
     ChatWindow(close){
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            TextButton(onClick=close){Text("← Конфиденциальность")}
-            Text("Активные сеансы",fontSize=22.sp)
+            TextButton(onClick=close){Text(tr("← Конфиденциальность"))}
+            Text(tr("Активные сеансы"),fontSize=22.sp)
             Text(Build.MODEL+" · Это устройство")
-            Text("Устройства этой учётной записи, подключавшиеся за последние 30 дней. Нужны обновлённые клиенты и сервер.",fontSize=13.sp)
-            TextButton(enabled=!busy,onClick={refresh("devices")}){Text("Обновить")}
+            Text(tr("Устройства этой учётной записи, подключавшиеся за последние 30 дней. Нужны обновлённые клиенты и сервер."),fontSize=13.sp)
+            TextButton(enabled=!busy,onClick={refresh("devices")}){Text(tr("Обновить"))}
             if(busy)LinearProgressIndicator()
             if(info.isNotBlank())Text(info)
             devices.filter{it.optString("sid")!=current}.forEach{row->
                 HorizontalDivider()
                 Text(row.optString("model"))
                 Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.optLong("seen"))))
-                TextButton(enabled=!busy,onClick={confirm=row.getString("sid")}){Text("Завершить сеанс")}
+                TextButton(enabled=!busy,onClick={confirm=row.getString("sid")}){Text(tr("Завершить сеанс"))}
             }
         }
-        if(confirm.isNotBlank())AlertDialog(onDismissRequest={confirm=""},title={Text("Выйти на другом устройстве?")},text={Text("Локальная история останется на устройстве.")},confirmButton={TextButton(onClick={refresh("terminate:"+confirm);confirm=""}){Text("Завершить")}},dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
+        if(confirm.isNotBlank())AlertDialog(onDismissRequest={confirm=""},title={Text(tr("Выйти на другом устройстве?"))},text={Text(tr("Локальная история останется на устройстве."))},confirmButton={TextButton(onClick={refresh("terminate:"+confirm);confirm=""}){Text(tr("Завершить"))}},dismissButton={TextButton(onClick={confirm=""}){Text(tr("Отмена"))}})
     }
 }
 
@@ -164,7 +164,7 @@ internal fun pinSet(c:Context,uid:String,key:String)=access(c,uid).contains("loc
     AlertDialog(properties=androidx.compose.ui.window.DialogProperties(securePolicy=androidx.compose.ui.window.SecureFlagPolicy.SecureOn),onDismissRequest=back,title={Text(label)},text={Column{
         OutlinedTextField(code,{code=it.filter{ch->ch in '0'..'9'}.take(8)},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword))
         if(error.isNotEmpty())Text(error,color=Color(0xffff9898))
-        if(setup && existing==null)Text("Запомните PIN. Для снятия защиты понадобится этот код.",fontSize=13.sp)
+        if(setup && existing==null)Text(tr("Запомните PIN. Для снятия защиты понадобится этот код."),fontSize=13.sp)
     }},confirmButton={TextButton(enabled=code.length>=4,onClick={
         val now=System.currentTimeMillis()
         val delay=p.getLong("wait-"+key,0)-now
@@ -186,5 +186,5 @@ internal fun pinSet(c:Context,uid:String,key:String)=access(c,uid).contains("loc
         else if(first.isEmpty()){first=code;code="";error=""}
         else if(code!=first){error="Коды не совпадают";first="";code=""}
         else runCatching{p.edit().putString(id,cipher.encrypt("chat-pin",key,code)).commit()}.onSuccess{if(it)done() else error="Не удалось сохранить PIN"}.onFailure{error="Хранилище ключей недоступно"}
-    }){Text("Продолжить")}},dismissButton={TextButton(onClick=back){Text("Отмена")}})
+    }){Text(tr("Продолжить"))}},dismissButton={TextButton(onClick=back){Text(tr("Отмена"))}})
 }

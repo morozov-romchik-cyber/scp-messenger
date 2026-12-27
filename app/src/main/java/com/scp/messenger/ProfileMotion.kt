@@ -83,8 +83,8 @@ internal fun motionTile(ctx:android.content.Context,uri:android.net.Uri,wide:Boo
         if(!failed&&(groups==null||feeds==null))LinearProgressIndicator(Modifier.fillMaxWidth())
         groups?.forEach{Text("Группа · $it")}
         feeds?.forEach{Text("Канал · $it")}
-        if(failed)Text("Часть данных недоступна. Для каналов нужна подтверждённая связь через интернет.",fontSize=13.sp)
-        else if(groups?.isEmpty()==true&&feeds?.isEmpty()==true)Text("Нет общих групп и каналов")
+        if(failed)Text(tr("Часть данных недоступна. Для каналов нужна подтверждённая связь через интернет."),fontSize=13.sp)
+        else if(groups?.isEmpty()==true&&feeds?.isEmpty()==true)Text(tr("Нет общих групп и каналов"))
     }
 }
 

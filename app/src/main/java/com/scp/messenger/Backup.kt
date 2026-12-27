@@ -135,9 +135,9 @@ internal fun BackupPanel(uid:String,recovery:Boolean=false) {
     if(opened) {
         Text("Тексты личных и групповых чатов и избранное. Чаты с PIN, вложения и ключи аккаунта не входят в новую копию. По умолчанию записи попадут в Избранное. Для новых копий на исходном устройстве можно вернуть личные сообщения известных контактов в чаты с пометкой «Из копии».")
         TextButton(enabled=!busy,onClick={originalChats=!originalChats}){Text(if(originalChats)"✓ Вернуть личные сообщения в чаты" else "○ Вернуть личные сообщения в чаты")}
-        OutlinedTextField(password,{password=it},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),label={Text("Пароль от 12 символов")})
-        if(!recovery)TextButton(enabled=!busy && password.length>=12,onClick={save.launch("SCP-history.scp")}) { Text("Сохранить копию") }
-        TextButton(enabled=!busy && password.length>=12,onClick={open.launch(arrayOf("*/*"))}) { Text("Восстановить") }
+        OutlinedTextField(password,{password=it},enabled=!busy,singleLine=true,visualTransformation=PasswordVisualTransformation(),label={Text(tr("Пароль от 12 символов"))})
+        if(!recovery)TextButton(enabled=!busy && password.length>=12,onClick={save.launch("SCP-history.scp")}) { Text(tr("Сохранить копию")) }
+        TextButton(enabled=!busy && password.length>=12,onClick={open.launch(arrayOf("*/*"))}) { Text(tr("Восстановить")) }
         Text(status)
     }
 }

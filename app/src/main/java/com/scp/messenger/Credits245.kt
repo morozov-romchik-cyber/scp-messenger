@@ -35,8 +35,8 @@ internal val relics245=listOf("◈ Кристалл","✦ Звезда O5","⬡ 
         Text(if(running)"Проверяем…" else if(retry)"Повторить с тем же номером" else label)
     }
     if(status.isNotBlank())Text(status,color=Color(0xff9edbff))
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Подтверждение")},
-        text={Text(saved?.substringAfter("|")?:label)},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}},
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(tr("Подтверждение"))},
+        text={Text(saved?.substringAfter("|")?:label)},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}},
         confirmButton={TextButton(enabled=!running && (enabled||retry),onClick={
             confirm=false
             running=true
@@ -63,8 +63,8 @@ internal val relics245=listOf("◈ Кристалл","✦ Звезда O5","⬡ 
                     if(e is CreditRejected245){p.edit().remove(storage).apply();saved=null}
                 }finally{running=false}
             }
-        }){Text("Подтвердить")}})
-    if(retry && !running)TextButton(onClick={saved=null;p.edit().remove(storage).apply();status="Перед новой операцией проверьте историю."}){Text("Закрыть повтор без отмены операции")}
+        }){Text(tr("Подтвердить"))}})
+    if(retry && !running)TextButton(onClick={saved=null;p.edit().remove(storage).apply();status="Перед новой операцией проверьте историю."}){Text(tr("Закрыть повтор без отмены операции"))}
 }
 internal class CreditRejected245(reason:String):IllegalStateException(reason)
 
@@ -80,18 +80,18 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
     }
     if(error.isNotBlank())Text(error)
     else if(rows==null)LinearProgressIndicator()
-    else if(rows.isNullOrEmpty())Text("Пока нет записей")
+    else if(rows.isNullOrEmpty())Text(tr("Пока нет записей"))
     rows?.forEach{render(it)}
     Row{
-        if(page>0)TextButton(onClick={page--}){Text("Назад")}
-        if(rows?.size==25)TextButton(onClick={page++}){Text("Дальше")}
+        if(page>0)TextButton(onClick={page--}){Text(tr("Назад"))}
+        if(rows?.size==25)TextButton(onClick={page++}){Text(tr("Дальше"))}
     }
 }
 
 @Composable internal fun Wallet245(uid:String,r:JSONObject?,refresh:()->Unit){
     val ctx=LocalContext.current
     val config=r?.optJSONObject("config")
-    if(r==null || config==null){Text("Обновите данные Фонда. Для кошелька нужен сервер 0.2.4.5 или новее.");return}
+    if(r==null || config==null){Text(tr("Обновите данные Фонда. Для кошелька нужен сервер 0.2.4.5 или новее."));return}
     val root=r.optBoolean("root")
     var tab by remember{mutableIntStateOf(0)}
     var tick by remember{mutableIntStateOf(0)}
@@ -104,8 +104,8 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
     var name by remember{mutableStateOf("")}
     var amount by remember(tab){mutableStateOf("")}
     val ok=(amount.toIntOrNull()?:0) in 1..999999
-    if(tab==1 || tab==3)OutlinedTextField(name,{name=handle245(it)},singleLine=true,label={Text("@получатель")})
-    if(tab==1 || tab==4)OutlinedTextField(amount,{amount=it.filter{c->c in '0'..'9'}.trimStart('0').take(6)},singleLine=true,label={Text("Сумма в SC")})
+    if(tab==1 || tab==3)OutlinedTextField(name,{name=handle245(it)},singleLine=true,label={Text(tr("@получатель"))})
+    if(tab==1 || tab==4)OutlinedTextField(amount,{amount=it.filter{c->c in '0'..'9'}.trimStart('0').take(6)},singleLine=true,label={Text(tr("Сумма в SC"))})
     when(tab){
         0->Pages245(uid,"history",tick){row->
             val n=row.optLong("amount")
@@ -119,7 +119,7 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
         1->Operation245(uid,"send","transfer:$name:$amount","Перевести $amount SC пользователю @$name",ok && valid245(name) && name!=r.optString("address") && config.optInt("transfers")==1,done)
         2->{
             var code by remember{mutableStateOf("")}
-            OutlinedTextField(code,{code=it.trim().uppercase(java.util.Locale.ROOT).take(32)},label={Text("Одноразовый код")},singleLine=true)
+            OutlinedTextField(code,{code=it.trim().uppercase(java.util.Locale.ROOT).take(32)},label={Text(tr("Одноразовый код"))},singleLine=true)
             Operation245(uid,"redeem","redeem:$code","Активировать промокод",code.matches(Regex("[A-Z0-9]{12,32}")) && config.optInt("codes")==1){code="";done()}
         }
         3->{
@@ -127,7 +127,7 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
             val price=config.optInt("giftPrice")
             relics245.forEachIndexed{i,t->FilterChip(design==i+1,{design=i+1},{Text(t)})}
             Operation245(uid,"gift","gift:$name:$price:$design","Подарить «"+relics245[design-1]+"» @$name за $price SC",valid245(name) && config.optInt("shop")==1 && config.optInt("gifts")==1,done)
-            Text("Моя коллекция",fontWeight=FontWeight.Bold)
+            Text(tr("Моя коллекция"),fontWeight=FontWeight.Bold)
             Pages245(uid,"collection",tick){row->
                 receipt991(row)?.let{ParcelCard991(it)}
             }
@@ -135,8 +135,8 @@ internal class CreditRejected245(reason:String):IllegalStateException(reason)
         4->{
             var code by remember{mutableStateOf(ref245().take(16).uppercase())}
             Text(code)
-            TextButton(onClick={copyMessage(ctx,code)}){Text("Скопировать код")}
-            TextButton(onClick={code=ref245().take(16).uppercase()}){Text("Новый номер")}
+            TextButton(onClick={copyMessage(ctx,code)}){Text(tr("Скопировать код"))}
+            TextButton(onClick={code=ref245().take(16).uppercase()}){Text(tr("Новый номер"))}
             Operation245(uid,"issue","issue:$code:$amount","Создать $code на $amount SC",ok && config.optInt("codes")==1,done)
         }
     }

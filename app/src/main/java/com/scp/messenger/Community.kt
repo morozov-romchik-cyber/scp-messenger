@@ -71,11 +71,11 @@ internal fun thumbnail(ctx:android.content.Context,uri:android.net.Uri,cover:Boo
         }
     }
     CommunityAvatar(image,84)
-    OutlinedButton(enabled=enabled && !processing,onClick={picker.launch("image/*")}){Text("Изменить аватар")}
-    if(image.isNotEmpty())TextButton(enabled=enabled && !processing,onClick={image=""}){Text("Убрать аватар")}
-    if(failed)Text("Не удалось открыть изображение")
-    if(title!=null)OutlinedTextField(name,{name=it.filterNot{c->c.isISOControl()}.take(48)},singleLine=true,label={Text("Название группы")},enabled=enabled)
-    if(image!=avatar || name.trim()!=title.orEmpty())Button(enabled=enabled && !processing && (title==null || name.isNotBlank()),onClick={save(name.trim(),image)}){Text("Сохранить изменения")}
+    OutlinedButton(enabled=enabled && !processing,onClick={picker.launch("image/*")}){Text(tr("Изменить аватар"))}
+    if(image.isNotEmpty())TextButton(enabled=enabled && !processing,onClick={image=""}){Text(tr("Убрать аватар"))}
+    if(failed)Text(tr("Не удалось открыть изображение"))
+    if(title!=null)OutlinedTextField(name,{name=it.filterNot{c->c.isISOControl()}.take(48)},singleLine=true,label={Text(tr("Название группы"))},enabled=enabled)
+    if(image!=avatar || name.trim()!=title.orEmpty())Button(enabled=enabled && !processing && (title==null || name.isNotBlank()),onClick={save(name.trim(),image)}){Text(tr("Сохранить изменения"))}
 }
 
 internal fun postImage(ctx:android.content.Context,uri:android.net.Uri):String{
@@ -121,6 +121,6 @@ internal fun postImage(ctx:android.content.Context,uri:android.net.Uri):String{
     if(photo!=null)androidx.compose.foundation.Image(photo,"Фото публикации",
         modifier.fillMaxWidth().aspectRatio((photo.width.toFloat()/photo.height).coerceIn(0.65f,3.5f)),
         contentScale=androidx.compose.ui.layout.ContentScale.Fit)
-    else if(error)TextButton(onClick={retry++}){Text("Загрузить фото повторно")}
+    else if(error)TextButton(onClick={retry++}){Text(tr("Загрузить фото повторно"))}
     else LinearProgressIndicator(Modifier.fillMaxWidth())
 }

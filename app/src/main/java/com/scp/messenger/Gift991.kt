@@ -159,7 +159,7 @@ private val gold991=Color(0xffffce57)
             Text(parcel.title,fontSize=21.sp,fontWeight=FontWeight.Bold,color=accent,textAlign=TextAlign.Center)
             Text(sub,Modifier.padding(vertical=6.dp),fontSize=14.sp,color=Color.White,textAlign=TextAlign.Center)
             if(enabled)TextButton(onClick={open=true},modifier=Modifier.fillMaxWidth().background(accent.copy(alpha=.1f),RoundedCornerShape(24.dp))){
-                Text("Посмотреть",color=accent)
+                Text(tr("Посмотреть"),color=accent)
             }
         }
     }
@@ -167,7 +167,7 @@ private val gold991=Color(0xffffce57)
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Reveal991(parcel)
-            Text("Подарок вам",fontWeight=FontWeight.Bold,fontSize=24.sp)
+            Text(tr("Подарок вам"),fontWeight=FontWeight.Bold,fontSize=24.sp)
             Text(parcel.title,Modifier.padding(10.dp),fontSize=21.sp,color=accent)
             Text(sub,textAlign=TextAlign.Center)
             Spacer(Modifier.height(16.dp))
@@ -176,7 +176,7 @@ private val gold991=Color(0xffffce57)
                 Text("Дата   "+date245(parcel.stamp))
                 if(parcel.number.isNotBlank()){
                     Text((if(parcel.helper)"ID уведомления" else if(parcel.amount>0)"ID операции" else if(parcel.gift)"ID сообщения" else "Номер подарка")+"   "+parcel.number,fontSize=13.sp)
-                    TextButton(onClick={copyMessage(ctx,parcel.number)}){Text("Скопировать номер",color=accent)}
+                    TextButton(onClick={copyMessage(ctx,parcel.number)}){Text(tr("Скопировать номер"),color=accent)}
                 }
             }
             Button(onClick={open=false},modifier=Modifier.fillMaxWidth().padding(vertical=18.dp)){Text("OK")}

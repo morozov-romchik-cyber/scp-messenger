@@ -25,6 +25,8 @@ internal object LiveCall {
     private val queue=ConcurrentLinkedQueue<CallPacket>()
     private var factory:PeerConnectionFactory?=null
     private var egl:EglBase?=null
+    fun recordEgl()=requireNotNull(egl).eglBaseContext
+    fun recordContext()=appContext
     private var capture:CameraVideoCapturer?=null
     private var textures:SurfaceTextureHelper?=null
     private var cameraSource:VideoSource?=null
@@ -84,7 +86,7 @@ internal object LiveCall {
         if(video && capable && kotlin.math.abs(v)>receivedSeq){
             receivedSeq=kotlin.math.abs(v)
             watching=v>0
-            if(!watching){receivedSize998="";Ink993.reset(0)}
+            if(!watching){SaveScreen.stop();receivedSize998="";Ink993.reset(0)}
             if(watching || focus==2)choose(if(watching)2 else 0)
         }
     }
@@ -259,6 +261,7 @@ internal object LiveCall {
         }
     }
     fun stopShare(){
+        if(sharing)SaveScreen.stop()
         Ink993.reset(1)
         if(display==null && helper995==null && !sharing){
             runCatching{CallService995.active?.show(false)}
@@ -628,7 +631,7 @@ internal object LiveCall {
                     val opt=DataChannel.Init().apply{negotiated=true;this.id=2;ordered=true}
                     videoPipe=pc.createDataChannel("scp-call-997",opt)?.let{ dc->
                         DirectPipe(peer,dc){n->main.post{if(token==id && fastPeer){
-                            if(n>=WatchTogether.BASE)WatchTogether.receive?.invoke(n-WatchTogether.BASE) else if(n<Ink993.BASE)screenState997(n)
+                            if(n>=SaveScreen.BASE)SaveScreen.accept(n-SaveScreen.BASE) else if(n>=WatchTogether.BASE)WatchTogether.receive?.invoke(n-WatchTogether.BASE) else if(n<Ink993.BASE)screenState997(n)
                             else {
                                 val raw=n-Ink993.BASE
                                 val i=1-(raw/10000000000000001L).toInt()
@@ -681,6 +684,7 @@ internal object LiveCall {
         runCatching{audio.isSpeakerphoneOn=!loud;loud=audio.isSpeakerphoneOn}
     }
     fun end(notify:Boolean=true) {
+        SaveScreen.stop()
         silence()
         if(room999==null && !direct && id.isNotEmpty() && (incoming || localSent)) {
             val duration=if(started==0L)null else (android.os.SystemClock.elapsedRealtime()-started)/1000

@@ -17,9 +17,9 @@ import org.json.JSONObject
     var show by remember(fp){mutableStateOf(false)}
     TextButton(onClick={show=!show}){Text(if(show)"Скрыть ключ" else "Посмотреть сетевой ключ")}
     if(show){
-        Text("Публичный отпечаток · SHA-256",fontSize=12.sp)
+        Text(tr("Публичный отпечаток · SHA-256"),fontSize=12.sp)
         SelectionContainer{Text(fp,fontFamily=FontFamily.Monospace,fontSize=13.sp)}
-        OutlinedButton(onClick={copyMessage(ctx,fp)}){Text("Скопировать ключ")}
+        OutlinedButton(onClick={copyMessage(ctx,fp)}){Text(tr("Скопировать ключ"))}
     }
 }
 
@@ -66,12 +66,12 @@ import org.json.JSONObject
         Text(if(expanded)"Закрыть сетевые ключи" else "Добавить сетевой ключ")
     }
     if(!expanded)return
-    Text("Введите публичный отпечаток зарегистрированного устройства. Сохранение не даёт прав администратора.",fontSize=13.sp)
+    Text(tr("Введите публичный отпечаток зарегистрированного устройства. Сохранение не даёт прав администратора."),fontSize=13.sp)
     OutlinedTextField(keyText,{keyText=it.trim();status="";verified=""},enabled=!busy,
-        modifier=Modifier.fillMaxWidth(),label={Text("Сетевой ключ · 64 символа")})
-    TextButton(enabled=!busy && mine.isNotBlank(),onClick={keyText=mine;verified="";status=""}){Text("Мой ключ")}
+        modifier=Modifier.fillMaxWidth(),label={Text(tr("Сетевой ключ · 64 символа"))})
+    TextButton(enabled=!busy && mine.isNotBlank(),onClick={keyText=mine;verified="";status=""}){Text(tr("Мой ключ"))}
     Button(enabled=!busy && mine.isNotBlank() && key.matches(Regex("[0-9a-f]{64}")),onClick={verify(key)}){
-        Text("Проверить и добавить")
+        Text(tr("Проверить и добавить"))
     }
     if(busy)LinearProgressIndicator()
     if(status.isNotBlank())Text(status)
@@ -81,10 +81,10 @@ import org.json.JSONObject
             OutlinedButton(enabled=!busy,onClick={work{
                 val current=withContext(Dispatchers.IO){DirectoryClient().lookup("admin")}
                 previous=current?.fingerprint?:"none"
-            }}){Text("Привязать @admin к моему ключу")}
+            }}){Text(tr("Привязать @admin к моему ключу"))}
         }
     }
-    if(saved.isNotEmpty())Text("Сохранённые ключи")
+    if(saved.isNotEmpty())Text(tr("Сохранённые ключи"))
     saved.forEach{fp->
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             TextButton(enabled=!busy && mine.isNotBlank(),onClick={verify(fp)}){
@@ -94,15 +94,15 @@ import org.json.JSONObject
                 saved=saved-fp
                 prefs.edit().putStringSet("adminKeys993",saved).apply()
                 if(key==fp){verified="";status="Ключ удалён из локального списка"}
-            }){Text("Убрать")}
+            }){Text(tr("Убрать"))}
         }
     }
     previous?.let{old->
-        AlertDialog(onDismissRequest={previous=null},title={Text("Сменить сетевой адрес?")},text={Column{
+        AlertDialog(onDismissRequest={previous=null},title={Text(tr("Сменить сетевой адрес?"))},text={Column{
             Text("@$verified → @admin")
             if(old!="none")Text("Прежний @admin получит адрес @user_"+old.take(16)+".")
-            Text("XP, SC, права и переписки останутся у прежних ключей. Сообщите контактам об изменении адреса.")
-        }},dismissButton={TextButton(onClick={previous=null}){Text("Отмена")}},
+            Text(tr("XP, SC, права и переписки останутся у прежних ключей. Сообщите контактам об изменении адреса."))
+        }},dismissButton={TextButton(onClick={previous=null}){Text(tr("Отмена"))}},
         confirmButton={TextButton(onClick={
             previous=null
             work{
@@ -112,6 +112,6 @@ import org.json.JSONObject
                 verified="admin"
                 status="Сервер подтвердил @admin. Откройте панель заново, чтобы обновить список."
             }
-        }){Text("Подтвердить")}})
+        }){Text(tr("Подтвердить"))}})
     }
 }

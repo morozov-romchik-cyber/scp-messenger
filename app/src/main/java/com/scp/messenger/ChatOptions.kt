@@ -53,7 +53,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     line(label,values[v]){open=true}
                     if(open)AlertDialog(onDismissRequest={open=false},title={Text(label)},text={
                         Column{values.forEachIndexed{i,s->Row(Modifier.fillMaxWidth().clickable{edit(p.edit().putInt(key,i));open=false},verticalAlignment=Alignment.CenterVertically){RadioButton(v==i,null,Modifier.padding(12.dp));Text(s)}}}
-                    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+                    },confirmButton={TextButton(onClick={open=false}){Text(tr("Закрыть"))}})
                 }
                 @Composable fun range(key:String,title:String,v:Int,start:Int,end:Int){
                     section(title+" · "+v)
@@ -84,7 +84,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     }
                     if(birth.isNotBlank()){
                         select("birthVisible","Кто видит дату",contacts,1)
-                        TextButton(onClick={edit(p.edit().remove("birth").remove("birthVisible"))}){Text("Удалить дату")}
+                        TextButton(onClick={edit(p.edit().remove("birth").remove("birthVisible"))}){Text(tr("Удалить дату"))}
                     }
                     select("calls","Звонки",contacts)
                     select("messages","Личные сообщения",all)
@@ -101,10 +101,10 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                         val shape=RoundedCornerShape(look.corners.dp)
                         Column(Modifier.background(Color.Black,shape).padding(10.dp)){
                             Text("dex",color=inkChoices[look.name])
-                            Text("Когда встречаемся?",fontSize=look.font.sp,color=Color.White)
+                            Text(tr("Когда встречаемся?"),fontSize=look.font.sp,color=Color.White)
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text("В 19:00 у входа",Modifier.align(Alignment.End).background(inkChoices[look.bubble],shape).padding(10.dp),color=Color.Black,fontSize=look.font.sp)
+                        Text(tr("В 19:00 у входа"),Modifier.align(Alignment.End).background(inkChoices[look.bubble],shape).padding(10.dp),color=Color.Black,fontSize=look.font.sp)
                     }
                     }
                     line("Изменить обои","Выбрать ›",wall)
@@ -130,7 +130,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     val names=listOf("Системный")+devices.map{it.productName.toString()+" · "+it.id}
                     var show by remember{mutableStateOf(false)}
                     line("Микрофон для голосовых",names[1+devices.indexOfFirst{it.id==p.getInt("mic",-1)}]){show=true}
-                    if(show)AlertDialog(onDismissRequest={show=false},title={Text("Микрофон")},text={Column{names.forEachIndexed{i,n->TextButton(onClick={edit(p.edit().putInt("mic",devices.getOrNull(i-1)?.id?:-1));show=false}){Text(n)}}}},confirmButton={})
+                    if(show)AlertDialog(onDismissRequest={show=false},title={Text(tr("Микрофон"))},text={Column{names.forEachIndexed{i,n->TextButton(onClick={edit(p.edit().putInt("mic",devices.getOrNull(i-1)?.id?:-1));show=false}){Text(n)}}}},confirmButton={})
                     toggle("adult","Показывать медиа 18+",false)
                     hint("В переписке учитывается отметка #18+ в подписи к фото или видео. Без отметки содержимое не проверяется.")
                     section("Клавиатура")

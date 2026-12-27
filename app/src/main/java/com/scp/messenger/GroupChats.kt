@@ -140,7 +140,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                         LazyColumn(Modifier.weight(1f,false).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             item { TerminalCode("SCP   //   НОВАЯ ГРУППА") }
                             item { OutlinedTextField(title,{title=it.filterNot { c->c.isISOControl() }.take(48)},singleLine=true,label={Text(tr("Название группы"))}) }
-                            item { Text("Выберите 2–15 контактов. Позже можно принять заявки.",fontSize=13.sp) }
+                            item { Text(tr("Выберите 2–15 контактов. Позже можно принять заявки."),fontSize=13.sp) }
                             items(peers) { p ->
                                 val active=p.id in selected
                                 Row(Modifier.fillMaxWidth().clickable { chosen=if(active)selected-p.id else if(selected.size<15)selected+p.id else selected },verticalAlignment=Alignment.CenterVertically) {
@@ -189,7 +189,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             }
         }
     }
-    if(attach)AlertDialog(onDismissRequest={attach=false},title={Text("Прикрепить к группе")},text={
+    if(attach)AlertDialog(onDismissRequest={attach=false},title={Text(tr("Прикрепить к группе"))},text={
         Column{
             listOf("Фото и видео" to arrayOf("image/*","video/*"),"Аудио" to arrayOf("audio/*"),"Любой файл" to arrayOf("*/*")).forEach{(title,types)->
                 TextButton(onClick={attach=false;runCatching{picker.launch(types)}.onFailure{failure="Не удалось открыть выбор файлов"}}){Text(title)}
@@ -256,9 +256,9 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 key(current.id){RadioRoom257(session.uid,current,me,peers)}
             }
             held?.let{m->
-                AlertDialog(onDismissRequest={held=null},title={Text("Сообщение")},text={Column{
+                AlertDialog(onDismissRequest={held=null},title={Text(tr("Сообщение"))},text={Column{
                     TextButton(onClick={deck.toggle(m.id);held=null}){Text(if(m.id in deck.pins)"Открепить" else "Закрепить")}
-                    if(!isArt(JSONObject(m.body).optString("text")))TextButton(onClick={copyMessage(context,JSONObject(m.body).optString("text"));held=null}){Text("Копировать")}
+                    if(!isArt(JSONObject(m.body).optString("text")))TextButton(onClick={copyMessage(context,JSONObject(m.body).optString("text"));held=null}){Text(tr("Копировать"))}
                 }},confirmButton={TextButton(onClick={held=null}){Text(tr("Закрыть"))}})
             }
             val scroll=rememberLazyListState()
@@ -325,12 +325,12 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                 Text("↩ "+quote,Modifier.weight(1f).padding(10.dp),maxLines=2,color=Color.White)
                 TextButton(onClick={quote=""}){Text(tr("Отмена"))}
             }
-            if(me in current.rules.muted)Text("Владелец отключил текст и стикеры",Modifier.padding(8.dp),color=muted,fontSize=12.sp)
+            if(me in current.rules.muted)Text(tr("Владелец отключил текст и стикеры"),Modifier.padding(8.dp),color=muted,fontSize=12.sp)
             if(missing || failure.isNotEmpty())Text(if(missing)"Добавьте всех участников в контакты" else failure,color=Color.White)
             Row(Modifier.fillMaxWidth().background(panel).padding(horizontal=6.dp).padding(top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically) {
                 var maker by remember(current.id){mutableStateOf(false)}
                 IconButton(enabled=!busy && !missing && me !in current.rules.muted,onClick={maker=true}){Icon(Icons.Default.Face,"Стикеры и текст")}
-                if(maker)AlertDialog(onDismissRequest={maker=false},title={Text("Сообщение")},text={
+                if(maker)AlertDialog(onDismissRequest={maker=false},title={Text(tr("Сообщение"))},text={
                     Column(Modifier.verticalScroll(rememberScrollState())){
 
                         StickerMaker(session.uid){raw->
@@ -346,7 +346,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     }
                 },confirmButton={TextButton(onClick={maker=false}){Text(tr("Закрыть"))}})
                 IconButton(enabled=!busy && !missing && me !in current.rules.noFiles,onClick={attach=true}){Icon(Icons.Default.AttachFile,"Прикрепить файл",tint=Color.White)}
-                OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text("Сообщение…")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
+                OutlinedTextField(draft,{if(it.toByteArray().size<=8192)draft=it},placeholder={Text(tr("Сообщение…"))},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(24.dp))
                 IconButton(enabled=!busy && !missing && me !in current.rules.muted && draft.isNotBlank(),onClick={
                     val text=draft;val quoted=quote
                     busy=true
@@ -381,7 +381,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
                     busy=false
                 }
             }
-            if(missing)Text("Добавьте всех участников в контакты для изменения группы")
+            if(missing)Text(tr("Добавьте всех участников в контакты для изменения группы"))
             if(failure.isNotEmpty())Text(failure)
             val date=current.created.takeIf { it>0 } ?: current.firstSeen
             if(date>0)Text((if(current.created>0)"Создана " else "Первая запись ")+java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date(date)),color=Color.White)

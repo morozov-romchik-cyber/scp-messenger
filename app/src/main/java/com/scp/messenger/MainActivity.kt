@@ -269,17 +269,17 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     CallWindow(context)
     val recoveryPrefs=remember(session.uid){access(context,session.uid)}
     var recovered259 by remember(session.uid){mutableStateOf(recoveryPrefs.getBoolean("recovered259",false))}
-    if(recovered259)AlertDialog(onDismissRequest={},title={Text("Доступ восстановлен")},text={
+    if(recovered259)AlertDialog(onDismissRequest={},title={Text(tr("Доступ восстановлен"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
-            Text("Локальная история сохранена. Если записей не хватает, выберите зашифрованную копию.")
+            Text(tr("Локальная история сохранена. Если записей не хватает, выберите зашифрованную копию."))
             BackupPanel(session.uid,true)
         }
     },confirmButton={TextButton(onClick={
         recoveryPrefs.edit().remove("recovered259").apply()
         recovered259=false
-    }){Text("К чатам")}})
+    }){Text(tr("К чатам"))}})
     val announcement by session.announcement.collectAsState()
-    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={ComplexAlert()},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text("Принято")}})
+    if(announcement.isNotBlank())AlertDialog(onDismissRequest={session.announcement.value=""},title={ComplexAlert()},text={MessageText(announcement)},confirmButton={TextButton(onClick={session.announcement.value=""}){Text(tr("Принято"))}})
     val alerts = remember(store) { MessageAlerts.prefs(context,user.getString("id")) }
     val askAlerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) android.widget.Toast.makeText(context,"Разрешить уведомления можно в настройках Android",android.widget.Toast.LENGTH_LONG).show()
@@ -638,19 +638,19 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         var name by remember(peer){mutableStateOf(shelves.getString("folder-$peer","").orEmpty())}
         var archive by remember(peer){mutableStateOf(shelves.getBoolean("archive-$peer",false))}
         var pinned by remember(peer){mutableStateOf(shelves.getBoolean("pin-$peer",false))}
-        AlertDialog(onDismissRequest={organizing=""},title={Text("Организация чата")},text={Column{
+        AlertDialog(onDismissRequest={organizing=""},title={Text(tr("Организация чата"))},text={Column{
             FilterChip(archive,{archive=!archive},{Text(if(archive)"В архиве" else "В архив")})
             FilterChip(pinned,{pinned=!pinned},{Text(if(pinned)"Закреплено" else "Закрепить")})
-            OutlinedTextField(name,{name=it.take(24)},singleLine=true,label={Text("Папка")})
+            OutlinedTextField(name,{name=it.take(24)},singleLine=true,label={Text(tr("Папка"))})
             val existing=trusted.mapNotNull{shelves.getString("folder-"+it.id,null)}.filter{it.isNotBlank()}.distinct()
             if(existing.isNotEmpty())androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 items(existing){f->FilterChip(name==f,{name=if(name==f)"" else f},{Text(f)})}
             }
-            Text("Одинаковые названия объединяют чаты. Очистите поле, чтобы убрать чат из папки.",fontSize=12.sp)
+            Text(tr("Одинаковые названия объединяют чаты. Очистите поле, чтобы убрать чат из папки."),fontSize=12.sp)
         }},confirmButton={TextButton(onClick={
             shelves.edit().putBoolean("archive-$peer",archive).putBoolean("pin-$peer",pinned).putString("folder-$peer",name.trim()).apply()
             layoutRevision++;folder="";organizing=""
-        }){Text("Сохранить")}},dismissButton={TextButton(onClick={organizing=""}){Text("Отмена")}})
+        }){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={organizing=""}){Text(tr("Отмена"))}})
     }
     LaunchedEffect(activeChatId) {
         if (activeChatId != null && activeChatId != FAVORITES_ID) session.profile(activeChatId)
@@ -766,11 +766,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     ShareText.incoming?.let{(shortcut,shared)->
         val contacts=trusted.filter{shortcut.isEmpty() || it.id==shortcut}
         val fits=shared.toByteArray().size<=LanTransport.MAX_BYTES
-        AlertDialog(onDismissRequest={ShareText.incoming=null},title={Text("Поделиться текстом")},text={
+        AlertDialog(onDismissRequest={ShareText.incoming=null},title={Text(tr("Поделиться текстом"))},text={
             Column(Modifier.verticalScroll(rememberScrollState())){
                 Text(shared.take(500)+(if(shared.length>500)"…" else ""))
-                if(!fits)Text("Слишком длинное сообщение")
-                if(contacts.isEmpty())Text("Нет доступных контактов")
+                if(!fits)Text(tr("Слишком длинное сообщение"))
+                if(contacts.isEmpty())Text(tr("Нет доступных контактов"))
                 contacts.forEach{recipient->
                     TextButton(enabled=fits && !sending,onClick={
                         ShareText.incoming=null
@@ -782,7 +782,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }){Text("Отправить @"+recipient.username)}
                 }
             }
-        },confirmButton={TextButton(onClick={ShareText.incoming=null}){Text("Отмена")}})
+        },confirmButton={TextButton(onClick={ShareText.incoming=null}){Text(tr("Отмена"))}})
     }
     val look=lookupLook(revisionLook,presencePrefs)
     if(options==6)FoundationHub(session.uid,user.optString("username"),store,presencePrefs,historyRevision,{revisionLook++},{options=0})
@@ -951,7 +951,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp)) {
                                     Text("@" + entry.username, color = White, fontWeight = FontWeight.Bold)
                                     MemberStatus(session.uid,entry.username,entry.fingerprint,initial=entry)
-                                    TextButton(onClick = { startConversation(TrustedPeer(entry.fingerprint, entry.username)) }) { Text("Написать") }
+                                    TextButton(onClick = { startConversation(TrustedPeer(entry.fingerprint, entry.username)) }) { Text(tr("Написать")) }
                                 }
                             }
                         }
@@ -997,7 +997,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username, color = inkChoices[look.name], fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if(pinSet(context,session.uid,"d-"+peer.id))Text("Чат защищён PIN",color=Muted,fontSize=12.sp) else if(tab==0 && (drafts[peer.id]?.isNotBlank() ?: (peer.id in savedDrafts)))Text("Черновик",color=Color(0xffffb577),fontSize=13.sp)
+                                        if(pinSet(context,session.uid,"d-"+peer.id))Text(tr("Чат защищён PIN"),color=Muted,fontSize=12.sp) else if(tab==0 && (drafts[peer.id]?.isNotBlank() ?: (peer.id in savedDrafts)))Text(tr("Черновик"),color=Color(0xffffb577),fontSize=13.sp)
                                         else if(tab==0 && presencePrefs.getInt("lines",0)==1){
                                             val last by produceState("",peer.id,historyRevision){
                                                 value=withContext(Dispatchers.IO){runCatching{store.latestPreview(peer.id)}.getOrDefault("")}
@@ -1023,9 +1023,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             items(matches.filter { it.id !in trustedIds }, key = { "found-" + it.id }) { peer ->
                                 Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp)) {
                                     Text("@" + peer.username, color = White, fontWeight = FontWeight.SemiBold)
-                                    Text("В локальной сети", color = Green, fontSize = 11.sp)
+                                    Text(tr("В локальной сети"), color = Green, fontSize = 11.sp)
                                     TextButton(onClick = { startConversation(TrustedPeer(peer.id, peer.username)) }) {
-                                        Text("Написать")
+                                        Text(tr("Написать"))
                                     }
                                 }
                             }
@@ -1066,7 +1066,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
                         Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(),color=name996(profile?.showcase?.rgb996?:-1,White), fontWeight = FontWeight.SemiBold,maxLines=1)
-                        if(chat.id==FAVORITES_ID)Text("Личный архив • без передачи в сеть",color=White,fontSize=11.sp)
+                        if(chat.id==FAVORITES_ID)Text(tr("Личный архив • без передачи в сеть"),color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
                             bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
                         }
@@ -1086,7 +1086,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"
-                    AlertDialog(onDismissRequest={deck.page=""},title={Text(deck.page+"?")},text={Text("Сообщения и вложения будут удалены только на этом устройстве. Отложенные отправки отменятся. Контакт сохранится.")},
+                    AlertDialog(onDismissRequest={deck.page=""},title={Text(deck.page+"?")},text={Text(tr("Сообщения и вложения будут удалены только на этом устройстве. Отложенные отправки отменятся. Контакт сохранится."))},
                         confirmButton={TextButton(enabled=!actionBusy,onClick={
                             deck.page=""
                             val targetPeer=chat.id
@@ -1103,13 +1103,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     }
                                 }else android.widget.Toast.makeText(context,"Не удалось очистить всю историю",0).show()
                             }
-                        }){Text("Удалить у себя")}},dismissButton={TextButton(onClick={deck.page=""}){Text("Отмена")}})
+                        }){Text(tr("Удалить у себя"))}},dismissButton={TextButton(onClick={deck.page=""}){Text(tr("Отмена"))}})
                 }
-                if(deck.page=="network")AlertDialog(onDismissRequest={deck.page=""},title={Text("Соединение")},text={Column{
+                if(deck.page=="network")AlertDialog(onDismissRequest={deck.page=""},title={Text(tr("Соединение"))},text={Column{
                     Text(globalTransportStatus.ifBlank{"Статус неизвестен"})
                     globalPeerStatuses[chat.id]?.let{Text(it)}
-                    if(LiveCall.stage.isEmpty())TextButton(onClick={deck.page="";LiveCall.dial(chat.id,chat.name,dataOnly=true)}){Text("Подключить P2P")}
-                }},confirmButton={TextButton(onClick={deck.page=""}){Text("Закрыть")}})
+                    if(LiveCall.stage.isEmpty())TextButton(onClick={deck.page="";LiveCall.dial(chat.id,chat.name,dataOnly=true)}){Text(tr("Подключить P2P"))}
+                }},confirmButton={TextButton(onClick={deck.page=""}){Text(tr("Закрыть"))}})
                 if (storageError.isNotBlank()) Text(storageError, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(8.dp), fontSize = 12.sp)
                 val listState = rememberLazyListState()
                 val arrivals=chatParcels991(inbox991,session.uid,chat.id,chat.name,resumed600 && selectedChat?.id==chat.id)
@@ -1157,7 +1157,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(16.dp))
-                            Text("ЛОКАЛЬНЫЙ АРХИВ // НАЧАЛО", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                            Text(tr("ЛОКАЛЬНЫЙ АРХИВ // НАЧАЛО"), color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                             Text(if (chat.id == FAVORITES_ID) "Заметки не покидают устройство" else "Сообщения защищены шифрованием", color = White, fontSize = 10.sp)
                         }
                     }
@@ -1230,13 +1230,13 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             wakeRelay.trySend(Unit)
                             android.widget.Toast.makeText(context,"Сообщение запланировано",0).show()
                         }
-                        if(tools)AlertDialog(onDismissRequest={draft(chat.id,message);tools=false},title={Text("Сообщение")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+                        if(tools)AlertDialog(onDismissRequest={draft(chat.id,message);tools=false},title={Text(tr("Сообщение"))},text={Column(Modifier.verticalScroll(rememberScrollState())){
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                FilterChip(stickerPanel,{stickerPanel=!stickerPanel},{Text("Стикеры")})
-                                FilterChip(mask,{mask=!mask;sticker=false},{Text("Спойлер")})
+                                FilterChip(stickerPanel,{stickerPanel=!stickerPanel},{Text(tr("Стикеры"))})
+                                FilterChip(mask,{mask=!mask;sticker=false},{Text(tr("Спойлер"))})
                             }
                             if(chat.id!=FAVORITES_ID)TextButton(enabled=!sending,onClick={tools=false;planning=true}){
-                                Icon(Icons.Default.Schedule,null);Text(" Отложенные сообщения")
+                                Icon(Icons.Default.Schedule,null);Text(tr(" Отложенные сообщения"))
                             }
                             if(stickerPanel)StickerMaker(session.uid){raw->
                                 tools=false
@@ -1244,15 +1244,15 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 runMessageAction{store.enqueue(chat.id,raw,reply)}
                                 replyItem=null
                             }
-                            Text("Таймер после отправки",style=MaterialTheme.typography.labelMedium)
+                            Text(tr("Таймер после отправки"),style=MaterialTheme.typography.labelMedium)
                             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
                                 listOf(0L to "Выкл",60000L to "1 м",3600000L to "1 ч",86400000L to "24 ч").forEach{(ms,label)->
                                     TextButton(onClick={lifetime=ms},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(lifetime==ms)White else Panel,contentColor=if(lifetime==ms)Color.Black else White)){Text(label,fontSize=12.sp)}
                                 }
                             }
-                            if(message.isNotEmpty())TextButton(onClick={message="";mask=false;sticker=false;lifetime=0L;draft(chat.id,"")}){Text("Очистить черновик")}
-                            Text("Для таймера и спойлеров обоим нужна версия 0.2.1.6 или новее.",fontSize=12.sp)
-                        }},confirmButton={TextButton(onClick={draft(chat.id,message);tools=false}){Text("Готово")}})
+                            if(message.isNotEmpty())TextButton(onClick={message="";mask=false;sticker=false;lifetime=0L;draft(chat.id,"")}){Text(tr("Очистить черновик"))}
+                            Text(tr("Для таймера и спойлеров обоим нужна версия 0.2.1.6 или новее."),fontSize=12.sp)
+                        }},confirmButton={TextButton(onClick={draft(chat.id,message);tools=false}){Text(tr("Готово"))}})
                     }
                     IconButton(onClick = { attachTarget = chat.id; attachmentPicker.launch(arrayOf("*/*")) }, enabled = !sending && editingItem == null) { Icon(Icons.Default.AttachFile, tr("Прикрепить файл"), tint = White) }
                     val sendCurrent:()->Unit={
@@ -1382,7 +1382,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
-                FilterChip(photoMask,{photoMask=!photoMask},{Text("Скрыть вложение под спойлером")})
+                FilterChip(photoMask,{photoMask=!photoMask},{Text(tr("Скрыть вложение под спойлером"))})
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Checkbox(expire994,{expire994=it},enabled=!sending)
                     Text(tr("Скрыть через 24 часа"))
@@ -1413,8 +1413,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         AlertDialog(onDismissRequest = { if(!actionBusy) forwardItems = emptyList() }, title = { Text(tr("Переслать в чат")) }, text = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(tr("Выбрано: ") + batch.size, color = Muted, fontSize = 12.sp)
-                Text("Для пересылки полученный файл нужно сначала скачать.", color = Muted, fontSize = 11.sp)
-                if(batch.none { it.peer == FAVORITES_ID }) TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,FAVORITES_ID) } } }, modifier = Modifier.fillMaxWidth()) { Text("★ Избранное") }
+                Text(tr("Для пересылки полученный файл нужно сначала скачать."), color = Muted, fontSize = 11.sp)
+                if(batch.none { it.peer == FAVORITES_ID }) TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,FAVORITES_ID) } } }, modifier = Modifier.fillMaxWidth()) { Text(tr("★ Избранное")) }
                 trusted.filter { peer -> batch.none { it.peer == peer.id } }.forEach { peer ->
                     TextButton(enabled = !actionBusy, onClick = { runMessageAction { batch.forEach { store.forward(it,peer.id) } } }, modifier = Modifier.fillMaxWidth()) { Text("@" + peer.username) }
                 }
@@ -1431,7 +1431,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             dismissButton = { TextButton(enabled = !actionBusy, onClick = { deleteItems = emptyList() }) { Text(tr("Отмена")) } })
     }
     removing?.let { peer ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Удалить доверие?") },
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text(tr("Удалить доверие?")) },
             text = { Text("Контакт @" + peer.username + " будет удалён, отложенные отправки отменятся, новые сообщения от него будут заблокированы до повторного добавления.") },
             confirmButton = { TextButton(onClick = {
                 runCatching { store.cancelPlan(peer.id);trust.remove(peer.id) }.onSuccess { if(selectedChat?.id==peer.id)selectedChat=null; trusted = trust.list(); trustError = "" }.onFailure { trustError = "Не удалось удалить контакт" }
@@ -1515,12 +1515,12 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
             var revealed by remember(message.id,message.revision){mutableStateOf(false)}
             if(note.until>0)Text("⏳ до "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(note.until)),fontSize=11.sp,color=if(mine)Color.DarkGray else Muted)
             if(note.hidden && !revealed){
-                Text("░░░   Показать спойлер   ░░░",Modifier.background(Color.DarkGray,RoundedCornerShape(8.dp)).clickable{revealed=true}.padding(14.dp),color=Color.White,fontSize=13.sp)
+                Text(tr("░░░   Показать спойлер   ░░░"),Modifier.background(Color.DarkGray,RoundedCornerShape(8.dp)).clickable{revealed=true}.padding(14.dp),color=Color.White,fontSize=13.sp)
             }else if(message.kind=="text" && giftNumber(message.body)!=null){
                 val gift=gifts[giftNumber(message.body)!!]
                 Text(gift.substringBefore(" "),fontSize=62.sp,lineHeight=76.sp)
                 Text(gift.substringAfter(" "),color=if(mine)Color.Black else White,fontWeight=FontWeight.Bold)
-                Text("Подарок Фонда",color=if(mine)Color.DarkGray else Muted,fontSize=12.sp)
+                Text(tr("Подарок Фонда"),color=if(mine)Color.DarkGray else Muted,fontSize=12.sp)
             }else if(note.sticker && message.kind=="text")Text(note.text,fontSize=68.sp,lineHeight=80.sp)
             else if (message.kind == "file" && message.body.matches(Regex("voice-[0-9]+[.]m4a"))) {
                 val ink = if (mine) Color.Black else White
@@ -1560,7 +1560,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if(message.revision>0) Text(tr("Изменено"),color=if(mine) Color.DarkGray else Muted,fontSize=10.sp)
                 Text(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(message.createdAt)), color = if (mine) Color.DarkGray else Muted, fontSize = 10.sp)
-                if (message.state == "source_unavailable") Text("Оригинал недоступен", color = Color.DarkGray, fontSize = 10.sp)
+                if (message.state == "source_unavailable") Text(tr("Оригинал недоступен"), color = Color.DarkGray, fontSize = 10.sp)
                 if (mine && message.peer != FAVORITES_ID && message.state !in setOf("file_deleted", "file_delete_pending")) {
                     if (message.state == "pending" && queuedOnServer) {
                         val offer=message.kind=="file" && !message.isRoundClip() &&
@@ -1631,7 +1631,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
     var showUpdateHistory by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("SCP   /   ЛИЧНОЕ ДЕЛО", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
+            Text(tr("SCP   /   ЛИЧНОЕ ДЕЛО"), color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp)
             HorizontalDivider(color = Line)
             Cover217(card)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1727,7 +1727,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                     if (value && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 })
             }
-            if (enabled && blocked) Text("Android блокирует уведомления о сообщениях. Разрешите их в системных настройках.", color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+            if (enabled && blocked) Text(tr("Android блокирует уведомления о сообщениях. Разрешите их в системных настройках."), color=MaterialTheme.colorScheme.error,fontSize=12.sp)
             Text(tr("Колокольчик в чате отключает уведомления только для него."),color=Muted,fontSize=12.sp)
             TextButton(onClick = {
                 profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
@@ -1787,11 +1787,11 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             Text(tr("ЗАВЕРШИТЬ СЕАНС"))
         }
     }
-    if(editDescription) AlertDialog(onDismissRequest={editDescription=false},title={Text("Описание аккаунта")},text={OutlinedTextField(value=descriptionDraft,onValueChange={if(it.length<=300)descriptionDraft=it},minLines=3,maxLines=5,label={Text("О себе")})},confirmButton={TextButton(onClick={runCatching{profileStore.saveDescription(descriptionDraft)}.onSuccess{description=descriptionDraft;editDescription=false}.onFailure{profileError="Не удалось сохранить описание"}}){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={editDescription=false}){Text(tr("Отмена"))}})
+    if(editDescription) AlertDialog(onDismissRequest={editDescription=false},title={Text(tr("Описание аккаунта"))},text={OutlinedTextField(value=descriptionDraft,onValueChange={if(it.length<=300)descriptionDraft=it},minLines=3,maxLines=5,label={Text(tr("О себе"))})},confirmButton={TextButton(onClick={runCatching{profileStore.saveDescription(descriptionDraft)}.onSuccess{description=descriptionDraft;editDescription=false}.onFailure{profileError="Не удалось сохранить описание"}}){Text(tr("Сохранить"))}},dismissButton={TextButton(onClick={editDescription=false}){Text(tr("Отмена"))}})
     if(editName) AlertDialog(onDismissRequest = { if(!profileBusy) editName = false },title = { Text(tr("Изменить отображаемое имя")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draftName,onValueChange = { if(it.length <= 48 && it.none { ch -> ch.isISOControl() }) draftName = it },label = { Text(tr("Отображаемое имя")) },singleLine = true)
-            Text("До 48 символов. @username остаётся прежним.",color = Muted,fontSize = 12.sp)
+            Text(tr("До 48 символов. @username остаётся прежним."),color = Muted,fontSize = 12.sp)
         }
     },confirmButton = { TextButton(enabled = draftName.isNotBlank() && !profileBusy,onClick = {
         profileBusy = true
@@ -1809,7 +1809,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
     }) { Text(tr("Сохранить")) } },dismissButton = { TextButton(enabled = !profileBusy,onClick = { editName = false }) { Text(tr("Отмена")) } })
     if (showUpdateHistory) UpdateHistoryDialog { showUpdateHistory = false }
     if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text(tr("Завершить сеанс?")) },
-        text = { Text("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.") },
+        text = { Text(tr("Аккаунт и локальная история останутся на телефоне. Для повторного входа потребуется пароль.")) },
         confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text(tr("Выйти")) } },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(tr("Отмена")) } })
 }
@@ -1845,9 +1845,9 @@ private fun ExperienceCard(points:Long,user:org.json.JSONObject) {
         Text(if(next==null)tr("Максимальный уровень") else tr("Осталось")+" → L"+(level+1)+" · "+(next-points)+" XP",color=Muted,fontSize=13.sp)
         Text(if(details)tr("Скрыть правила ↑") else tr("Как получить опыт ↓"),color=White,fontSize=13.sp)
         if(details) {
-            Text("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Бонусы за 3, 10 и 20 доставок — ещё 10, 20 и 30 XP. Всего до 300 XP за сутки UTC.",color=Color.LightGray,fontSize=13.sp)
+            Text(tr("За доставленное сообщение или файл +5 XP. В группе отправка считается один раз. За первое доставленное сообщение дня ещё +10 XP. Бонусы за 3, 10 и 20 доставок — ещё 10, 20 и 30 XP. Всего до 300 XP за сутки UTC."),color=Color.LightGray,fontSize=13.sp)
             Text(milestones.mapIndexed { i,v -> "L"+(i+1)+" · "+v+" XP" }.joinToString("   /   "),color=White,fontSize=12.sp)
-            Text("Опыт хранится на устройстве. Уровень активности не меняет должность и права доступа.",color=Muted,fontSize=12.sp)
+            Text(tr("Опыт хранится на устройстве. Уровень активности не меняет должность и права доступа."),color=Muted,fontSize=12.sp)
         }
     }
 }

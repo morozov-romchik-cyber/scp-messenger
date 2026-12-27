@@ -17,7 +17,7 @@ internal class DirectPipe(val peer:String,private val channel:DataChannel,privat
         // An eight-byte control frame cannot overlap a framed encrypted message.
         if(onScreen!=null && buffer.binary && src.remaining()==8){
             val n=src.long
-            if(n in WatchTogether.BASE until WatchTogether.BASE+5*WatchTogether.STEP || (n in -1000000L..1000000L && n!=0L) || n in Ink993.BASE..Ink993.BASE+20000000000000001L)onScreen(n)
+            if(n in SaveScreen.BASE until SaveScreen.BASE+5*SaveScreen.STEP || n in WatchTogether.BASE until WatchTogether.BASE+5*WatchTogether.STEP || (n in -1000000L..1000000L && n!=0L) || n in Ink993.BASE..Ink993.BASE+20000000000000001L)onScreen(n)
             return
         }
         if(!buffer.binary || src.remaining() !in 9..16392)return

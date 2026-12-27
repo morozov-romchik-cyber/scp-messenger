@@ -73,9 +73,9 @@ internal data class Showcase(val status:String="",val rim:Int=0,val sample:Strin
     if(card.serial>0)Text("SCP-"+card.serial.toString().padStart(6,'0')+" · "+divisions[card.division],color=uniforms[card.uniform])
     if(card.birthday.isNotEmpty())Text("День рождения · "+card.birthday,color=Color.White)
     if(card.joined>0)Text(tr("В Фонде с")+" "+java.text.SimpleDateFormat("dd.MM.yyyy",java.util.Locale.getDefault()).format(java.util.Date(card.joined)),fontSize=12.sp,color=Color.LightGray)
-    else Text("Дата регистрации неизвестна",fontSize=12.sp,color=Color.Gray)
+    else Text(tr("Дата регистрации неизвестна"),fontSize=12.sp,color=Color.Gray)
     if(card.earned>0){
-        Text("ВИТРИНА ДОСТИЖЕНИЙ",fontSize=11.sp,color=Color.LightGray)
+        Text(tr("ВИТРИНА ДОСТИЖЕНИЙ"),fontSize=11.sp,color=Color.LightGray)
         awards.take(card.earned).chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             pair.forEach{Text("★ "+it.second,Modifier.background(Color(0xff262626),RoundedCornerShape(10.dp)).padding(8.dp),fontSize=12.sp)}
         }}
@@ -128,16 +128,16 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
     OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={open=!open}){Text(if(open)tr("Свернуть оформление") else tr("Оформление и статус"))}
     var guide by remember{mutableStateOf(false)}
     TextButton(onClick={guide=true}){Text(tr("Как оформить профиль и получить рамки"))}
-    if(guide)AlertDialog(onDismissRequest={guide=false},title={Text("Профили 2.0")},text={
+    if(guide)AlertDialog(onDismissRequest={guide=false},title={Text(tr("Профили 2.0"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("1. Откройте «Оформление и статус». Нажмите эмодзи для установки, повторно — для сброса. Введите текст и нажмите «Сохранить статус».")
-            Text("2. Выберите видеоаватар или видеообложку. Первые 1,8 секунды превращаются в цикл из 9 кадров без звука. Короткий ролик воспроизводится медленнее. Центр кадра обрезается до квадрата или полосы 3 к 1.")
-            Text("3. Видео заменяет второй кадр или баннер. Кнопка «Убрать» возвращает обычный аватар или снимает обложку. Выключите анимации в настройках чатов, чтобы видеть первый кадр.")
-            Text("4. Получайте XP за общение и задания. Нажмите доступную рамку. Четыре коллекционные рамки открываются на 5, 100, 500 и 2000 XP. Витрину можно скрыть отдельно.")
-            Text("5. Нажмите имя собеседника в чате → «Общие группы и каналы». Группы берутся с устройства, до 100 общих каналов доступны подтверждённым контактам через интернет.")
-            Text("Фото и видео скрываются вместе в разделе «Конфиденциальность». Для просмотра новых эффектов собеседнику нужна версия 0.2.3.8 или новее.")
+            Text(tr("1. Откройте «Оформление и статус». Нажмите эмодзи для установки, повторно — для сброса. Введите текст и нажмите «Сохранить статус»."))
+            Text(tr("2. Выберите видеоаватар или видеообложку. Первые 1,8 секунды превращаются в цикл из 9 кадров без звука. Короткий ролик воспроизводится медленнее. Центр кадра обрезается до квадрата или полосы 3 к 1."))
+            Text(tr("3. Видео заменяет второй кадр или баннер. Кнопка «Убрать» возвращает обычный аватар или снимает обложку. Выключите анимации в настройках чатов, чтобы видеть первый кадр."))
+            Text(tr("4. Получайте XP за общение и задания. Нажмите доступную рамку. Четыре коллекционные рамки открываются на 5, 100, 500 и 2000 XP. Витрину можно скрыть отдельно."))
+            Text(tr("5. Нажмите имя собеседника в чате → «Общие группы и каналы». Группы берутся с устройства, до 100 общих каналов доступны подтверждённым контактам через интернет."))
+            Text(tr("Фото и видео скрываются вместе в разделе «Конфиденциальность». Для просмотра новых эффектов собеседнику нужна версия 0.2.3.8 или новее."))
         }
-    },confirmButton={TextButton(onClick={guide=false}){Text("Понятно")}})
+    },confirmButton={TextButton(onClick={guide=false}){Text(tr("Понятно"))}})
     if(open){
         Styles996(uid,store,data,changed)
         Text(tr("Эмодзи-статус"))
@@ -147,18 +147,18 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
                 FilterChip(selected,{save("emoji",if(selected)"" else icon)},{Text(icon,fontSize=19.sp)})
             }
         }
-        OutlinedTextField(status,{status=it.take(64)},label={Text("Статус")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        Button(enabled=status!=data.optString("status"),onClick={save("status",status.trim());status=status.trim()}){Text("Сохранить статус")}
+        OutlinedTextField(status,{status=it.take(64)},label={Text(tr("Статус"))},singleLine=true,modifier=Modifier.fillMaxWidth())
+        Button(enabled=status!=data.optString("status"),onClick={save("status",status.trim());status=status.trim()}){Text(tr("Сохранить статус"))}
         listOf("portraitLoop" to "Видеоаватар","coverLoop" to "Видеообложка","banner" to "Баннер","second" to "Второй кадр аватара").forEach{(k,title)->
             Row{
                 OutlinedButton(enabled=!busy,onClick={field=k;pick.launch(if(k.endsWith("Loop"))"video/*" else "image/*")}){Text(title)}
-                if(data.optString(k).isNotEmpty())TextButton(enabled=!busy,onClick={save(k,"")}){Text("Убрать")}
+                if(data.optString(k).isNotEmpty())TextButton(enabled=!busy,onClick={save(k,"")}){Text(tr("Убрать"))}
             }
         }
         if(busy)LinearProgressIndicator()
         if(problem.isNotBlank())Text(problem)
         listOf("rim" to rims).forEach{(k,names)->
-            Text("Рамка аватара")
+            Text(tr("Рамка аватара"))
             names.indices.chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 pair.forEach{i->
                     val need=awards.getOrNull(i-4)?.first?:0L
@@ -167,21 +167,21 @@ private fun smallPhoto(context:android.content.Context,uri:android.net.Uri,cover
             }}
         }
 
-        Row{Checkbox(data.optBoolean("display",true),{save("display",it)});Text("Показывать достижения контактам",Modifier.padding(top=12.dp))}
+        Row{Checkbox(data.optBoolean("display",true),{save("display",it)});Text(tr("Показывать достижения контактам"),Modifier.padding(top=12.dp))}
     }
 }
 @Composable internal fun SendGift(close:()->Unit,uid:String,name:String,peer:String,send:(Int)->Unit){
     var choice by remember{mutableIntStateOf(0)}
-    AlertDialog(onDismissRequest={close()},title={Text("Подарки Фонда")},text={
+    AlertDialog(onDismissRequest={close()},title={Text(tr("Подарки Фонда"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
             if(peer!=FAVORITES_ID){
-                FilterChip(choice<0,{choice=if(choice<0)0 else -1},{Text("🎁  Подарить Premium")})
+                FilterChip(choice<0,{choice=if(choice<0)0 else -1},{Text(tr("🎁  Подарить Premium"))})
             }
             if(choice<0)PremiumGift994(uid,name,peer) else
-            Text("Бесплатный подарок появится в личном чате.",fontSize=13.sp)
+            Text(tr("Бесплатный подарок появится в личном чате."),fontSize=13.sp)
             gifts.forEachIndexed{i,g->Row(Modifier.fillMaxWidth().clickable{choice=i}){
                 RadioButton(i==choice,{choice=i});Text(g,Modifier.padding(top=12.dp))
             }}
         }
-    },confirmButton={if(choice>=0)TextButton(onClick={close();send(choice)}){Text("Отправить")}},dismissButton={TextButton(onClick={close()}){Text("Отмена")}})
+    },confirmButton={if(choice>=0)TextButton(onClick={close();send(choice)}){Text(tr("Отправить"))}},dismissButton={TextButton(onClick={close()}){Text(tr("Отмена"))}})
 }

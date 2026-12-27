@@ -116,15 +116,15 @@ internal fun RoundCameraDialog(onCancel:()->Unit,onVideo:(File)->Unit){
             }
             }
         }.padding(horizontal=12.dp),horizontalAlignment=Alignment.CenterHorizontally){
-            Text("Видеосообщение",Modifier.padding(10.dp),style=MaterialTheme.typography.titleLarge)
+            Text(tr("Видеосообщение"),Modifier.padding(10.dp),style=MaterialTheme.typography.titleLarge)
             Text("%02d:%02d / 01:00   ·   %.1f×".format(seconds/60,seconds%60,ratio))
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
                 AndroidView(factory={view},modifier=Modifier.sizeIn(maxWidth=420.dp,maxHeight=420.dp).aspectRatio(1f).clip(CircleShape))
             }
             Text(error.ifBlank{"Масштаб — двумя пальцами по экрану"})
-            TextButton(enabled=camera!=null && !finishing,onClick={bind(!front)}){Text("Сменить камеру")}
+            TextButton(enabled=camera!=null && !finishing,onClick={bind(!front)}){Text(tr("Сменить камеру"))}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                TextButton(onClick={stop(false)},enabled=!finishing){Text("Отмена")}
+                TextButton(onClick={stop(false)},enabled=!finishing){Text(tr("Отмена"))}
                 Button(enabled=(camera!=null || recording!=null) && !finishing,onClick={
                     if(recording!=null)stop(true)
                     else runCatching{

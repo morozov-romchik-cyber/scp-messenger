@@ -24,7 +24,7 @@ internal object UiLanguage {
             val obj=JSONObject(context.assets.open("lang/"+code+".json").bufferedReader(Charsets.UTF_8).use{it.readText()})
             obj.keys().asSequence().associateWith{obj.getString(it)}
         }.getOrDefault(emptyMap())
-        table=if(code=="ru")next else next+extra995.mapValues{it.value[choices.keys.indexOf(code)-1]}
+        table=if(code=="ru")next else StaticLabels.cached(context,code)+next+extra995.mapValues{it.value[choices.keys.indexOf(code)-1]}
         if(code!="ru"){
             val index=choices.keys.indexOf(code)-1
             val patch=JSONObject(context.assets.open("lang/patch.json").bufferedReader().use{it.readText()})

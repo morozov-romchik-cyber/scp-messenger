@@ -1223,5 +1223,173 @@
   "Videofilter",
   "Filtre vidéo",
   "Filtro de vídeo"
+ ],
+ "Тестовая версия • запись демонстрации и перевод меню": [
+  "Preview • Screen share recording and menu translation",
+  "预览版 • 屏幕共享录制与菜单翻译",
+  "Vorschau • Bildschirmaufnahme und Menüübersetzung",
+  "Aperçu • Enregistrement du partage et traduction des menus",
+  "Versión de prueba • Grabación de pantalla y traducción de menús"
+ ],
+ "Во время личного звонка можно запросить сохранение демонстрации в MP4 без звука. Каждый участник может остановить запись.": [
+  "In a private call, request to save the shared screen as silent MP4. Either person can stop recording.",
+  "双人通话中可申请将共享屏幕保存为无声 MP4。双方均可停止录制。",
+  "Im Einzelanruf kann eine stumme MP4 der Bildschirmfreigabe angefragt werden. Beide können die Aufnahme stoppen.",
+  "En appel privé, demandez à enregistrer le partage en MP4 sans son. Chacun peut arrêter l’enregistrement.",
+  "En una llamada privada, solicita guardar la pantalla compartida en MP4 sin sonido. Cualquiera puede detener la grabación."
+ ],
+ "В настройках языка можно скачать пакеты для локального перевода дополнительных подписей.": [
+  "Download language packs in language settings for on-device translation of more labels.",
+  "在语言设置中下载语言包，在设备上翻译更多界面文字。",
+  "Sprachpakete für weitere lokale Übersetzungen in den Spracheinstellungen laden.",
+  "Dans les paramètres de langue, téléchargez des packs pour traduire plus de libellés sur l’appareil.",
+  "Descarga paquetes en los ajustes de idioma para traducir más etiquetas en el dispositivo."
+ ],
+ "Загрузить машинный перевод меню": [
+  "Download machine translation for menus",
+  "下载菜单机器翻译",
+  "Maschinelle Menüübersetzung laden",
+  "Télécharger la traduction automatique des menus",
+  "Descargar la traducción automática de menús"
+ ],
+ "Запись экрана": [
+  "Screen recording",
+  "屏幕录制",
+  "Bildschirmaufnahme",
+  "Enregistrement de l’écran",
+  "Grabación de pantalla"
+ ],
+ "Запросить запись": [
+  "Request recording",
+  "申请录制",
+  "Aufnahme anfragen",
+  "Demander l’enregistrement",
+  "Solicitar grabación"
+ ],
+ "Не удалось сохранить запись": [
+  "Could not save recording",
+  "录制保存失败",
+  "Speichern fehlgeschlagen",
+  "Échec de l’enregistrement",
+  "Error al guardar la grabación"
+ ],
+ "Разрешить собеседнику сохранить вашу демонстрацию без звука?": [
+  "Allow the other person to save your shared screen without audio?",
+  "允许对方录制您的共享屏幕（无声）吗？",
+  "Darf dein Gesprächspartner deine Bildschirmfreigabe ohne Ton aufzeichnen?",
+  "Autoriser l’autre personne à enregistrer votre partage sans son ?",
+  "¿Permitir que la otra persona grabe tu pantalla sin sonido?"
+ ],
+ "Разрешить": [
+  "Allow",
+  "允许",
+  "Zulassen",
+  "Autoriser",
+  "Permitir"
+ ],
+ "Отказать": [
+  "Decline",
+  "拒绝",
+  "Ablehnen",
+  "Refuser",
+  "Rechazar"
+ ],
+ "Отменить запрос": [
+  "Cancel request",
+  "取消请求",
+  "Anfrage abbrechen",
+  "Annuler la demande",
+  "Cancelar solicitud"
+ ],
+ "Остановить запись": [
+  "Stop recording",
+  "停止录制",
+  "Aufnahme stoppen",
+  "Arrêter l’enregistrement",
+  "Detener grabación"
+ ],
+ "Отправить": [
+  "Send",
+  "发送",
+  "Senden",
+  "Envoyer",
+  "Enviar"
+ ],
+ "Ответить": [
+  "Reply",
+  "回复",
+  "Antworten",
+  "Répondre",
+  "Responder"
+ ],
+ "Копировать": [
+  "Copy",
+  "复制",
+  "Kopieren",
+  "Copier",
+  "Copiar"
+ ],
+ "Копировать часть текста": [
+  "Copy part of text",
+  "复制部分文字",
+  "Teil des Textes kopieren",
+  "Copier une partie du texte",
+  "Copiar parte del texto"
+ ],
+ "Редактировать": [
+  "Edit",
+  "编辑",
+  "Bearbeiten",
+  "Modifier",
+  "Editar"
+ ],
+ "Переслать": [
+  "Forward",
+  "转发",
+  "Weiterleiten",
+  "Transférer",
+  "Reenviar"
+ ],
+ "Закрепить": [
+  "Pin",
+  "置顶",
+  "Anheften",
+  "Épingler",
+  "Fijar"
+ ],
+ "Открепить": [
+  "Unpin",
+  "取消置顶",
+  "Lösen",
+  "Désépingler",
+  "Desfijar"
+ ],
+ "Выбрать несколько": [
+  "Select multiple",
+  "多选",
+  "Mehrere auswählen",
+  "Sélection multiple",
+  "Seleccionar varios"
+ ],
+ "Удалить у себя": [
+  "Delete for me",
+  "仅为我删除",
+  "Für mich löschen",
+  "Supprimer pour moi",
+  "Eliminar para mí"
+ ],
+ "Удалить у всех": [
+  "Delete for everyone",
+  "为所有人删除",
+  "Für alle löschen",
+  "Supprimer pour tous",
+  "Eliminar para todos"
+ ],
+ "История изменений": [
+  "Edit history",
+  "编辑记录",
+  "Bearbeitungsverlauf",
+  "Historique des modifications",
+  "Historial de cambios"
  ]
 }

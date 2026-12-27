@@ -28,8 +28,8 @@ import org.json.JSONObject
     }
     LaunchedEffect(uid){fetch()}
     Row{
-        TextButton(onClick={fetch()},enabled=!busy){Text("Обновить смену")}
-        TextButton(onClick=choose){Text("Выбрать отдел")}
+        TextButton(onClick={fetch()},enabled=!busy){Text(tr("Обновить смену"))}
+        TextButton(onClick=choose){Text(tr("Выбрать отдел"))}
     }
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(error.isNotBlank())Text(error,color=Color(0xffffb783))
@@ -41,11 +41,11 @@ import org.json.JSONObject
     val day=r.optLong("day")
     Text("СМЕНА  /  "+listOf("Чёрный ящик","Ночная эвакуация","Сбой шлюза")[r.optInt("event")],fontWeight=FontWeight.Bold,fontSize=20.sp)
     Text(listOf("Восстановите архив наблюдений.","Соберите группу эвакуации.","Верните питание на пост охраны.")[r.optInt("event")])
-    Text("Два сотрудника должны пройти проверку до 03:00 МСК. Каждый участник получит одно очко рейтинга за смену.")
+    Text(tr("Два сотрудника должны пройти проверку до 03:00 МСК. Каждый участник получит одно очко рейтинга за смену."))
     LinearProgressIndicator(progress=(count/2f).coerceAtMost(1f),modifier=Modifier.fillMaxWidth())
     Text(if(count>=2)"✓ Цель достигнута · участников $count" else "Подтверждения   $count / 2")
     if(done>0)Text("✓ Ваш ответ принят · "+divisions[done])
-    else if(unit==0)Text("Для участия выберите отдел.")
+    else if(unit==0)Text(tr("Для участия выберите отдел."))
     else{
         val quiz=listOf(
             listOf("Сектор 4, пост 3. Код — номер сектора × 10 плюс пост.","34","43","7"),
@@ -59,7 +59,7 @@ import org.json.JSONObject
         }
         if(r.optString("feedback").isNotEmpty())Text(r.optString("feedback"))
     }
-    Text("ОТДЕЛЫ   //   состав · ответы",fontWeight=FontWeight.Bold)
+    Text(tr("ОТДЕЛЫ   //   состав · ответы"),fontWeight=FontWeight.Bold)
     r.optJSONArray("teams")?.let{list->for(i in 0 until list.length()){
         val t=list.getJSONObject(i)
         Text(divisions[t.getInt("division")]+"   /   "+t.getInt("n")+" · "+t.getInt("done"))
@@ -68,9 +68,9 @@ import org.json.JSONObject
     listOf("Ветеран · 7 успешных смен" to (points>=7),"Хранитель · 30 успешных смен" to (points>=30),"Связной · победы в 4 отделах" to (r.optInt("units")>=4)).forEach{(label,won)->
         Text((if(won)"★  " else "☆  ")+label,color=if(won)Color(0xffffcf75) else Color.LightGray)
     }
-    Text("РЕЙТИНГ   //   ТОП 20",fontWeight=FontWeight.Bold)
+    Text(tr("РЕЙТИНГ   //   ТОП 20"),fontWeight=FontWeight.Bold)
     r.optJSONArray("top")?.let{list->
-        if(list.length()==0)Text("Завершите первую совместную смену.")
+        if(list.length()==0)Text(tr("Завершите первую совместную смену."))
         for(i in 0 until list.length()){
             val t=list.getJSONObject(i)
             Text((i+1).toString()+"   @"+t.getString("username")+"   /   "+t.getInt("points"))

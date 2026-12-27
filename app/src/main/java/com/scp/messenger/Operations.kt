@@ -32,13 +32,13 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
     }
     LaunchedEffect(uid){request("appealstatus")}
     HorizontalDivider()
-    Text("SCP-Helper · Обжалование",style=MaterialTheme.typography.titleMedium)
+    Text(tr("SCP-Helper · Обжалование"),style=MaterialTheme.typography.titleMedium)
     if(state.isBlank()){
-        OutlinedTextField(message,{message=it.replace('\n',' ').take(200)},label={Text("Причина обжалования")},maxLines=4)
-        Button(enabled=!busy&&message.isNotBlank(),onClick={request("appeal:"+staffText(message))}){Text("Отправить апелляцию")}
+        OutlinedTextField(message,{message=it.replace('\n',' ').take(200)},label={Text(tr("Причина обжалования"))},maxLines=4)
+        Button(enabled=!busy&&message.isNotBlank(),onClick={request("appeal:"+staffText(message))}){Text(tr("Отправить апелляцию"))}
     }else Text(state)
     if(error.isNotEmpty())Text(error)
-    TextButton(enabled=!busy,onClick={request("appealstatus")}){Text("Проверить решение")}
+    TextButton(enabled=!busy,onClick={request("appealstatus")}){Text(tr("Проверить решение"))}
 }
 
 @Composable internal fun Discipline(row:JSONObject,busy:Boolean,send:(String)->Unit){
@@ -61,12 +61,12 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
     if(row.optInt("blocked")==0){
         var reason by remember(row){mutableStateOf("")}
         var confirm by remember(row){mutableStateOf(false)}
-        OutlinedTextField(reason,{reason=it.take(200)},singleLine=true,label={Text("Причина предупреждения")})
-        OutlinedButton(enabled=!busy&&reason.isNotBlank(),onClick={confirm=true}){Text("Предупредить")}
+        OutlinedTextField(reason,{reason=it.take(200)},singleLine=true,label={Text(tr("Причина предупреждения"))})
+        OutlinedButton(enabled=!busy&&reason.isNotBlank(),onClick={confirm=true}){Text(tr("Предупредить"))}
         if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Предупредить @"+row.optString("username")+"?")},
-            text={Text("При достижении порога сервер автоматически заблокирует пользователя.")},
-            confirmButton={TextButton(onClick={confirm=false;send("warn:"+staffText(reason))}){Text("Подтвердить")}},
-            dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+            text={Text(tr("При достижении порога сервер автоматически заблокирует пользователя."))},
+            confirmButton={TextButton(onClick={confirm=false;send("warn:"+staffText(reason))}){Text(tr("Подтвердить"))}},
+            dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
     }
 }
 
@@ -93,11 +93,11 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
         }
     }
     LaunchedEffect(uid){load()}
-    TextButton(enabled=!busy,onClick={load()}){Text("Обновить")}
+    TextButton(enabled=!busy,onClick={load()}){Text(tr("Обновить"))}
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(error.isNotEmpty())Text(error)
     val current=data?:return
-    Text("Cloudflare · реестр за сутки UTC",style=MaterialTheme.typography.titleLarge)
+    Text(tr("Cloudflare · реестр за сутки UTC"),style=MaterialTheme.typography.titleLarge)
     current.optJSONObject("usage")?.let{u->
         listOf(Triple("Чтение строк","reads",5000000L),Triple("Запись строк","writes",100000L),Triple("Запросы","requests",100000L)).forEach{(name,key,limit)->
             val n=u.optLong(key)
@@ -106,7 +106,7 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
         }
         Text("База • "+u.optLong("size")/1024+" КБ")
     }
-    Text("Оценка с момента обновления Worker. Лимиты Free общие для аккаунта. Другие сервисы и часть операций здесь не учитываются.",style=MaterialTheme.typography.bodySmall)
+    Text(tr("Оценка с момента обновления Worker. Лимиты Free общие для аккаунта. Другие сервисы и часть операций здесь не учитываются."),style=MaterialTheme.typography.bodySmall)
     HorizontalDivider()
     val end=current.optLong("paused")
     Text(if(end>System.currentTimeMillis())"Обслуживание до "+timeLabel(end) else "Сервер работает")
@@ -119,14 +119,14 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
     }
     Text("Автоблокировка за "+current.optInt("threshold")+" предупрежд. за 7 дней на "+current.optInt("minutes")+" мин.")
     if(root){
-        OutlinedTextField(threshold,{threshold=it.filter(Char::isDigit).take(1)},label={Text("Порог от 1 до 9")})
-        OutlinedTextField(minutes,{minutes=it.filter(Char::isDigit).take(4)},label={Text("Минуты от 1 до 9999")})
-        Button(enabled=!busy&&threshold.matches(Regex("[1-9]"))&&minutes.matches(Regex("[1-9][0-9]{0,3}")),onClick={pending=Triple("Изменить правило для всех?","penalty:$threshold:$minutes",null)}){Text("Сохранить правило")}
+        OutlinedTextField(threshold,{threshold=it.filter(Char::isDigit).take(1)},label={Text(tr("Порог от 1 до 9"))})
+        OutlinedTextField(minutes,{minutes=it.filter(Char::isDigit).take(4)},label={Text(tr("Минуты от 1 до 9999"))})
+        Button(enabled=!busy&&threshold.matches(Regex("[1-9]"))&&minutes.matches(Regex("[1-9][0-9]{0,3}")),onClick={pending=Triple("Изменить правило для всех?","penalty:$threshold:$minutes",null)}){Text(tr("Сохранить правило"))}
     }
     HorizontalDivider()
-    Text("Апелляции SCP-Helper",style=MaterialTheme.typography.titleLarge)
+    Text(tr("Апелляции SCP-Helper"),style=MaterialTheme.typography.titleLarge)
     val appeals=current.optJSONArray("appeals")?:return
-    if(appeals.length()==0)Text("Нет доступных заявок")
+    if(appeals.length()==0)Text(tr("Нет доступных заявок"))
     for(i in 0 until appeals.length()){
         val a=appeals.getJSONObject(i)
         val name="@"+a.getString("username")
@@ -141,7 +141,7 @@ internal val staffOptions=listOf("Предупреждения","Блокиро�
     }
     pending?.let{p->
         AlertDialog(onDismissRequest={pending=null},title={Text(p.first)},
-            confirmButton={TextButton(onClick={pending=null;load(p.second,p.third)}){Text("Подтвердить")}},
-            dismissButton={TextButton(onClick={pending=null}){Text("Отмена")}})
+            confirmButton={TextButton(onClick={pending=null;load(p.second,p.third)}){Text(tr("Подтвердить"))}},
+            dismissButton={TextButton(onClick={pending=null}){Text(tr("Отмена"))}})
     }
 }

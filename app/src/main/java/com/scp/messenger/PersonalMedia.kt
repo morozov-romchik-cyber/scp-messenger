@@ -73,7 +73,7 @@ private fun audioExcerpt(ctx:Context,uri:Uri):String{
     if(sample.isNotBlank())OutlinedButton(onClick={play=!play}){Text(if(play)"■  Остановить" else "▶  Музыка профиля")}
     if(url.isNotBlank()){
         val open=OpenAddress.current
-        TextButton(onClick={open(url)}){Text("Полный трек ↗")}
+        TextButton(onClick={open(url)}){Text(tr("Полный трек ↗"))}
     }
     if(play)LaunchedEffect(sample){
         try{
@@ -104,10 +104,10 @@ private fun audioExcerpt(ctx:Context,uri:Uri):String{
             finally{busy=false}
         }
     }
-    Text("Контакты услышат первые 3 секунды по нажатию.",fontSize=12.sp)
+    Text(tr("Контакты услышат первые 3 секунды по нажатию."),fontSize=12.sp)
     OutlinedButton(enabled=!busy,onClick={pick.launch("audio/*")}){Text(if(busy)"Подготовка…" else "Выбрать свою музыку")}
-    if(sample.isNotEmpty())TextButton(onClick={save("sample","")}){Text("Убрать фрагмент")}
-    OutlinedTextField(value,{value=it.trim().take(512)},singleLine=true,label={Text("Ссылка на полный трек · HTTPS")})
+    if(sample.isNotEmpty())TextButton(onClick={save("sample","")}){Text(tr("Убрать фрагмент"))}
+    OutlinedTextField(value,{value=it.trim().take(512)},singleLine=true,label={Text(tr("Ссылка на полный трек · HTTPS"))})
     if(value!=url)TextButton(enabled=value.isEmpty() || (value.startsWith("https://") && !Uri.parse(value).host.isNullOrBlank()),onClick={save("track",value)}){Text(if(value.isEmpty())"Удалить ссылку" else "Сохранить ссылку")}
 }
 
@@ -178,17 +178,17 @@ private fun encodeArt(ctx:Context,uris:List<Uri>,round:Boolean):String{
             if(preview.isNotEmpty())preview="[scp-art:"+(if(circle)"o" else "s")+"]"+preview.substringAfter("]")
         },{Text(if(circle)"Круг" else "Квадрат")})
     }
-    Text("Одно фото или до 6 кадров для анимации",fontSize=12.sp)
+    Text(tr("Одно фото или до 6 кадров для анимации"),fontSize=12.sp)
     OutlinedButton(enabled=!busy,onClick={picker.launch("image/*")}){Text(if(busy)"Подготовка…" else "+ Создать стикер")}
     if(preview.isNotEmpty()){
         StickerArt(preview,128)
-        Button(onClick={update((listOf(preview)+pack).distinct());preview=""}){Text("В коллекцию")}
+        Button(onClick={update((listOf(preview)+pack).distinct());preview=""}){Text(tr("В коллекцию"))}
     }
     Row(Modifier.horizontalScroll(rememberScrollState())){
         pack.forEach{raw->key(raw){
             Column{
                 Box(Modifier.clickable{send(raw)}){StickerArt(raw,76)}
-                TextButton(onClick={update(pack-raw)}){Text("Убрать",fontSize=11.sp)}
+                TextButton(onClick={update(pack-raw)}){Text(tr("Убрать"),fontSize=11.sp)}
             }
         }}
     }

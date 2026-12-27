@@ -17,7 +17,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     var kind by remember{mutableStateOf("")}
     Row {TextButton(onClick={kind="report"}){Text(tr("Жалоба"))};TextButton(onClick={kind="o5"}){Text(tr("Запрос O5"))}}
     if(kind!="")AlertDialog(onDismissRequest={kind=""},title={Text(if(kind=="report")"Жалоба" else "Запрос Совету O5")},
-        text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text("Закрыть")}})
+        text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text(tr("Закрыть"))}})
 }
 
 @Composable internal fun DispatchForm(uid:String,op:String,target:String?=null,initial:String=""){
@@ -39,8 +39,8 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                     .onSuccess{body="";status="Отправлено"}.onFailure{status=it.message.orEmpty()}
                 busy=false
             }
-        }){Text("Подтвердить")}
-    },dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+        }){Text(tr("Подтвердить"))}
+    },dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
 }
 
 @Composable internal fun StaffSection(uid:String,index:Int,actor:String,select:(String)->Unit){
@@ -78,10 +78,10 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     }
     if(index==0){
         RolePlate(actor)
-        Text("Сетевой реестр • SCP Messenger")
-        OutlinedButton(onClick={select("")}){Text("Управление пользователями")}
+        Text(tr("Сетевой реестр • SCP Messenger"))
+        OutlinedButton(onClick={select("")}){Text(tr("Управление пользователями"))}
     }
-    TextButton(onClick={revision++}){Text("Обновить")}
+    TextButton(onClick={revision++}){Text(tr("Обновить"))}
     if(error.isNotEmpty())Text(error)
     val response=data ?: return
     if(op=="stats"){
@@ -100,9 +100,9 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         if(actor=="sysadmin")ResetStats(uid){revision++}
         return
     }
-    if(op=="audit")Text("Последние 40 действий персонала • время устройства")
+    if(op=="audit")Text(tr("Последние 40 действий персонала • время устройства"))
     val rows=response.optJSONArray("items") ?: return
-    if(rows.length()==0)Text("Записей пока нет")
+    if(rows.length()==0)Text(tr("Записей пока нет"))
     for(i in 0 until rows.length()){
         val row=rows.getJSONObject(i)
         val name=row.optString("username")
@@ -122,18 +122,18 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
                     else {
                         if(!row.isNull("subject"))Text("На @"+row.getString("subject"))
                         Text(row.optString("detail"))
-                        TextButton(onClick={close=row.getString("id")}){Text("Закрыть обращение")}
+                        TextButton(onClick={close=row.getString("id")}){Text(tr("Закрыть обращение"))}
                     }
                 }
             }
         }
     }
-    if(close!="")AlertDialog(onDismissRequest={close=""},title={Text("Закрыть и удалить обращение?")},confirmButton={
+    if(close!="")AlertDialog(onDismissRequest={close=""},title={Text(tr("Закрыть и удалить обращение?"))},confirmButton={
         TextButton(onClick={val key=close;close="";scope.launch {
             runCatching{withContext(Dispatchers.IO){personnel(uid,null,"close:"+key)}}
                 .onSuccess{revision++}.onFailure{error=it.message.orEmpty()}
-        }}){Text("Подтвердить")}
-    },dismissButton={TextButton(onClick={close=""}){Text("Отмена")}})
+        }}){Text(tr("Подтвердить"))}
+    },dismissButton={TextButton(onClick={close=""}){Text(tr("Отмена"))}})
 }
 
 private val metricNames=mapOf("packets" to "Доставленные пакеты", "top" to "Рейтинг отправителей", "people" to "Пакеты по пользователям")
@@ -213,9 +213,9 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             }
             if(active)Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 val row=info
-                if(fp==myKey)Text("Ваш сетевой аккаунт")
+                if(fp==myKey)Text(tr("Ваш сетевой аккаунт"))
                 KeyView993(fp)
-                Button(onClick={select(user.getString("username"))}){Text("Меню действий")}
+                Button(onClick={select(user.getString("username"))}){Text(tr("Меню действий"))}
                 if(row==null)Text(if(detailsError=="")"Получение статистики…" else detailsError)
                 else {
                     if(row.optString("badge").isNotBlank())RolePlate(row.optString("role"),row.optString("badge"))
@@ -230,7 +230,7 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             }
         }
     }
-    if(more && users.size>page)TextButton(onClick={page=users.size}){Text("Показать ещё")}
+    if(more && users.size>page)TextButton(onClick={page=users.size}){Text(tr("Показать ещё"))}
 }
 
 @Composable private fun ResetStats(uid:String,done:()->Unit){
@@ -239,13 +239,13 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
     var busy by remember{mutableStateOf(false)}
     var result by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
-    OutlinedButton(enabled=!busy,onClick={mode="all"}){Text("Обнулить всю статистику")}
-    OutlinedButton(enabled=!busy,onClick={mode="one"}){Text("Обнулить выборочно")}
+    OutlinedButton(enabled=!busy,onClick={mode="all"}){Text(tr("Обнулить всю статистику"))}
+    OutlinedButton(enabled=!busy,onClick={mode="one"}){Text(tr("Обнулить выборочно"))}
     if(result!="")Text(result)
     if(mode!="")AlertDialog(onDismissRequest={mode=""},title={Text(if(mode=="all")"Обнулить все счётчики?" else "Выберите счётчик")},text={
         Column {
             if(mode=="one")metricNames.forEach{(k,v)->TextButton(onClick={choice=k}){Text((if(choice==k)"●  " else "○  ")+v)}}
-            Text("Отсчёт пакетов начнётся заново. Пользователи, статусы, блокировки, очередь и аудит сохранятся.")
+            Text(tr("Отсчёт пакетов начнётся заново. Пользователи, статусы, блокировки, очередь и аудит сохранятся."))
         }
     },confirmButton={Button(onClick={
         val key=if(mode=="all")"all" else choice
@@ -254,15 +254,15 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             runCatching{withContext(Dispatchers.IO){personnel(uid,null,"reset:"+key)}}.onSuccess{result="Статистика обнулена";done()}.onFailure{result=it.message.orEmpty()}
             busy=false
         }
-    }){Text("Обнулить")}},dismissButton={TextButton(onClick={mode=""}){Text("Отмена")}})
+    }){Text(tr("Обнулить"))}},dismissButton={TextButton(onClick={mode=""}){Text(tr("Отмена"))}})
 }
 
 @Composable internal fun ProfileReport(uid:String,peer:String,name:String){
     var show by remember(peer){mutableStateOf(false)}
-    TextButton(onClick={show=true}){Text("Пожаловаться")}
+    TextButton(onClick={show=true}){Text(tr("Пожаловаться"))}
     if(show)AlertDialog(onDismissRequest={show=false},title={Text("Жалоба на @$name")},
         text={Column{DispatchForm(uid,"report",peer)}},
-        confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
+        confirmButton={TextButton(onClick={show=false}){Text(tr("Закрыть"))}})
 }
 
 @Composable internal fun ProfileReview(uid:String,peer:String){
@@ -286,21 +286,21 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
     }
     if(!expanded)return
     if(failed){
-        Text("Данные недоступны. Проверьте права и подключение.")
-        TextButton(onClick={attempt++}){Text("Повторить")}
+        Text(tr("Данные недоступны. Проверьте права и подключение."))
+        TextButton(onClick={attempt++}){Text(tr("Повторить"))}
         return
     }
     val data=page
     if(data==null){LinearProgressIndicator(Modifier.fillMaxWidth());return}
     val fmt=remember{java.text.DateFormat.getDateTimeInstance()}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text("Последний раз в сети",style=MaterialTheme.typography.labelMedium)
+        Text(tr("Последний раз в сети"),style=MaterialTheme.typography.labelMedium)
         Text(if(data.has("lastSeen"))fmt.format(java.util.Date(data.getLong("lastSeen"))) else "Нет данных")
         Text("IP  ·  "+if(data.isNull("ip"))"Нет данных" else data.getString("ip"))
         HorizontalDivider()
-        Text("Жалобы за 30 дней",style=MaterialTheme.typography.titleMedium)
+        Text(tr("Жалобы за 30 дней"),style=MaterialTheme.typography.titleMedium)
         val rows=data.getJSONArray("items")
-        if(rows.length()==0)Text("Жалоб нет")
+        if(rows.length()==0)Text(tr("Жалоб нет"))
         for(i in 0 until rows.length()){
             val item=rows.getJSONObject(i)
             OutlinedCard(Modifier.fillMaxWidth()){
@@ -312,7 +312,7 @@ private fun period(stamp:Long)=if(stamp>System.currentTimeMillis()-604800000L)"�
             }
         }
         val next=data.optLong("next")
-        if(next>0)TextButton(onClick={page=null;cursor=next}){Text("Следующие жалобы")}
-        if(cursor!=0L)TextButton(onClick={page=null;cursor=0L}){Text("К последним жалобам")}
+        if(next>0)TextButton(onClick={page=null;cursor=next}){Text(tr("Следующие жалобы"))}
+        if(cursor!=0L)TextButton(onClick={page=null;cursor=0L}){Text(tr("К последним жалобам"))}
     }
 }

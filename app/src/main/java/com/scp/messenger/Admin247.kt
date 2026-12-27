@@ -38,11 +38,11 @@ internal fun setting247(data:String):String{
     }
     Row(verticalAlignment=Alignment.CenterVertically){
         Text("Страница "+stack.size,Modifier.weight(1f))
-        TextButton(onClick={stack=listOf(0L);tick++}){Text("Обновить")}
+        TextButton(onClick={stack=listOf(0L);tick++}){Text(tr("Обновить"))}
     }
     if(error.isNotBlank())Text(error)
     else if(items==null)LinearProgressIndicator()
-    else if(items.isNullOrEmpty())Text("Нет записей")
+    else if(items.isNullOrEmpty())Text(tr("Нет записей"))
     items?.forEach{row->
         OutlinedCard(Modifier.fillMaxWidth()){
             Column(Modifier.padding(12.dp)){
@@ -53,8 +53,8 @@ internal fun setting247(data:String):String{
         }
     }
     Row{
-        if(stack.size>1)TextButton(onClick={stack=stack.dropLast(1)}){Text("Новее")}
-        if(items?.size==25)TextButton(onClick={stack=stack+items!!.last().getLong("pos")}){Text("Старее")}
+        if(stack.size>1)TextButton(onClick={stack=stack.dropLast(1)}){Text(tr("Новее"))}
+        if(items?.size==25)TextButton(onClick={stack=stack+items!!.last().getLong("pos")}){Text(tr("Старее"))}
     }
 }
 
@@ -70,7 +70,7 @@ internal fun setting247(data:String):String{
     if(error.isNotBlank())Text(error)
     val d=data?:return
     if(stats){
-        Text("Доставленные пакеты · 7 дней, UTC",fontWeight=FontWeight.Bold)
+        Text(tr("Доставленные пакеты · 7 дней, UTC"),fontWeight=FontWeight.Bold)
         val a=d.getJSONArray("items")
         val first=d.getLong("first")
         val days=LongArray(7)
@@ -91,17 +91,17 @@ internal fun setting247(data:String):String{
         return
     }
     val cfg=d.getJSONObject("config")
-    Text("Массовое начисление SC",fontWeight=FontWeight.Bold)
+    Text(tr("Массовое начисление SC"),fontWeight=FontWeight.Bold)
     val address=RelaySession.current()?.takeIf{it.uid==uid}?.address992?.collectAsState()?.value.orEmpty()
     if(address.isNotEmpty())Text("Ваш сетевой адрес · @$address")
     var input by remember{mutableStateOf("")}
     var amount by remember{mutableStateOf("")}
-    OutlinedTextField(input,{input=it.take(700)},label={Text("До 20 ников через запятую")})
-    OutlinedTextField(amount,{amount=it.filter{c->c in '0'..'9'}.trimStart('0').take(6)},label={Text("SC каждому")},singleLine=true)
+    OutlinedTextField(input,{input=it.take(700)},label={Text(tr("До 20 ников через запятую"))})
+    OutlinedTextField(amount,{amount=it.filter{c->c in '0'..'9'}.trimStart('0').take(6)},label={Text(tr("SC каждому"))},singleLine=true)
     val names=input.split(",").map{handle245(it)}
     if(address.isNotEmpty() && address !in names)TextButton(onClick={
         input=listOf(input.trim().trimEnd(','),address).filter{it.isNotBlank()}.joinToString(",")
-    }){Text("Добавить себя")}
+    }){Text(tr("Добавить себя"))}
     if(address.isNotEmpty() && input.isNotBlank())Text(if(address in names)"Вы есть в списке получателей" else "Вас нет в списке получателей")
     val valid=names.size in 1..20 && names.distinct().size==names.size && names.all{valid245(it)} &&
         input.split(",").all{it.trim().removePrefix("@").length<=32} && amount.isNotEmpty()
@@ -109,7 +109,7 @@ internal fun setting247(data:String):String{
     Operation245(uid,"batch","batch:"+names.joinToString(",")+":"+amount,
         "Начислить $total SC · по $amount SC для "+names.joinToString(", "),valid){input="";amount=""}
     HorizontalDivider()
-    Text("Магазин · цены в SC",fontWeight=FontWeight.Bold)
+    Text(tr("Магазин · цены в SC"),fontWeight=FontWeight.Bold)
     for((k,label) in listOf("giftPrice" to "Коллекционный подарок","premiumPrice" to "Premium · 30 дней")){
         key(k){
             var value by remember(cfg){mutableStateOf(cfg.getInt(k).toString())}
@@ -118,8 +118,8 @@ internal fun setting247(data:String):String{
         }
     }
     HorizontalDivider()
-    Text("Функции приложения",fontWeight=FontWeight.Bold)
-    Text("Отключение продаж не отменяет действующие подписки и уже купленные предметы.",fontSize=13.sp)
+    Text(tr("Функции приложения"),fontWeight=FontWeight.Bold)
+    Text(tr("Отключение продаж не отменяет действующие подписки и уже купленные предметы."),fontSize=13.sp)
     options247.forEach{(k,label)->
         key(k){
             val on=cfg.optInt(k)==1

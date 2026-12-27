@@ -21,7 +21,7 @@ private fun components(c:Context)=(0..4).map{ComponentName(c,c.packageName+".SCP
     var pick by remember{mutableIntStateOf(aliases.indexOfFirst{pm.getComponentEnabledSetting(it)==1}.coerceAtLeast(0))}
     var show by remember{mutableStateOf(false)}
     TextButton(onClick={show=true}){Text("Значок SCP  ·  "+names[pick],color=Color.White)}
-    if(show)AlertDialog(onDismissRequest={show=false},title={Text("Значок приложения")},text={
+    if(show)AlertDialog(onDismissRequest={show=false},title={Text(tr("Значок приложения"))},text={
         Column{
             names.forEachIndexed{i,label->
                 TextButton(onClick={
@@ -33,9 +33,9 @@ private fun components(c:Context)=(0..4).map{ComponentName(c,c.packageName+".SCP
                     show=false
                 }){Text(if(i==pick)"✓  "+label else label)}
             }
-            Text("Рабочий стол может обновиться с задержкой.")
+            Text(tr("Рабочий стол может обновиться с задержкой."))
         }
-    },confirmButton={TextButton(onClick={show=false}){Text("Закрыть")}})
+    },confirmButton={TextButton(onClick={show=false}){Text(tr("Закрыть"))}})
 }
 
 @Composable internal fun EarControl(player:VoicePlayer,listen:Boolean,talk:Boolean,playing:String?,start:()->Unit,cancel:()->Unit){

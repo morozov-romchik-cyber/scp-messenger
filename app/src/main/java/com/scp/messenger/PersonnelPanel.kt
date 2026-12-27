@@ -147,23 +147,23 @@ internal fun PersonnelPanel(id:String,localStaff:Boolean=false) {
         val context=androidx.compose.ui.platform.LocalContext.current
         var fingerprint by remember(id){mutableStateOf("")}
         LaunchedEffect(id){ fingerprint=withContext(Dispatchers.IO){runCatching{PeerIdentity(id).fingerprint}.getOrDefault("")} }
-        AlertDialog(onDismissRequest={opened=false},title={Text("Админпанель")},text={
+        AlertDialog(onDismissRequest={opened=false},title={Text(tr("Админпанель"))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(reason)
                 if(reason.contains("ADMIN_FINGERPRINT") || reason.contains("не подтвердил права")){
-                Text("Для владельца сервера")
-                Text("В Cloudflare Workers откройте scp-messenger-directory → Settings → Variables and Secrets. Сверьте ADMIN_FINGERPRINT с публичным отпечатком устройства владельца. Сохраните изменения и повторите проверку.")
+                Text(tr("Для владельца сервера"))
+                Text(tr("В Cloudflare Workers откройте scp-messenger-directory → Settings → Variables and Secrets. Сверьте ADMIN_FINGERPRINT с публичным отпечатком устройства владельца. Сохраните изменения и повторите проверку."))
                 if(fingerprint.isNotEmpty()) {
                     Text(fingerprint,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)
                     TextButton(onClick={
                         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("ADMIN_FINGERPRINT",fingerprint))
                         android.widget.Toast.makeText(context,"Отпечаток скопирован",android.widget.Toast.LENGTH_SHORT).show()
-                    }){Text("Скопировать отпечаток")}
+                    }){Text(tr("Скопировать отпечаток"))}
                 }
                 }
             }
-        },confirmButton={TextButton(onClick={opened=false}){Text("Закрыть")}},
-        dismissButton={TextButton(onClick={retry++;reason="Проверяем права…"}){Text("Повторить")}})
+        },confirmButton={TextButton(onClick={opened=false}){Text(tr("Закрыть"))}},
+        dismissButton={TextButton(onClick={retry++;reason="Проверяем права…"}){Text(tr("Повторить"))}})
     }
     if(opened && verified!=null)key(id,verified.getString("actor")) {
         StaffDialog(id,verified){opened=false}
@@ -257,8 +257,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
         Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White){
         Column(Modifier.systemBarsPadding().imePadding()){
             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                Column(Modifier.weight(1f)){TerminalCode("SCP FOUNDATION   //   CONTROL");Text("Админпанель",fontWeight=FontWeight.Bold,fontSize=21.sp)}
-                TextButton(enabled=!busy,onClick=closePanel){Text("Закрыть")}
+                Column(Modifier.weight(1f)){TerminalCode("SCP FOUNDATION   //   CONTROL");Text(tr("Админпанель"),fontWeight=FontWeight.Bold,fontSize=21.sp)}
+                TextButton(enabled=!busy,onClick=closePanel){Text(tr("Закрыть"))}
             }
             Row(Modifier.fillMaxWidth().background(Color(0xff151515)).horizontalScroll(rememberScrollState())){
                 sections.forEachIndexed { i,name ->
@@ -281,19 +281,19 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     Text("Ваш сетевой аккаунт · @"+self.getString("username"))
                     OutlinedButton(enabled=!busy,onClick={
                         target=null;card=null;section=7;runAction("myRewards")
-                    }){Text("Начислить себе XP или SC")}
+                    }){Text(tr("Начислить себе XP или SC"))}
                 }
                 if(section==11) Operations(id,actor=="sysadmin") else if(section==10){
                     if(badgeStatus.isNotBlank())Text(badgeStatus)
                     if(badgeBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                    TextButton(enabled=!badgeBusy,onClick={loadBadges("badges")}){Text("Обновить")}
+                    TextButton(enabled=!badgeBusy,onClick={loadBadges("badges")}){Text(tr("Обновить"))}
                     BadgeManager(id,actor,badges,badgeBusy,::loadBadges)
                 }else if(section!=7) StaffSection(id,section,actor){search=it;target=null;card=null;section=7;if(it.isNotBlank())runAction("inspect")}
                 else {
             if(!busy && card==null)People(id,null,0){search=it;target=null;runAction("inspect")}
             OutlinedTextField(value=search,onValueChange={search=it;card=null;target=null},enabled=!busy,
-                singleLine=true,label={Text("@никнейм или SCP-000001")})
-            Button(onClick={runAction("inspect")},enabled=!busy && search.isNotBlank()){Text("Найти")}
+                singleLine=true,label={Text(tr("@никнейм или SCP-000001"))})
+            Button(onClick={runAction("inspect")},enabled=!busy && search.isNotBlank()){Text(tr("Найти"))}
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
             card?.let { row ->
@@ -329,18 +329,18 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                     var grantRef by remember(row){mutableStateOf(ref245())}
                     var xp by remember(row){mutableStateOf("")}
                     Text("Выдано вручную · "+(if(row.has("granted"))row.optLong("granted").toString() else "—")+" XP")
-                    OutlinedTextField(xp,{xp=it.filter{c->c in '0'..'9'}.take(6);grantRef=ref245()},enabled=!busy,label={Text("Начислить от 1 до 100 000 XP")},singleLine=true)
-                    Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()+":"+grantRef}){Text("Выдать опыт")}
+                    OutlinedTextField(xp,{xp=it.filter{c->c in '0'..'9'}.take(6);grantRef=ref245()},enabled=!busy,label={Text(tr("Начислить от 1 до 100 000 XP"))},singleLine=true)
+                    Button(enabled=!busy&&(xp.toIntOrNull()?:0) in 1..100000,onClick={confirm="grantxp:"+xp.toInt()+":"+grantRef}){Text(tr("Выдать опыт"))}
                 }
                 val ranks=listOf("user","helper","moderator","admin","sysadmin")
                 if(ranks.indexOf(actor)>ranks.indexOf(row.getString("role"))) {
                     Discipline(row,busy,::runAction)
                     if(actor!="moderator") {
-                        Text("Должность")
+                        Text(tr("Должность"))
                         ranks.take(ranks.indexOf(actor)).forEach { option ->
                             FilterChip(selected=badgeId.isEmpty() && role==option,onClick={role=option;badgeId=""},label={Text(option.uppercase())})
                         }
-                        if(badges.isNotEmpty())Text("Свои должности")
+                        if(badges.isNotEmpty())Text(tr("Свои должности"))
                         badges.forEach{item->
                             val base=item.getString("base")
                             FilterChip(selected=badgeId==item.getString("id"),onClick={badgeId=item.getString("id");role=base},
@@ -351,15 +351,15 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
                             TextButton(onClick={level--},enabled=level>1){Text("−")}
                             TextButton(onClick={level++},enabled=level<(self.optInt("clearance",1))){Text("+")}
                         }
-                        Button(enabled=!busy,onClick={confirm=if(badgeId.isEmpty())role+":"+level else "assign:$badgeId:$level"}) {Text("Сохранить права")}
+                        Button(enabled=!busy,onClick={confirm=if(badgeId.isEmpty())role+":"+level else "assign:$badgeId:$level"}) {Text(tr("Сохранить права"))}
                     }
                     var minutes by remember(target){mutableStateOf("")}
-                    OutlinedTextField(minutes,{minutes=it.take(8)},label={Text("Минуты или −1 навсегда")},singleLine=true)
+                    OutlinedTextField(minutes,{minutes=it.take(8)},label={Text(tr("Минуты или −1 навсегда"))},singleLine=true)
                     val duration=minutes.trim().replace('−','-').toIntOrNull() ?: 0
-                    Button(enabled=!busy && (duration == -1 || duration>0),onClick={confirm="ban:"+duration}){Text("Заблокировать на указанный срок")}
-                    if(self.optBoolean("owner"))OutlinedButton(enabled=!busy,onClick={confirm="erase"}){Text("Удалить сетевой аккаунт")}
+                    Button(enabled=!busy && (duration == -1 || duration>0),onClick={confirm="ban:"+duration}){Text(tr("Заблокировать на указанный срок"))}
+                    if(self.optBoolean("owner"))OutlinedButton(enabled=!busy,onClick={confirm="erase"}){Text(tr("Удалить сетевой аккаунт"))}
                     if(!blocked) {
-                        Text("Временная блокировка")
+                        Text(tr("Временная блокировка"))
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             listOf(1,24,72,168).forEach { h -> TextButton(enabled=!busy,onClick={confirm="block:"+h}){Text("$h ч")} }
                         }
@@ -384,7 +384,7 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
         }
         }
     }
-    if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text("Подтверждение")},
+    if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text(tr("Подтверждение"))},
         text={Text("@"+target?.username+" • "+when(confirm) {
             "beta500:1" -> "Открыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
             "beta500:0" -> "Закрыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
@@ -395,6 +395,6 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
             else -> if(confirm.startsWith("grantxp:"))"Начислить "+confirm.split(":")[1]+" XP для @"+card?.optString("username")+"?" else if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
-        })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text("Применить")}},
-        dismissButton={TextButton(onClick={confirm=""}){Text("Отмена")}})
+        })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text(tr("Применить"))}},
+        dismissButton={TextButton(onClick={confirm=""}){Text(tr("Отмена"))}})
 }

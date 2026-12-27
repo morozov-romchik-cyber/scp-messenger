@@ -26,7 +26,7 @@ private val prices=listOf(0,50,100,150)
     val pulse=rememberInfiniteTransition(label="alarm")
     val opacity by pulse.animateFloat(.32f,1f,infiniteRepeatable(tween(1150),RepeatMode.Reverse),label="signal")
     Column(Modifier.fillMaxWidth().background(Color(0xff360d14),RoundedCornerShape(12.dp)).padding(14.dp)){
-        Text("SCP   //   ТРЕВОГА КОМПЛЕКСА",fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,color=Color(0xffffb3b3),fontSize=16.sp)
+        Text(tr("SCP   //   ТРЕВОГА КОМПЛЕКСА"),fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,color=Color(0xffffb3b3),fontSize=16.sp)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(4.dp).background(Color.Red.copy(alpha=opacity)))
     }
@@ -111,7 +111,7 @@ private val prices=listOf(0,50,100,150)
                             if(flipped){
                                 Text("ОБОРОТ   //   "+divisions[prefs.getInt("division",0).coerceIn(0,4)],color=accent)
                                 Text(listOf("Подразделение не выбрано","Анализ объектов","Охрана периметра","Поддержка персонала","Локализация угроз")[prefs.getInt("division",0).coerceIn(0,4)])
-                                TextButton(onClick={tab=9;flipped=false}){Text("К совместному заданию →")}
+                                TextButton(onClick={tab=9;flipped=false}){Text(tr("К совместному заданию →"))}
                             }else{
                             val address=record?.optString("address").orEmpty()
                             Text(if(address.isBlank())"Сетевой адрес уточняется" else "@"+address,fontWeight=FontWeight.Bold,fontSize=22.sp)
@@ -131,23 +131,23 @@ private val prices=listOf(0,50,100,150)
                         7->Wallet245(uid,record){send("foundation")}
                         0->{
                             Text(tr("Ежедневные задания"),fontSize=20.sp,fontWeight=FontWeight.Bold)
-                            Text("Доставьте сообщения или файлы. Отправка в группу считается один раз. Избранное не учитывается.")
+                            Text(tr("Доставьте сообщения или файлы. Отправка в группу считается один раз. Избранное не учитывается."))
                             listOf(3,10,20).forEachIndexed{i,n->
                                 val progress=s?.firstOrNull()?.coerceAtMost(n.toLong())?:0L
                                 Text("$progress / $n   ·   +"+listOf(10,20,30)[i]+" XP"+if(progress==n.toLong())"   ✓ Начислено" else "")
                                 LinearProgressIndicator(progress=progress.toFloat()/n,modifier=Modifier.fillMaxWidth(),color=accent)
                             }
-                            Text("Бонусы начисляются автоматически в пределах 300 XP за сутки. Сброс в 03:00 по Москве. Прогресс хранится на устройстве.",color=Color.LightGray)
+                            Text(tr("Бонусы начисляются автоматически в пределах 300 XP за сутки. Сброс в 03:00 по Москве. Прогресс хранится на устройстве."),color=Color.LightGray)
                         }
                         1->{
-                            Text("Выберите подразделение для карточки и профиля. Оно не меняет права и допуск.")
+                            Text(tr("Выберите подразделение для карточки и профиля. Оно не меняет права и допуск."))
                             divisions.forEachIndexed{i,label->
                                 OutlinedButton(enabled=!busy && record!=null,onClick={send("unit:$i")},modifier=Modifier.fillMaxWidth()){Text(if(record?.optInt("division")==i)"✓  "+label else label)}
                             }
                         }
                         2->{
-                            Text("Секретные каналы",fontWeight=FontWeight.Bold,fontSize=21.sp)
-                            Text("Доступ проверяется по серверному допуску, независимо от XP. Публикуют администраторы. На сервере хранятся последние 40 записей каждого канала.")
+                            Text(tr("Секретные каналы"),fontWeight=FontWeight.Bold,fontSize=21.sp)
+                            Text(tr("Доступ проверяется по серверному допуску, независимо от XP. Публикуют администраторы. На сервере хранятся последние 40 записей каждого канала."))
                             listOf("Архив","Лаборатория","Командование","Совет O5").forEachIndexed{i,label->
                                 val n=i+2
                                 OutlinedButton(onClick={draft="";send("vault:$n")},enabled=level>=n && !busy,modifier=Modifier.fillMaxWidth()){Text("L$n  ·  $label"+if(level<n)"  /  Закрыт" else "")}
@@ -156,11 +156,11 @@ private val prices=listOf(0,50,100,150)
                                 val n=r.getInt("level")
                                 Text("ЛЕНТА   //   L$n",color=accent)
                                 if(r.optBoolean("publish")){
-                                    OutlinedTextField(draft,{draft=it.take(200)},singleLine=true,label={Text("Сводка до 200 символов")})
+                                    OutlinedTextField(draft,{draft=it.take(200)},singleLine=true,label={Text(tr("Сводка до 200 символов"))})
                                     Button(onClick={send("dispatch:$n:"+staffText(draft))},enabled=!busy && draft.isNotBlank()){Text("Опубликовать в L$n")}
                                 }
                                 val posts=r.getJSONArray("posts")
-                                if(posts.length()==0)Text("Пока нет публикаций")
+                                if(posts.length()==0)Text(tr("Пока нет публикаций"))
                                 repeat(posts.length()){i->
                                     val post=posts.getJSONObject(i)
                                     HorizontalDivider()
@@ -170,8 +170,8 @@ private val prices=listOf(0,50,100,150)
                             }
                         }
                         3->{
-                            Text("Рамки профиля",fontSize=20.sp)
-                            Text("SCP Credits (SC) можно купить или получить от SYSADMIN. Сообщите SYSADMIN свой @ник и пакет 50, 100 или 250 SC. Стоимость и оплату согласуйте отдельно. После подтверждения нажмите «Обновить». Не передавайте пароли и данные карт.")
+                            Text(tr("Рамки профиля"),fontSize=20.sp)
+                            Text(tr("SCP Credits (SC) можно купить или получить от SYSADMIN. Сообщите SYSADMIN свой @ник и пакет 50, 100 или 250 SC. Стоимость и оплату согласуйте отдельно. После подтверждения нажмите «Обновить». Не передавайте пароли и данные карт."))
                             finishes.forEachIndexed{i,label->
                                 val owned=record?.optJSONArray("owned")
                                 val has=i==0 || (0 until (owned?.length()?:0)).any{owned?.optInt(it)==i}
@@ -181,8 +181,8 @@ private val prices=listOf(0,50,100,150)
                             }
                         }
                         4->{
-                            Text("Редкие достижения",fontSize=20.sp)
-                            Text("Открываются автоматически по истории доставок на этом устройстве. Кредиты за них не начисляются.")
+                            Text(tr("Редкие достижения"),fontSize=20.sp)
+                            Text(tr("Открываются автоматически по истории доставок на этом устройстве. Кредиты за них не начисляются."))
                             listOf("Хранитель архива" to "1000 доставок","Ветеран Фонда" to "30 дней с доставками","Неусыпный страж" to "7 дней по 20 и более доставок").forEachIndexed{i,pair->
                                 val value=s?.get(listOf(2,1,3)[i])?:0L
                                 val target=listOf(1000,30,7)[i]
@@ -193,21 +193,21 @@ private val prices=listOf(0,50,100,150)
                         }
                         6->if(root){CreditGrant(uid,record?.optString("address").orEmpty(),true){record=it}}
                         5->if(root){
-                            Text("Подтверждение внешней оплаты",fontWeight=FontWeight.Bold)
-                            Text("Сначала проверьте поступление средств у платёжного оператора. Используйте уникальный номер операции без персональных данных.")
-                            OutlinedTextField(customer,{customer=it.trim().removePrefix("@")},label={Text("@ник")},singleLine=true)
-                            OutlinedTextField(receipt,{receipt=it.trim()},label={Text("ID операции · 6–64 символа")},singleLine=true)
+                            Text(tr("Подтверждение внешней оплаты"),fontWeight=FontWeight.Bold)
+                            Text(tr("Сначала проверьте поступление средств у платёжного оператора. Используйте уникальный номер операции без персональных данных."))
+                            OutlinedTextField(customer,{customer=it.trim().removePrefix("@")},label={Text(tr("@ник"))},singleLine=true)
+                            OutlinedTextField(receipt,{receipt=it.trim()},label={Text(tr("ID операции · 6–64 символа"))},singleLine=true)
                             Row{listOf(50,100,250).forEach{n->FilterChip(pack==n,{pack=n},{Text("$n SC")})}}
                             Button(enabled=!busy && customer.matches(Regex("[a-zA-Z0-9_]{3,32}")) && receipt.matches(Regex("[a-zA-Z0-9_-]{6,64}")),onClick={
                                 question="Оплата $receipt получена? Зачислить $pack SC пользователю @$customer?"
                                 pending="paid:$customer:$pack:$receipt"
-                            }){Text("Подтвердить оплату")}
+                            }){Text(tr("Подтвердить оплату"))}
                         }
                     }
                 }
             }
         }
-        if(pending.isNotBlank())AlertDialog(onDismissRequest={pending=""},title={Text(question)},confirmButton={TextButton(onClick={send(pending);pending=""}){Text("Подтвердить")}},dismissButton={TextButton(onClick={pending=""}){Text(tr("Отмена"))}})
+        if(pending.isNotBlank())AlertDialog(onDismissRequest={pending=""},title={Text(question)},confirmButton={TextButton(onClick={send(pending);pending=""}){Text(tr("Подтвердить"))}},dismissButton={TextButton(onClick={pending=""}){Text(tr("Отмена"))}})
     }
 }
 
@@ -219,17 +219,17 @@ private val prices=listOf(0,50,100,150)
     var busy by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf("")}
     val scope=rememberCoroutineScope()
-    Text("Выдача SCP Credits",fontWeight=FontWeight.Bold)
+    Text(tr("Выдача SCP Credits"),fontWeight=FontWeight.Bold)
     if(self){
-        OutlinedTextField(recipient,{recipient=it.trim().removePrefix("@");token="";status=""},enabled=!busy,label={Text("@ник получателя")},singleLine=true)
+        OutlinedTextField(recipient,{recipient=it.trim().removePrefix("@");token="";status=""},enabled=!busy,label={Text(tr("@ник получателя"))},singleLine=true)
         TextButton(enabled=!busy,onClick={recipient=initial;token="";status=""}){Text("Себе · @$initial")}
     }
-    OutlinedTextField(value,{value=it.filter{it in '0'..'9'}.take(6);token="";status=""},enabled=!busy,label={Text("От 1 до 999 999 SC")},singleLine=true)
+    OutlinedTextField(value,{value=it.filter{it in '0'..'9'}.take(6);token="";status=""},enabled=!busy,label={Text(tr("От 1 до 999 999 SC"))},singleLine=true)
     Button(enabled=!busy && (value.toIntOrNull()?:0)>0 && recipient.matches(Regex("[a-zA-Z0-9_]{3,32}")),onClick={confirm=true}){
         Text(if(token.isBlank())"Выдать кредиты" else "Повторить запрос")
     }
     if(status.isNotBlank())Text(status)
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Выдать "+value.toInt()+" SC пользователю @$recipient?")},text={Text("Начисление от SYSADMIN без покупки. Действие попадёт в журнал.")},
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Выдать "+value.toInt()+" SC пользователю @$recipient?")},text={Text(tr("Начисление от SYSADMIN без покупки. Действие попадёт в журнал."))},
         confirmButton={TextButton(onClick={
             confirm=false;busy=true
             if(token.isEmpty())token=java.util.UUID.randomUUID().toString().replace("-","")
@@ -256,5 +256,5 @@ private val prices=listOf(0,50,100,150)
                     .onFailure{status=it.message?:"Ошибка выдачи"}
                 busy=false
             }
-        }){Text("Выдать")}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
+        }){Text(tr("Выдать"))}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
 }

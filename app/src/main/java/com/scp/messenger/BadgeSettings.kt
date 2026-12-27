@@ -34,7 +34,7 @@ internal fun badgeRights(role:String)=when(role){
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(error.isNotBlank()){
         Text(error,color=Color.White)
-        TextButton(onClick={scope.launch{sync("mybadge")}}){Text("Обновить")}
+        TextButton(onClick={scope.launch{sync("mybadge")}}){Text(tr("Обновить"))}
     }
 }
 
@@ -54,13 +54,13 @@ internal var badgeRefresh by mutableIntStateOf(0)
     val valid=name.matches(Regex("[a-z0-9_]{3,32}")) &&
         title.trim().matches(Regex("""[\p{L}\p{N}][\p{L}\p{N} ._-]{0,23}"""))
     val enabled=!busy && !assigning
-    Text("Назначить должность",style=MaterialTheme.typography.titleLarge)
+    Text(tr("Назначить должность"),style=MaterialTheme.typography.titleLarge)
     OutlinedTextField(username,{username=it.take(33);outcome=""},enabled=enabled,singleLine=true,
-        modifier=Modifier.fillMaxWidth(),label={Text("@имя пользователя")})
+        modifier=Modifier.fillMaxWidth(),label={Text(tr("@имя пользователя"))})
     OutlinedTextField(title,{title=it.take(24);outcome=""},enabled=enabled,singleLine=true,
-        modifier=Modifier.fillMaxWidth(),label={Text("Название должности")},placeholder={Text("Лучший друг")})
+        modifier=Modifier.fillMaxWidth(),label={Text(tr("Название должности"))},placeholder={Text(tr("Лучший друг"))})
     if(title.isNotBlank())RolePlate(base,title.trim())
-    Text("Права пользователя")
+    Text(tr("Права пользователя"))
     choices.chunked(2).forEach{pair->
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             pair.forEach{item->
@@ -71,9 +71,9 @@ internal var badgeRefresh by mutableIntStateOf(0)
     var term by remember{mutableStateOf("")}
     var mask by remember(base){mutableIntStateOf(if(base=="moderator")35 else 63)}
     OutlinedTextField(term,{term=it.filter(Char::isDigit).take(6)},enabled=enabled,singleLine=true,
-        label={Text("Срок в минутах · пусто — бессрочно")},modifier=Modifier.fillMaxWidth())
+        label={Text(tr("Срок в минутах · пусто — бессрочно"))},modifier=Modifier.fillMaxWidth())
     if(base in listOf("admin","moderator")){
-        Text("Разрешения должности")
+        Text(tr("Разрешения должности"))
         staffOptions.forEachIndexed{i,label->
             if(base=="admin"||i in listOf(0,1,5)){
                 val bit=1 shl i
@@ -84,7 +84,7 @@ internal var badgeRefresh by mutableIntStateOf(0)
             }
         }
     }
-    Text("Имя и уровень допуска сохранятся. Права изменятся только у выбранного пользователя.",style=MaterialTheme.typography.bodySmall)
+    Text(tr("Имя и уровень допуска сохранятся. Права изменятся только у выбранного пользователя."),style=MaterialTheme.typography.bodySmall)
     Button(enabled=enabled && valid && (term.isBlank()||(term.toIntOrNull()?:0) in 1..525600),modifier=Modifier.fillMaxWidth(),onClick={
         assigning=true
         outcome=""
@@ -118,15 +118,15 @@ internal var badgeRefresh by mutableIntStateOf(0)
                 RolePlate(item.getString("base"),item.getString("title"))
                 Text(badgeRights(item.getString("base")),style=MaterialTheme.typography.bodySmall)
             }
-            TextButton(enabled=enabled,onClick={title=item.getString("title");base=item.getString("base");outcome=""}){Text("Выбрать")}
-            TextButton(enabled=enabled,onClick={removing=item}){Text("Удалить")}
+            TextButton(enabled=enabled,onClick={title=item.getString("title");base=item.getString("base");outcome=""}){Text(tr("Выбрать"))}
+            TextButton(enabled=enabled,onClick={removing=item}){Text(tr("Удалить"))}
         }
     }
     removing?.let{item->
         AlertDialog(onDismissRequest={removing=null},title={Text("Удалить «"+item.getString("title")+"»?")},
-            text={Text("Удалить можно только свободную должность.")},
-            confirmButton={TextButton(onClick={request("dropbadge:"+item.getString("id"));removing=null}){Text("Удалить")}},
-            dismissButton={TextButton(onClick={removing=null}){Text("Отмена")}})
+            text={Text(tr("Удалить можно только свободную должность."))},
+            confirmButton={TextButton(onClick={request("dropbadge:"+item.getString("id"));removing=null}){Text(tr("Удалить"))}},
+            dismissButton={TextButton(onClick={removing=null}){Text(tr("Отмена"))}})
     }
 }
 
@@ -140,24 +140,24 @@ internal var badgeRefresh by mutableIntStateOf(0)
     val scope=rememberCoroutineScope()
     val name=username.trim().removePrefix("@").lowercase()
     val who=if(mine)"себе" else "@"+name
-    Text("Плашка без смены прав",style=MaterialTheme.typography.titleLarge)
+    Text(tr("Плашка без смены прав"),style=MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        FilterChip(selected=!mine,onClick={mine=false;status=""},enabled=!busy,label={Text("Пользователю")})
-        FilterChip(selected=mine,onClick={mine=true;status=""},enabled=!busy,label={Text("Себе")})
+        FilterChip(selected=!mine,onClick={mine=false;status=""},enabled=!busy,label={Text(tr("Пользователю"))})
+        FilterChip(selected=mine,onClick={mine=true;status=""},enabled=!busy,label={Text(tr("Себе"))})
     }
     if(!mine)OutlinedTextField(username,{username=it.take(33);status=""},modifier=Modifier.fillMaxWidth(),
-        singleLine=true,enabled=!busy,label={Text("@ник получателя")})
-    if(badges.isEmpty())Text("Создайте должность ниже или обновите список.")
+        singleLine=true,enabled=!busy,label={Text(tr("@ник получателя"))})
+    if(badges.isEmpty())Text(tr("Создайте должность ниже или обновите список."))
     badges.forEach{item->
         FilterChip(selected=selected==item,onClick={selected=item;status=""},enabled=!busy,
             label={Text(item.getString("title"))})
     }
     val valid=mine || name.matches(Regex("[a-z0-9_]{3,32}"))
     if(selected!=null)RolePlate("user",selected!!.getString("title"))
-    Text("Имя, права и допуск останутся прежними.",style=MaterialTheme.typography.bodySmall)
+    Text(tr("Имя, права и допуск останутся прежними."),style=MaterialTheme.typography.bodySmall)
     Row{
-        Button(enabled=valid && selected!=null && !busy,onClick={confirm=true}){Text("Выдать")}
-        TextButton(enabled=valid && !busy,onClick={selected=null;confirm=true}){Text("Снять плашку")}
+        Button(enabled=valid && selected!=null && !busy,onClick={confirm=true}){Text(tr("Выдать"))}
+        TextButton(enabled=valid && !busy,onClick={selected=null;confirm=true}){Text(tr("Снять плашку"))}
     }
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(status.isNotBlank())Text(status)
@@ -180,6 +180,6 @@ internal var badgeRefresh by mutableIntStateOf(0)
                     }.onFailure{status=it.message?:"Не удалось изменить плашку"}
                     busy=false
                 }
-            }){Text("Подтвердить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+            }){Text(tr("Подтвердить"))}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
     }
 }

@@ -31,7 +31,7 @@ internal object Sync258{
 @Composable internal fun SyncPanel258(uid:String,store:LocalStore){
     val ctx=LocalContext.current
     if(pinSet(ctx,uid,"d-local-favorites")){
-        Text("Избранное защищено PIN. Синхронизация отключена.")
+        Text(tr("Избранное защищено PIN. Синхронизация отключена."))
         return
     }
     var show by remember(uid){mutableStateOf(false)}
@@ -41,7 +41,7 @@ internal object Sync258{
     var selected by remember{mutableStateOf<TrustedPeer?>(null)}
     val device=selected
     if(device==null){
-        Text("На каждом телефоне выберите контакт второго телефона. Используйте только свои аккаунты.")
+        Text(tr("На каждом телефоне выберите контакт второго телефона. Используйте только свои аккаунты."))
         contacts.forEach{p->TextButton(onClick={selected=p}){Text("@"+p.username+"  ·  "+p.id.take(12))}}
         return
     }
@@ -99,12 +99,12 @@ internal object Sync258{
     Text("Приём из @"+device.username+" включён, пока раздел открыт. Новые записи добавляются в Избранное. Удаления и изменения не переносятся.")
     if(received>=0)Text("Получено новых записей · $received")
     if(connected.isEmpty() || sent)Text(status)
-    Button(enabled=connected.isNotEmpty(),onClick={confirm=true}){Text("Передать Избранное")}
-    TextButton(onClick={selected=null}){Text("Отключить")}
+    Button(enabled=connected.isNotEmpty(),onClick={confirm=true}){Text(tr("Передать Избранное"))}
+    TextButton(onClick={selected=null}){Text(tr("Отключить"))}
     val scope=rememberCoroutineScope()
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Передать @"+device.username+"?")},
-        text={Text("На этот аккаунт отправятся последние 50 текстовых записей Избранного в пределах 64 КиБ. Убедитесь, что это ваш второй телефон.")},
-        dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}},
+        text={Text(tr("На этот аккаунт отправятся последние 50 текстовых записей Избранного в пределах 64 КиБ. Убедитесь, что это ваш второй телефон."))},
+        dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}},
         confirmButton={TextButton(onClick={
             confirm=false
             val remote=connected
@@ -126,5 +126,5 @@ internal object Sync258{
                     }
                 }.onFailure{sent=true;status="Ошибка чтения"}
             }
-        }){Text("Передать")}})
+        }){Text(tr("Передать"))}})
 }

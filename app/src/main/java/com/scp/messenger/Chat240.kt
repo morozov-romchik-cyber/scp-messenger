@@ -24,9 +24,9 @@ import java.util.Calendar
         try{value=withContext(Dispatchers.IO){store.planned(peer)}}catch(e:Exception){issue="Не удалось загрузить очередь"}
     }
     fun format(stamp:Long)=java.text.SimpleDateFormat("dd.MM.yyyy • HH:mm",java.util.Locale.getDefault()).format(java.util.Date(stamp))
-    AlertDialog(onDismissRequest={if(!busy)close()},title={Text("Отложенные сообщения")},text={
+    AlertDialog(onDismissRequest={if(!busy)close()},title={Text(tr("Отложенные сообщения"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Отправка по времени устройства. Если приложение и служба закрыты, отправим после запуска. Без сети сообщение дождётся подключения.",fontSize=13.sp)
+            Text(tr("Отправка по времени устройства. Если приложение и служба закрыты, отправим после запуска. Без сети сообщение дождётся подключения."),fontSize=13.sp)
             if(text.isNotBlank()){
                 Text(text,maxLines=3)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -42,7 +42,7 @@ import java.util.Calendar
                         },c.get(Calendar.HOUR_OF_DAY),c.get(Calendar.MINUTE),true).show()
                     },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
                 }){Text("Изменить · "+format(due))}
-            }else Text("Для планирования наберите обычный текст без ответа, спойлера и таймера.",fontSize=13.sp)
+            }else Text(tr("Для планирования наберите обычный текст без ответа, спойлера и таймера."),fontSize=13.sp)
             HorizontalDivider()
             Text("В очереди · "+rows.size)
             rows.forEach{(id,at,body)->
@@ -56,7 +56,7 @@ import java.util.Calendar
                             catch(e:Exception){"Не удалось перенести сообщение"}
                             tick++;busy=false
                         }
-                    }){Text("Перенести на час позже")}
+                    }){Text(tr("Перенести на час позже"))}
                     TextButton(enabled=!busy,onClick={
                         busy=true
                         scope.launch{
@@ -64,7 +64,7 @@ import java.util.Calendar
                             catch(e:Exception){"Не удалось отменить"}
                             tick++;busy=false
                         }
-                    }){Text("Отменить отправку")}
+                    }){Text(tr("Отменить отправку"))}
                 }
             }
             if(issue.isNotBlank())Text(issue,color=MaterialTheme.colorScheme.error)
@@ -77,27 +77,27 @@ import java.util.Calendar
                 catch(e:Exception){issue="Выберите будущее время и проверьте длину текста"}
                 finally{busy=false}
             }
-        }){Text("Запланировать")}
-    },dismissButton={TextButton(enabled=!busy,onClick=close){Text("Закрыть")}})
+        }){Text(tr("Запланировать"))}
+    },dismissButton={TextButton(enabled=!busy,onClick=close){Text(tr("Закрыть"))}})
 }
 
 @Composable internal fun EditLog(store:LocalStore,item:LocalMessage,close:()->Unit){
     val versions by produceState<List<Pair<Long,NoteStyle>>?>(null,item){
         value=withContext(Dispatchers.IO){runCatching{store.revisions(item)}.getOrDefault(emptyList())}
     }
-    AlertDialog(onDismissRequest=close,title={Text("История изменений")},text={
+    AlertDialog(onDismissRequest=close,title={Text(tr("История изменений"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("Версии, сохранённые на этом устройстве",fontSize=12.sp)
+            Text(tr("Версии, сохранённые на этом устройстве"),fontSize=12.sp)
             if(versions==null)LinearProgressIndicator()
-            if(versions?.isEmpty()==true)Text("Ранние версии недоступны")
+            if(versions?.isEmpty()==true)Text(tr("Ранние версии недоступны"))
             for((rev,note) in listOf(item.revision to item.style6())+versions.orEmpty()){
                 var visible by remember(rev){mutableStateOf(!note.hidden)}
                 Text(if(rev==item.revision)"Сейчас" else if(rev==0L)"Оригинал" else "Правка №$rev",color=MaterialTheme.colorScheme.primary)
-                if(visible)Text(note.text.ifEmpty{"Без подписи"}) else TextButton(onClick={visible=true}){Text("Показать спойлер")}
+                if(visible)Text(note.text.ifEmpty{"Без подписи"}) else TextButton(onClick={visible=true}){Text(tr("Показать спойлер"))}
                 HorizontalDivider()
             }
         }
-    },confirmButton={TextButton(onClick=close){Text("Готово")}})
+    },confirmButton={TextButton(onClick=close){Text(tr("Готово"))}})
 }
 
 @Composable internal fun Modifier.reaction240(value:String):Modifier{

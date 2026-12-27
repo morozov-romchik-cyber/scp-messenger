@@ -31,7 +31,7 @@ import kotlinx.coroutines.*
     var busy by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
-    Text("Выберите проверку. Отметки сохраняются только на телефоне.")
+    Text(tr("Выберите проверку. Отметки сохраняются только на телефоне."))
     tasks.forEachIndexed{i,label->
         val k="beta-"+BuildConfig.VERSION_NAME+"-pass-"+i
         var ok by remember(k){mutableStateOf(p.getBoolean(k,false))}
@@ -42,12 +42,12 @@ import kotlinx.coroutines.*
         }
     }
     OutlinedTextField(note,{note=it.replace(Regex("[\\p{Cntrl}]")," ").take(125)},enabled=!busy,
-        label={Text("Что произошло и как повторить")},modifier=Modifier.fillMaxWidth(),maxLines=5)
-    Text("В Совет O5 уйдут ваш ник, версия, тема и текст. Не указывайте пароли и коды.")
-    Button(enabled=!busy && note.isNotBlank(),onClick={confirm=true}){Text("Проверить отзыв")}
+        label={Text(tr("Что произошло и как повторить"))},modifier=Modifier.fillMaxWidth(),maxLines=5)
+    Text(tr("В Совет O5 уйдут ваш ник, версия, тема и текст. Не указывайте пароли и коды."))
+    Button(enabled=!busy && note.isNotBlank(),onClick={confirm=true}){Text(tr("Проверить отзыв"))}
     val detail="[BETA "+BuildConfig.VERSION_NAME+"] "+tasks[topic]+" · "+note.trim()
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Отправить в Совет O5?")},
-        text={Text(detail)},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}},
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(tr("Отправить в Совет O5?"))},
+        text={Text(detail)},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}},
         confirmButton={Button(onClick={
             confirm=false;busy=true
             scope.launch{
@@ -57,5 +57,5 @@ import kotlinx.coroutines.*
                 }catch(e:Exception){status="Нет подтверждения. Проверьте сеть и лимит открытых обращений."}
                 finally{busy=false}
             }
-        }){Text("Отправить")}})
+        }){Text(tr("Отправить"))}})
 }

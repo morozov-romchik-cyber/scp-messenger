@@ -26,20 +26,20 @@ internal fun rewards(level:Int):String {
 @Composable internal fun LevelInfo(level:Int,xp:Long){
     var open by remember {mutableStateOf(false)}
     IconButton(onClick={open=true}){Icon(Icons.Default.Info,"Справка Фонда",tint=androidx.compose.ui.graphics.Color.White)}
-    if(open)AlertDialog(onDismissRequest={open=false},title={Text("Справка Фонда")},text={
+    if(open)AlertDialog(onDismissRequest={open=false},title={Text(tr("Справка Фонда"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
             FoundationGuide(level,xp)
         }
-    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+    },confirmButton={TextButton(onClick={open=false}){Text(tr("Закрыть"))}})
 }
 @Composable internal fun CallPicker(peer:String,name:String){
     var open by remember(peer){mutableStateOf(false)}
     var replace by remember(peer){mutableStateOf<Boolean?>(null)}
     replace?.let{video->
-        AlertDialog(onDismissRequest={replace=null},title={Text("Перейти к звонку?")},
-            text={Text("Сеанс передачи данных P2P завершится. Собеседник получит вызов после подтверждения.")},
-            confirmButton={Button(onClick={replace=null;LiveCall.dial(peer,name,video)}){Text("Продолжить")}},
-            dismissButton={TextButton(onClick={replace=null}){Text("Отмена")}})
+        AlertDialog(onDismissRequest={replace=null},title={Text(tr("Перейти к звонку?"))},
+            text={Text(tr("Сеанс передачи данных P2P завершится. Собеседник получит вызов после подтверждения."))},
+            confirmButton={Button(onClick={replace=null;LiveCall.dial(peer,name,video)}){Text(tr("Продолжить"))}},
+            dismissButton={TextButton(onClick={replace=null}){Text(tr("Отмена"))}})
     }
     val angle by animateFloatAsState(if(open)135f else 0f,label="dial")
     val view=LocalView.current

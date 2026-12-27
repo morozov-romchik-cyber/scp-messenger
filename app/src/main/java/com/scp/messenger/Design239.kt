@@ -118,17 +118,17 @@ private val LocalPattern=staticCompositionLocalOf{0}
     val current=remember(revision){p.getInt("palette",0)}
     var guide by remember{mutableStateOf(false)}
     Row(verticalAlignment=Alignment.CenterVertically){
-        Text("Оформление",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-        TextButton(onClick={guide=true}){Text("Как настроить")}
+        Text(tr("Оформление"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+        TextButton(onClick={guide=true}){Text(tr("Как настроить"))}
     }
-    if(guide)AlertDialog(onDismissRequest={guide=false},title={Text("Темы и эффекты")},text={
+    if(guide)AlertDialog(onDismissRequest={guide=false},title={Text(tr("Темы и эффекты"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("Выберите палитру. Цвета меню, кнопок, имени и исходящих сообщений обновятся сразу. Цвет имени и сообщений можно поменять отдельно ниже.")
-            Text("Выберите шрифт и посмотрите пример переписки. Для фона выберите «Сияние» или «Радар». Эффект работает поверх фото в личных чатах и группах.")
-            Text("«Без эффекта» оставляет выбранное фото. Выключите «Анимации переходов», чтобы остановить движение узора и эффекты нажатий.")
-            Text("«Сбросить стиль» возвращает базовые цвета, шрифт и узор. Размер текста, фото и настройки приватности сохраняются.")
+            Text(tr("Выберите палитру. Цвета меню, кнопок, имени и исходящих сообщений обновятся сразу. Цвет имени и сообщений можно поменять отдельно ниже."))
+            Text(tr("Выберите шрифт и посмотрите пример переписки. Для фона выберите «Сияние» или «Радар». Эффект работает поверх фото в личных чатах и группах."))
+            Text(tr("«Без эффекта» оставляет выбранное фото. Выключите «Анимации переходов», чтобы остановить движение узора и эффекты нажатий."))
+            Text(tr("«Сбросить стиль» возвращает базовые цвета, шрифт и узор. Размер текста, фото и настройки приватности сохраняются."))
         }
-    },confirmButton={TextButton(onClick={guide=false}){Text("Понятно")}})
+    },confirmButton={TextButton(onClick={guide=false}){Text(tr("Понятно"))}})
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         palettes.forEachIndexed{i,s->
             if(i>=5 && !active246(p))return@forEachIndexed
@@ -143,13 +143,13 @@ private val LocalPattern=staticCompositionLocalOf{0}
             }
         }
     }
-    Text("Шрифт интерфейса",Modifier.padding(top=16.dp),color=MaterialTheme.colorScheme.primary)
+    Text(tr("Шрифт интерфейса"),Modifier.padding(top=16.dp),color=MaterialTheme.colorScheme.primary)
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         faces.forEachIndexed{i,name->FilterChip(p.getInt("face",0)==i,{edit(p.edit().putInt("face",i))},{Text(name,fontFamily=families[i])})}
     }
-    Text("Эффект обоев",Modifier.padding(top=8.dp),color=MaterialTheme.colorScheme.primary)
+    Text(tr("Эффект обоев"),Modifier.padding(top=8.dp),color=MaterialTheme.colorScheme.primary)
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         listOf("Без эффекта","Сияние","Радар").forEachIndexed{i,name->FilterChip(p.getInt("pattern",0)==i,{edit(p.edit().putInt("pattern",i))},{Text(name)})}
     }
-    TextButton(onClick={edit(p.edit().remove("face").remove("palette").remove("pattern").remove("bubble").remove("name"))}){Text("Сбросить стиль")}
+    TextButton(onClick={edit(p.edit().remove("face").remove("palette").remove("pattern").remove("bubble").remove("name"))}){Text(tr("Сбросить стиль"))}
 }

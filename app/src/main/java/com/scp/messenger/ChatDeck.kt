@@ -107,12 +107,12 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                     }
                 }
             }
-            TextButton(enabled=count>0,modifier=Modifier.fillMaxWidth(),onClick={confirm=true}){Text("ОТКРЕПИТЬ ВСЕ СООБЩЕНИЯ",color=accent)}
+            TextButton(enabled=count>0,modifier=Modifier.fillMaxWidth(),onClick={confirm=true}){Text(tr("ОТКРЕПИТЬ ВСЕ СООБЩЕНИЯ"),color=accent)}
         }
-        if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Снять все закрепления?")},text={Text("Сообщения останутся в переписке.")},
+        if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(tr("Снять все закрепления?"))},text={Text(tr("Сообщения останутся в переписке."))},
             confirmButton={TextButton(onClick={
                 deck.pins=emptyList();deck.prefs.edit().remove("pin-"+deck.key).remove("pins-"+deck.key).apply();close()
-            }){Text("Открепить все")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+            }){Text(tr("Открепить все"))}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
     }
     pinned.getOrNull(current)?.let{n->
         Row(Modifier.fillMaxWidth().background(Color(0xff171717)).padding(start=14.dp),verticalAlignment=Alignment.CenterVertically){
@@ -144,16 +144,16 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
         AlertDialog(onDismissRequest={close()},title={Text(page)},text={Column{
             when(page){
                 "Обои"->{
-                    TextButton(onClick={close();pick()}){Text("Выбрать изображение")}
-                    if(reset!=null)TextButton(onClick={reset();close()}){Text("Вернуть стандартный фон")}
+                    TextButton(onClick={close();pick()}){Text(tr("Выбрать изображение"))}
+                    if(reset!=null)TextButton(onClick={reset();close()}){Text(tr("Вернуть стандартный фон"))}
                 }
                 "Голос при прослушивании"->listOf("Обычный" to 1f,"Низкий" to .75f,"Высокий" to 1.4f).forEach{(label,pitch)->
                     TextButton(onClick={deck.prefs.edit().putFloat("pitch-"+deck.key,pitch).apply();close()}){Text(label)}
                 }
                 else->{
-                    OutlinedTextField(q,{q=it},label={Text("Найти")},singleLine=true)
+                    OutlinedTextField(q,{q=it},label={Text(tr("Найти"))},singleLine=true)
                     val hits=rows.indices.reversed().filter{body(rows[it]).contains(q,true)}
-                    if(hits.isEmpty())Text("Нет сообщений")
+                    if(hits.isEmpty())Text(tr("Нет сообщений"))
                     LazyColumn(Modifier.heightIn(max=380.dp)){items(hits.size){i->
                         val n=hits[i]
                         Row(verticalAlignment=Alignment.CenterVertically){
@@ -168,7 +168,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                     }}
                 }
             }
-        }},confirmButton={TextButton(onClick={close()}){Text("Закрыть")}})
+        }},confirmButton={TextButton(onClick={close()}){Text(tr("Закрыть"))}})
     }
 }
 
@@ -182,15 +182,15 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
     }
     AlertDialog(onDismissRequest={deck.page=""},title={Text(deck.page)},text={Column{
         OutlinedTextField(source,{source=it},maxLines=5)
-        Text("Выберите переводчик и язык в нём. Выделенный текст будет передан приложению. Если результат не вернулся, вставьте его вручную.",fontSize=13.sp)
+        Text(tr("Выберите переводчик и язык в нём. Выделенный текст будет передан приложению. Если результат не вернулся, вставьте его вручную."),fontSize=13.sp)
         TextButton(enabled=source.isNotBlank(),onClick={
             val intent=android.content.Intent(android.content.Intent.ACTION_PROCESS_TEXT).setType("text/plain")
                 .putExtra(android.content.Intent.EXTRA_PROCESS_TEXT,source).putExtra(android.content.Intent.EXTRA_PROCESS_TEXT_READONLY,false)
             runCatching{launcher.launch(android.content.Intent.createChooser(intent,"Выберите переводчик"))}.onFailure{error="Нет приложения для перевода"}
-        }){Text("Выбрать переводчик")}
+        }){Text(tr("Выбрать переводчик"))}
         Text(error)
-    }},confirmButton={if(outgoing)TextButton(enabled=source.toByteArray().size<=LanTransport.MAX_BYTES,onClick={apply(source);deck.page=""}){Text("В черновик")}},
-        dismissButton={TextButton(onClick={deck.page=""}){Text("Закрыть")}})
+    }},confirmButton={if(outgoing)TextButton(enabled=source.toByteArray().size<=LanTransport.MAX_BYTES,onClick={apply(source);deck.page=""}){Text(tr("В черновик"))}},
+        dismissButton={TextButton(onClick={deck.page=""}){Text(tr("Закрыть"))}})
 }
 
 @Composable internal fun PeerPage(store:LocalStore,id:String,name:String,display:String,history:List<LocalMessage>,
@@ -252,15 +252,15 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                 }
             }
             item{
-                Text("Информация",color=accent)
+                Text(tr("Информация"),color=accent)
                 Column(Modifier.fillMaxWidth().clickable{copyMessage(ctx,"@$name")}.padding(vertical=12.dp)){
-                    Text("@$name",fontSize=18.sp);Text("Имя пользователя",color=Color.Gray,fontSize=13.sp)
+                    Text("@$name",fontSize=18.sp);Text(tr("Имя пользователя"),color=Color.Gray,fontSize=13.sp)
                 }
                 Column(Modifier.fillMaxWidth().clickable{copyMessage(ctx,id)}){
-                    Text(id,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Идентификатор контакта",color=Color.Gray,fontSize=13.sp)
+                    Text(id,maxLines=1,overflow=TextOverflow.Ellipsis);Text(tr("Идентификатор контакта"),color=Color.Gray,fontSize=13.sp)
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Уведомления",Modifier.weight(1f))
+                    Text(tr("Уведомления"),Modifier.weight(1f))
                     Switch(checked=!muted,onCheckedChange={muted=!it;alerts.edit().putBoolean(id,muted).apply()})
                 }
             }
@@ -273,7 +273,7 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
                     }}
                 }
                 HorizontalDivider()
-                if(entries.isEmpty())Text("В этом чате пока пусто",Modifier.padding(vertical=20.dp),color=Color.Gray)
+                if(entries.isEmpty())Text(tr("В этом чате пока пусто"),Modifier.padding(vertical=20.dp),color=Color.Gray)
             }
             items(entries.size){i->
                 val m=entries[i]
@@ -296,8 +296,8 @@ internal class ChatDeck(ctx:android.content.Context,uid:String,peer:String,group
     }
     if(page=="alias"){
         var value by remember{mutableStateOf(alias.orEmpty())}
-        AlertDialog(onDismissRequest={page=""},title={Text("Имя на этом устройстве")},text={OutlinedTextField(value,{value=it.take(40)},singleLine=true,placeholder={Text(display)})},
-            confirmButton={TextButton(onClick={alias=value.trim().takeIf{it.isNotEmpty()};shelves.edit().putString("alias-$id",alias).apply();page=""}){Text("Сохранить")}})
+        AlertDialog(onDismissRequest={page=""},title={Text(tr("Имя на этом устройстве"))},text={OutlinedTextField(value,{value=it.take(40)},singleLine=true,placeholder={Text(display)})},
+            confirmButton={TextButton(onClick={alias=value.trim().takeIf{it.isNotEmpty()};shelves.edit().putString("alias-$id",alias).apply();page=""}){Text(tr("Сохранить"))}})
     }
     if(page=="gift")gift{page=""}
 }

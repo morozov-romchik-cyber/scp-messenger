@@ -173,9 +173,9 @@ private fun InputStream.read249():ByteArray{
             }
         }){Text(if(backup!=null)"Восстановить" else if(creating)"Создать хранилище" else "Открыть")}
         if(backup==null){
-            OutlinedButton(enabled=!busy,onClick={restore.launch(arrayOf("*/*"))}){Text("Восстановить из копии")}
-            if(exists)Text("Для объединения папок пароль копии должен совпадать с текущим.")
-        }else TextButton(enabled=!busy,onClick={pending=null;password=""}){Text("Отмена")}
+            OutlinedButton(enabled=!busy,onClick={restore.launch(arrayOf("*/*"))}){Text(tr("Восстановить из копии"))}
+            if(exists)Text(tr("Для объединения папок пароль копии должен совпадать с текущим."))
+        }else TextButton(enabled=!busy,onClick={pending=null;password=""}){Text(tr("Отмена"))}
         return
     }
     fun save(change:(JSONObject)->Unit){
@@ -188,21 +188,21 @@ private fun InputStream.read249():ByteArray{
             if(version==generation){box=updated;clearNote();newFolder="";hidden=false;message="Сохранено"}
         }
     }
-    Text("При сворачивании Vault закрывается. Сохраните изменения перед выходом.")
-    Button(onClick={lock()}){Text("Закрыть хранилище")}
+    Text(tr("При сворачивании Vault закрывается. Сохраните изменения перед выходом."))
+    Button(onClick={lock()}){Text(tr("Закрыть хранилище"))}
     if(folder.isEmpty()){
-        OutlinedButton(enabled=!busy,onClick={export.launch("SCP-Vault.scpv")}){Text("Создать зашифрованную копию")}
+        OutlinedButton(enabled=!busy,onClick={export.launch("SCP-Vault.scpv")}){Text(tr("Создать зашифрованную копию"))}
         TextButton(onClick={reveal=!reveal}){Text(if(reveal)"Спрятать скрытые папки" else "Показать скрытые папки")}
         for(f in current.folders.keys()){
             val item=current.folders.getJSONObject(f)
             val secret=item.getBoolean("hidden")
             if(reveal||!secret)OutlinedButton(enabled=!busy,onClick={folder=f;message=""}){Text((if(secret)"◈ " else "▤ ")+f+" · "+item.getJSONObject("notes").length())}
         }
-        OutlinedTextField(newFolder,{newFolder=it.take(60)},enabled=!busy,singleLine=true,label={Text("Новая папка")})
-        Row{Checkbox(hidden,{hidden=it},enabled=!busy);Text("Скрытая папка")}
+        OutlinedTextField(newFolder,{newFolder=it.take(60)},enabled=!busy,singleLine=true,label={Text(tr("Новая папка"))})
+        Row{Checkbox(hidden,{hidden=it},enabled=!busy);Text(tr("Скрытая папка"))}
         Button(enabled=!busy&&newFolder.isNotBlank()&&!current.folders.has(newFolder.trim()),onClick={
             save{it.put(newFolder.trim(),JSONObject().put("hidden",hidden).put("notes",JSONObject()))}
-        }){Text("Создать папку")}
+        }){Text(tr("Создать папку"))}
     }else{
         val item=current.folders.getJSONObject(folder)
         val notes=item.getJSONObject("notes")
@@ -210,11 +210,11 @@ private fun InputStream.read249():ByteArray{
         val secret=item.getBoolean("hidden")
         TextButton(enabled=!busy,onClick={save{it.getJSONObject(folder).put("hidden",!secret)}}){Text(if(secret)"Сделать видимой" else "Скрыть папку")}
         for(n in notes.keys())OutlinedButton(enabled=!busy,onClick={title=n;body=notes.getString(n);editing=true}){Text(n)}
-        TextButton(enabled=!busy,onClick={clearNote()}){Text("+ Новая заметка")}
-        OutlinedTextField(title,{title=it.take(100)},enabled=!editing&&!busy,label={Text("Название")},singleLine=true)
-        OutlinedTextField(body,{body=it.take(100000)},enabled=!busy,label={Text("Текст заметки")},minLines=4,maxLines=12,modifier=Modifier.fillMaxWidth())
+        TextButton(enabled=!busy,onClick={clearNote()}){Text(tr("+ Новая заметка"))}
+        OutlinedTextField(title,{title=it.take(100)},enabled=!editing&&!busy,label={Text(tr("Название"))},singleLine=true)
+        OutlinedTextField(body,{body=it.take(100000)},enabled=!busy,label={Text(tr("Текст заметки"))},minLines=4,maxLines=12,modifier=Modifier.fillMaxWidth())
         Button(enabled=!busy&&title.isNotBlank()&&body.isNotBlank()&&(editing||!notes.has(title.trim())),onClick={
             save{it.getJSONObject(folder).getJSONObject("notes").put(title.trim(),body)}
-        }){Text("Сохранить заметку")}
+        }){Text(tr("Сохранить заметку"))}
     }
 }

@@ -61,7 +61,7 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
             }
         }}
         preview?.let{url->
-            AlertDialog(onDismissRequest={preview=null},title={Text("Открыть ссылку?")},
+            AlertDialog(onDismissRequest={preview=null},title={Text(tr("Открыть ссылку?"))},
                 text={Text(url,Modifier.verticalScroll(rememberScrollState()))},
                 confirmButton={TextButton(onClick={
                     preview=null
@@ -78,7 +78,7 @@ internal val OpenAddress=compositionLocalOf<(String)->Unit>{{}}
                         context.startActivity(intent)
                     }
                         .onFailure{android.widget.Toast.makeText(context,"Не удалось открыть ссылку",android.widget.Toast.LENGTH_SHORT).show()}
-                }){Text("Открыть")}},dismissButton={TextButton(onClick={preview=null}){Text("Отмена")}})
+                }){Text(tr("Открыть"))}},dismissButton={TextButton(onClick={preview=null}){Text(tr("Отмена"))}})
         }
     }
 }
@@ -169,24 +169,24 @@ internal data class ChannelPost(val text:String,val buttons:List<PostButton>){
     val pending=label.isNotBlank()||url.isNotBlank()
     val result=if(pending)rows+PostButton(label.trim(),link.orEmpty()) else rows
     val length=ChannelPost(body,result).wire().length
-    AlertDialog(onDismissRequest=close,title={Text("Кнопки под постом")},text={
+    AlertDialog(onDismissRequest=close,title={Text(tr("Кнопки под постом"))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
             PostKeyboard(result)
             rows.forEachIndexed{i,b->
                 Row{
                     TextButton(onClick={label=b.label;url=b.url;rows=rows.filterIndexed{n,_->n!=i}},enabled=!pending,modifier=Modifier.weight(1f)){Text(b.label)}
-                    TextButton(onClick={rows=rows.filterIndexed{n,_->n!=i}}){Text("Убрать")}
+                    TextButton(onClick={rows=rows.filterIndexed{n,_->n!=i}}){Text(tr("Убрать"))}
                 }
             }
             if(rows.size<4){
-                OutlinedTextField(label,{label=it.replace("]","").take(32)},singleLine=true,label={Text("Название кнопки")})
-                OutlinedTextField(url,{url=it.trim().take(400)},singleLine=true,label={Text("Адрес")})
-                Text("Вставьте https:// или ссылку из профиля канала. Закрытый канал доступен подписчикам.",style=MaterialTheme.typography.bodySmall)
-                TextButton(onClick={url="scp://bot/scp-helper"}){Text("Вставить ссылку на SCP-Helper")}
-                if(rows.size<3)OutlinedButton(enabled=label.isNotBlank()&&link!=null&&length<=400,onClick={rows=result;label="";url=""}){Text("Ещё кнопка")}
+                OutlinedTextField(label,{label=it.replace("]","").take(32)},singleLine=true,label={Text(tr("Название кнопки"))})
+                OutlinedTextField(url,{url=it.trim().take(400)},singleLine=true,label={Text(tr("Адрес"))})
+                Text(tr("Вставьте https:// или ссылку из профиля канала. Закрытый канал доступен подписчикам."),style=MaterialTheme.typography.bodySmall)
+                TextButton(onClick={url="scp://bot/scp-helper"}){Text(tr("Вставить ссылку на SCP-Helper"))}
+                if(rows.size<3)OutlinedButton(enabled=label.isNotBlank()&&link!=null&&length<=400,onClick={rows=result;label="";url=""}){Text(tr("Ещё кнопка"))}
             }
             Text("Пост с кнопками · $length / 400")
         }
-    },confirmButton={TextButton(enabled=length<=400 && (!pending || (label.isNotBlank()&&link!=null)),onClick={save(result)}){Text("Готово")}},
-        dismissButton={TextButton(onClick=close){Text("Отмена")}})
+    },confirmButton={TextButton(enabled=length<=400 && (!pending || (label.isNotBlank()&&link!=null)),onClick={save(result)}){Text(tr("Готово"))}},
+        dismissButton={TextButton(onClick=close){Text(tr("Отмена"))}})
 }

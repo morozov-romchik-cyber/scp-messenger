@@ -88,7 +88,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (!register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("ВХОД"), color = if (!register) Color.White else Color.Gray) }
             TextButton(onClick = { register = true; recovering = false; error = ""; password = ""; privacyAccepted = false }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("РЕГИСТРАЦИЯ"), color = if (register) Color.White else Color.Gray) }
         }
-        OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Имя пользователя") }, singleLine = true, enabled = !busy && result == null)
+        OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Имя пользователя")) }, singleLine = true, enabled = !busy && result == null)
         OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("пароль (мин. 10 символов)")) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), singleLine = true, enabled = !busy && result == null)
         if (result != null) {
             Text(tr("⚠ СОХРАНИТЕ КОДЫ"), color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
@@ -97,21 +97,21 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             Column(Modifier.fillMaxWidth().height(170.dp).background(Color(0xFF000000), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF8B949E), RoundedCornerShape(6.dp)).verticalScroll(rememberScrollState()).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 result.second.recoveryCodes.forEach { code -> Text(code, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 12.sp, textAlign = TextAlign.Center) }
             }
-            Text("Прокрутите список, чтобы увидеть все 12 кодов.", color = Color(0xFFB8C0CC), fontSize = 11.sp)
+            Text(tr("Прокрутите список, чтобы увидеть все 12 кодов."), color = Color(0xFFB8C0CC), fontSize = 11.sp)
             Button(onClick = { finishRegistration() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text(tr("Я СОХРАНИЛ КОДЫ")) }
         } else if (recovering) {
             OutlinedTextField(recoveryCode, { recoveryCode = it.trim() }, visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false), modifier = Modifier.fillMaxWidth(), label = { Text(tr("Код восстановления")) }, singleLine = true, enabled = !busy && result == null)
-            Text("Введите новый пароль и один неиспользованный код. Восстановление входа работает на исходном телефоне с сохранёнными данными приложения. После входа можно открыть копию переписки.", color = Color.White)
+            Text(tr("Введите новый пароль и один неиспользованный код. Восстановление входа работает на исходном телефоне с сохранёнными данными приложения. После входа можно открыть копию переписки."), color = Color.White)
         } else if (register) {
             Text(if (DirectoryClient().configured) "Для глобального поиска никнейм и публичный ключ регистрируются в общем реестре. Пароль и коды восстановления не отправляются в реестр. Для обычной регистрации нужен интернет. Локальный @admin подтверждается отдельно." else "Аккаунт создаётся только на этом устройстве. Глобальная уникальность никнейма пока не проверяется.", color = Color(0xFFB8C0CC))
             OutlinedButton(onClick = { showPrivacy = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-                Text("Политика конфиденциальности", color = Color.White)
+                Text(tr("Политика конфиденциальности"), color = Color.White)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = privacyAccepted, onCheckedChange = { accepted ->
                     if (accepted) showPrivacy = true else privacyAccepted = false
                 }, enabled = !busy)
-                Text("Я ознакомился с политикой конфиденциальности и принимаю её", color = Color.White, fontSize = 12.sp)
+                Text(tr("Я ознакомился с политикой конфиденциальности и принимаю её"), color = Color.White, fontSize = 12.sp)
             }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -153,48 +153,48 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
     if (showPrivacy) {
         AlertDialog(
             onDismissRequest = { showPrivacy = false },
-            title = { Text("Политика конфиденциальности") },
+            title = { Text(tr("Политика конфиденциальности")) },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("SCP Messenger · редакция 1", fontWeight = FontWeight.Bold)
-                    Text("1. Локальный аккаунт", fontWeight = FontWeight.Bold)
-                    Text("Проверочные данные пароля и хеши кодов восстановления сохраняются на устройстве. Пароль и сами коды не передаются в глобальный реестр. Вход и восстановление работают с сохранённым локальным аккаунтом; перенос на другой телефон пока не поддерживается.")
-                    Text("2. Глобальный никнейм", fontWeight = FontWeight.Bold)
+                    Text(tr("SCP Messenger · редакция 1"), fontWeight = FontWeight.Bold)
+                    Text(tr("1. Локальный аккаунт"), fontWeight = FontWeight.Bold)
+                    Text(tr("Проверочные данные пароля и хеши кодов восстановления сохраняются на устройстве. Пароль и сами коды не передаются в глобальный реестр. Вход и восстановление работают с сохранённым локальным аккаунтом; перенос на другой телефон пока не поддерживается."))
+                    Text(tr("2. Глобальный никнейм"), fontWeight = FontWeight.Bold)
                     Text("Для поиска по @username реестр Cloudflare получает никнейм, публичный ключ, его отпечаток и подпись. Любой пользователь, знающий точный никнейм, может запросить публичный ключ. Для интернет-связи необходимо подтвердить глобальный никнейм в профиле. Локальный @admin требует разрешения владельца реестра.")
-                    Text("3. Сообщения и контакты", fontWeight = FontWeight.Bold)
+                    Text(tr("3. Сообщения и контакты"), fontWeight = FontWeight.Bold)
                     Text("Текст интернет-сообщений передаётся через HTTPS в зашифрованных конвертах. Ретранслятор хранит конверты до получения или не более 7 суток, а также технические данные маршрутизации, публичные ключи, запросы на общение и временный статус активности. Прочтение может передаваться собеседнику. Подтверждайте отпечаток ключа перед общением. Это экспериментальная система, не прошедшая независимый аудит.")
-                    Text("4. Файлы и разрешения", fontWeight = FontWeight.Bold)
+                    Text(tr("4. Файлы и разрешения"), fontWeight = FontWeight.Bold)
                     Text("Локальная история и сохранённые вложения защищаются шифрованием; выбранные оригиналы файлов могут оставаться в исходном месте. Камера и микрофон используются для записи по вашему действию. Передача вложений пока доступна в локальной сети. Имя профиля, аватар и описание могут передаваться доверенным контактам.")
-                    Text("5. Сторонняя инфраструктура и удаление", fontWeight = FontWeight.Bold)
+                    Text(tr("5. Сторонняя инфраструктура и удаление"), fontWeight = FontWeight.Bold)
                     Text("Cloudflare обрабатывает сетевые запросы; технические метаданные, включая IP-адрес, могут обрабатываться его инфраструктурой. Очистка данных приложения или удаление приложения может уничтожить локальную историю, ключи и доступ к аккаунту, но не удаляет автоматически запись глобального никнейма. Не передавайте пароль и коды другим лицам.")
-                    Text("Перед использованием ознакомьтесь с условиями. Если не согласны, не создавайте аккаунт.")
+                    Text(tr("Перед использованием ознакомьтесь с условиями. Если не согласны, не создавайте аккаунт."))
                 }
             },
-            confirmButton = { TextButton(onClick = { privacyAccepted = true; showPrivacy = false }) { Text("Принимаю") } },
-            dismissButton = { TextButton(onClick = { showPrivacy = false }) { Text("Закрыть") } }
+            confirmButton = { TextButton(onClick = { privacyAccepted = true; showPrivacy = false }) { Text(tr("Принимаю")) } },
+            dismissButton = { TextButton(onClick = { showPrivacy = false }) { Text(tr("Закрыть")) } }
         )
     }
     onboarding?.let { registration ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Подтвердите глобальный никнейм") },
+            title = { Text(tr("Подтвердите глобальный никнейм")) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("После входа в SCP Messenger выполните следующие действия, чтобы другие пользователи могли найти вас через интернет:")
-                    Text("1. Откройте профиль SCP Messenger.")
-                    Text("2. Найдите раздел «Глобальный никнейм».")
-                    Text("3. Нажмите «Зарезервировать никнейм» и подтвердите действие.")
+                    Text(tr("После входа в SCP Messenger выполните следующие действия, чтобы другие пользователи могли найти вас через интернет:"))
+                    Text(tr("1. Откройте профиль SCP Messenger."))
+                    Text(tr("2. Найдите раздел «Глобальный никнейм»."))
+                    Text(tr("3. Нажмите «Зарезервировать никнейм» и подтвердите действие."))
                     Text("4. Убедитесь, что появилась надпись «Глобальный никнейм подтверждён: @" + registration.second.user.getString("username") + "».")
-                    Text("Если никнейм уже подтверждён, повторно резервировать его не нужно.", fontSize = 12.sp)
+                    Text(tr("Если никнейм уже подтверждён, повторно резервировать его не нужно."), fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     onboarding = null
                     onAuthenticated(registration.first, registration.second)
-                }) { Text("Понятно, войти") }
+                }) { Text(tr("Понятно, войти")) }
             }
         )
     }

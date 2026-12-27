@@ -21,6 +21,7 @@ internal fun LanguageSettings() {
     Column(Modifier.fillMaxWidth().background(Color(0xFF111111),RoundedCornerShape(12.dp)).border(1.dp,Color(0xFF444444),RoundedCornerShape(12.dp)).padding(14.dp)) {
         Text(tr("Язык приложения"),fontWeight=FontWeight.Bold,color=Color.White)
         OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text((if(UiLanguage.preference=="auto")tr("Как на устройстве")+" · " else "")+UiLanguage.choices[UiLanguage.current].orEmpty())}
+        StaticLabels.ButtonForLabels()
     }
     if(open) AlertDialog(onDismissRequest={open=false},title={Text(tr("Язык приложения"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {

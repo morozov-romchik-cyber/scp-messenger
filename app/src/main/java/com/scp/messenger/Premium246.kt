@@ -28,7 +28,7 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
 }
 @Composable internal fun Premium246(uid:String,r:JSONObject?,refresh:()->Unit){
     val cfg=r?.optJSONObject("config")
-    if(r==null||cfg==null){Text("Для Premium обновите данные Фонда и сервер.");return}
+    if(r==null||cfg==null){Text(tr("Для Premium обновите данные Фонда и сервер."));return}
     val address=r.optString("address")
     val price=cfg.optInt("premiumPrice")
     val end=r.optLong("premiumEnd")
@@ -38,18 +38,18 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
     Benefits994()
 
     Text("30 дней · $price SC. Без автопродления. Новый срок добавляется к оставшимся дням.")
-    if(!open)Text("Продажи временно закрыты")
+    if(!open)Text(tr("Продажи временно закрыты"))
     Operation245(uid,"plus","premium:$address:$price","Добавить 30 дней за $price SC",open && valid245(address),refresh)
     HorizontalDivider()
     var name by remember(uid){mutableStateOf("")}
-    Text("🎁  Premium в подарок",fontSize=19.sp)
+    Text(tr("🎁  Premium в подарок"),fontSize=19.sp)
     Text(if(r.has("premiumMark"))"Подписка активируется сразу. Получателю придёт карточка в SCP-Helper." else "Подписка активируется сразу. Карточки подарков требуют обновления сервера.")
-    OutlinedTextField(name,{name=handle245(it)},label={Text("@получатель Premium")},singleLine=true)
+    OutlinedTextField(name,{name=handle245(it)},label={Text(tr("@получатель Premium"))},singleLine=true)
     Operation245(uid,"plusgift","premium:$name:$price","Подарить @$name 30 дней за $price SC",open && valid245(name) && name!=address,refresh)
 }
 @Composable internal fun Grant246(uid:String,name:String){
     var days by remember(name){mutableStateOf("30")}
-    OutlinedTextField(days,{days=it.filter{c->c in '0'..'9'}.trimStart('0').take(3)},label={Text("Дней Premium · 1–365")},singleLine=true)
+    OutlinedTextField(days,{days=it.filter{c->c in '0'..'9'}.trimStart('0').take(3)},label={Text(tr("Дней Premium · 1–365"))},singleLine=true)
     Operation245(uid,"grant-$name","grant:$name:$days","Выдать @$name Premium на $days дн.",(days.toIntOrNull()?:0) in 1..365){}
 }
 
@@ -64,11 +64,11 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
 @Composable private fun Benefits994(){
     Column(Modifier.fillMaxWidth().background(Color(0xff211d30),androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(9.dp)){
-        Text("Что даёт Premium",color=Color(0xffffd477),fontSize=19.sp)
-        Text("✦  Золотая плашка PREMIUM под уровнем допуска.",color=Color.White)
-        Text("◯  Переливающаяся рамка аватара в списке чатов.",color=Color.White)
-        Text("◈  Темы «Затмение» и «Аврора» в настройках чатов.",color=Color.White)
-        Text("♡  Шесть дополнительных реакций на сообщения. Удерживайте сообщение, чтобы выбрать реакцию.",color=Color.White)
+        Text(tr("Что даёт Premium"),color=Color(0xffffd477),fontSize=19.sp)
+        Text(tr("✦  Золотая плашка PREMIUM под уровнем допуска."),color=Color.White)
+        Text(tr("◯  Переливающаяся рамка аватара в списке чатов."),color=Color.White)
+        Text(tr("◈  Темы «Затмение» и «Аврора» в настройках чатов."),color=Color.White)
+        Text(tr("♡  Шесть дополнительных реакций на сообщения. Удерживайте сообщение, чтобы выбрать реакцию."),color=Color.White)
         Text(reactions246.joinToString("  "),fontSize=21.sp)
     }
 }
@@ -88,13 +88,13 @@ internal fun active246(p:android.content.SharedPreferences)=p.getLong("premiumEn
     val cfg=r.optJSONObject("config")
     val price=cfg?.optInt("premiumPrice")?:0
     val recipient=handle245(name)
-    if(!r.has("premiumMark")){Text("Обновите сервер Фонда для подарка из профиля.");return}
+    if(!r.has("premiumMark")){Text(tr("Обновите сервер Фонда для подарка из профиля."));return}
     if(sent){Text("Готово! Подписка активирована для @$recipient. Карточка отправлена в SCP-Helper.");return}
     Text("30 дней для @$recipient · $price SC")
-    Text("Без автопродления. Если подписка уже есть, срок увеличится на 30 дней. Подарок появится в SCP-Helper.")
+    Text(tr("Без автопродления. Если подписка уже есть, срок увеличится на 30 дней. Подарок появится в SCP-Helper."))
     Benefits994()
     val open=cfg?.optInt("shop")==1 && cfg.optInt("premium")==1 && price>0
-    if(!open)Text("Продажи временно закрыты")
+    if(!open)Text(tr("Продажи временно закрыты"))
     Operation245(uid,"premium994-$peer","premium:$recipient:$price:$peer",
         "Подарить Premium @$recipient за $price SC",open && valid245(recipient) && peer.matches(Regex("[a-f0-9]{64}"))){
         sent=true

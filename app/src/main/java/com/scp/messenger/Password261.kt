@@ -29,7 +29,7 @@ import kotlinx.coroutines.*
     OutlinedButton(enabled=!busy,onClick={open=true;saved=false;error=""},modifier=Modifier.fillMaxWidth()){
         Text(tr("Изменить пароль"))
     }
-    if(saved)Text("Пароль изменён. При следующем входе используйте новый пароль.")
+    if(saved)Text(tr("Пароль изменён. При следующем входе используйте новый пароль."))
     if(!open)return
     var old by remember{mutableStateOf("")}
     var next by remember{mutableStateOf("")}
@@ -46,21 +46,21 @@ import kotlinx.coroutines.*
     AlertDialog(
         properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
         onDismissRequest={if(!busy)close()},
-        title={Text("Пароль аккаунта")},
+        title={Text(tr("Пароль аккаунта"))},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 OutlinedTextField(old,{old=it;error=""},Modifier.fillMaxWidth(),enabled=!busy,
-                    label={Text("Старый пароль")},singleLine=true,visualTransformation=PasswordVisualTransformation(),
+                    label={Text(tr("Старый пароль"))},singleLine=true,visualTransformation=PasswordVisualTransformation(),
                     keyboardOptions=options.copy(imeAction=ImeAction.Next))
                 OutlinedTextField(next,{next=it;error=""},Modifier.fillMaxWidth(),enabled=!busy,
-                    label={Text("Новый пароль")},singleLine=true,visualTransformation=PasswordVisualTransformation(),
+                    label={Text(tr("Новый пароль"))},singleLine=true,visualTransformation=PasswordVisualTransformation(),
                     keyboardOptions=options.copy(imeAction=ImeAction.Done))
-                Text("Минимум 10 символов. Пароль SCP Vault останется прежним.")
+                Text(tr("Минимум 10 символов. Пароль SCP Vault останется прежним."))
                 if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
-        dismissButton={TextButton(enabled=!busy,onClick={close()}){Text("Отмена")}},
+        dismissButton={TextButton(enabled=!busy,onClick={close()}){Text(tr("Отмена"))}},
         confirmButton={
             val focus=LocalFocusManager.current
             Button(enabled=!busy && old.isNotEmpty() && next.isNotEmpty(),onClick={

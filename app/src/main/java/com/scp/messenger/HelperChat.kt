@@ -41,19 +41,19 @@ import org.json.JSONObject
     }
     OutlinedButton(onClick={open=!open;if(open && !busy)load("mycode")},modifier=Modifier.fillMaxWidth()){Text(tr("Мой инвайт-код")+"  "+if(open)"▲" else "▼")}
     if(open){
-        Text("Передайте код владельцу канала. Приглашение появится в SCP-Helper.")
+        Text(tr("Передайте код владельцу канала. Приглашение появится в SCP-Helper."))
         if(code!="")Text(if(unlimited)"По вашей должности код можно менять без ограничений." else "Смена кода доступна раз в 24 часа.")
         if(busy)LinearProgressIndicator()
         if(error!="")Text(error)
         if(code!="" && !busy && error==""){
             TerminalCode(code)
-            TextButton(onClick={ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("SCP",code))}){Text("Скопировать код")}
+            TextButton(onClick={ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("SCP",code))}){Text(tr("Скопировать код"))}
             if(next>System.currentTimeMillis())Text("Следующая смена · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(next)))
-            else OutlinedButton(onClick={confirm=true}){Text("Пересоздать код")}
+            else OutlinedButton(onClick={confirm=true}){Text(tr("Пересоздать код"))}
         }
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Заменить код?")},text={Text("Старый код перестанет принимать новые приглашения. Уже отправленные сохранятся.")},
-        confirmButton={Button(onClick={confirm=false;load("rotate")}){Text("Заменить")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(tr("Заменить код?"))},text={Text(tr("Старый код перестанет принимать новые приглашения. Уже отправленные сохранятся."))},
+        confirmButton={Button(onClick={confirm=false;load("rotate")}){Text(tr("Заменить"))}},dismissButton={TextButton(onClick={confirm=false}){Text(tr("Отмена"))}})
 }
 
 @Composable internal fun HelperChat(uid:String,user:JSONObject,xp:Long,level:Int,externalClose:(()->Unit)?=null){
@@ -149,12 +149,12 @@ import org.json.JSONObject
         sync("inbox")
     }
     ChatWindow({open=false;externalClose?.invoke()}){
-        if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить SCP-Helper?")},text={Text("История команд, ответы и ожидающие приглашения будут удалены. Текущее объявление скроется для вас. Подписки сохранятся.")},
-            confirmButton={Button(enabled=!busy,onClick={confirmClear=false;sync("clearbot")}){Text("Очистить")}},
-            dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
+        if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text(tr("Очистить SCP-Helper?"))},text={Text(tr("История команд, ответы и ожидающие приглашения будут удалены. Текущее объявление скроется для вас. Подписки сохранятся."))},
+            confirmButton={Button(enabled=!busy,onClick={confirmClear=false;sync("clearbot")}){Text(tr("Очистить"))}},
+            dismissButton={TextButton(onClick={confirmClear=false}){Text(tr("Отмена"))}})
         Surface(Modifier.fillMaxSize()){
             Column(Modifier.fillMaxSize().padding(12.dp)){
-                Row{TextButton(onClick={open=false;externalClose?.invoke()}){Text("Назад")};TextButton(enabled=!busy,onClick={sync("inbox")}){Text("Обновить")}}
+                Row{TextButton(onClick={open=false;externalClose?.invoke()}){Text(tr("Назад"))};TextButton(enabled=!busy,onClick={sync("inbox")}){Text(tr("Обновить"))}}
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("SCP-Helper",style=MaterialTheme.typography.titleLarge)
                     HelperBadge()
@@ -182,7 +182,7 @@ import org.json.JSONObject
                                 }else if(m.optString("note").isEmpty()){
                                     Text("Канал «"+m.optString("title")+"» приглашает вас вступить",style=MaterialTheme.typography.titleMedium)
                                     Text("Владелец · @"+m.optString("username"))
-                                    Button(enabled=!busy,onClick={sync("take:"+m.getString("id"))}){Text("Вступить")}
+                                    Button(enabled=!busy,onClick={sync("take:"+m.getString("id"))}){Text(tr("Вступить"))}
                                 }else MessageText(m.optString("note"))
                                 TextButton(enabled=!busy,onClick={sync("skip:"+m.getString("id"))}){Text(if(m.optString("note").isEmpty())"Отклонить" else "Прочитано")}
                             }
@@ -203,7 +203,7 @@ import org.json.JSONObject
                         typing=null
                     }
                 }){Text(cmd)}}}}
-                Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={menuOpen=!menuOpen}){Text("Меню")};OutlinedTextField(draft,{typing?.cancel();typing=null;draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=typing==null && draft.isNotBlank(),onClick={send(draft.trim())}){Text("Отправить")}}
+                Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={menuOpen=!menuOpen}){Text(tr("Меню"))};OutlinedTextField(draft,{typing?.cancel();typing=null;draft=it.take(80)},Modifier.weight(1f),singleLine=true,placeholder={Text("/help")});TextButton(enabled=typing==null && draft.isNotBlank(),onClick={send(draft.trim())}){Text(tr("Отправить"))}}
             }
         }
     }
@@ -219,12 +219,12 @@ import org.json.JSONObject
         title={Text("SCP-Helper",color=Color.White)},
         text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             TerminalCode("SCP FOUNDATION  //  VERIFIED")
-            Text("Официальный сотрудник Фонда SCP • служебный бот",color=Color.White)
-            Text("Этот аккаунт встроен в SCP Messenger. Он передаёт приглашения в каналы, объявления Фонда и уведомления об обращениях.",color=Color.LightGray)
+            Text(tr("Официальный сотрудник Фонда SCP • служебный бот"),color=Color.White)
+            Text(tr("Этот аккаунт встроен в SCP Messenger. Он передаёт приглашения в каналы, объявления Фонда и уведомления об обращениях."),color=Color.LightGray)
             HorizontalDivider(color=Color.DarkGray)
-            Text("SCP-Helper никогда не запрашивает пароль или коды восстановления.",color=Color.White)
+            Text(tr("SCP-Helper никогда не запрашивает пароль или коды восстановления."),color=Color.White)
         }},
-        confirmButton={TextButton(onClick={show=false}){Text("Понятно",color=Color.White)}})
+        confirmButton={TextButton(onClick={show=false}){Text(tr("Понятно"),color=Color.White)}})
 }
 
 @Composable internal fun ChatWindow(close:()->Unit,content:@Composable ()->Unit){
