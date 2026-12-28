@@ -12,6 +12,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -135,7 +136,20 @@ class MainActivity : ComponentActivity() {
                 val auth = remember { LocalAuth(applicationContext) }
                 val locks=remember {applicationContext.getSharedPreferences("network_lock",android.content.Context.MODE_PRIVATE)}
                 var limit by remember {mutableStateOf(locks.getLong("until",0L))}
-                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(if(limit!=0L)null else auth.restoreLogin()?.let { "local" to it }) }
+                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(null) }
+                var loading111 by remember { mutableStateOf(limit==0L) }
+                if(loading111){
+                    LaunchedEffect(auth){
+                        val restored=withContext(Dispatchers.IO){auth.restoreLogin()}
+                        limit=locks.getLong("until",0L)
+                        if(limit==0L)account=restored?.let{"local" to it}
+                        loading111=false
+                    }
+                    Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){
+                        CircularProgressIndicator(color=Color.White)
+                    }
+                    return@ScpTheme
+                }
                 val current = account
                 if (current == null) {
                     if(limit!=0L)LockNotice(limit,locks.getString("uid","").orEmpty()){
@@ -1249,7 +1263,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             planning=false
                             if(selectedChat?.id==chat.id){message="";draft(chat.id,"")}
                             wakeRelay.trySend(Unit)
-                            android.widget.Toast.makeText(context,"Сообщение запланировано",0).show()
+                            android.widget.Toast.makeText(context,tr("Сообщение запланировано"),0).show()
                         }
                         if(tools)AlertDialog(onDismissRequest={draft(chat.id,message);tools=false},title={Text(tr("Сообщение"))},text={Column(Modifier.verticalScroll(rememberScrollState())){
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -1259,6 +1273,16 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(chat.id!=FAVORITES_ID)TextButton(enabled=!sending,onClick={tools=false;planning=true}){
                                 Icon(Icons.Default.Schedule,null);Text(tr(" Отложенные сообщения"))
                             }
+                            if(stickerPanel)Row(Modifier.horizontalScroll(rememberScrollState())){
+                                listOf("🔥","❤️","😂","👍","🎉","😱","☢️","👀","🫡","💀").forEach{emoji->
+                                    TextButton(enabled=!actionBusy && !sending,onClick={
+                                        val reply=replyItem
+                                        val stamp=if(lifetime>0)System.currentTimeMillis()+lifetime else 0L
+                                        runMessageAction{store.enqueue(chat.id,NoteStyle(emoji,sticker=true,until=stamp).wire(),reply)}
+                                        tools=false;replyItem=null
+                                    }){Text(emoji,fontSize=26.sp)}
+                                }
+                            }
                             if(stickerPanel)StickerMaker(session.uid){raw->
                                 tools=false
                                 val reply=replyItem
@@ -1267,7 +1291,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             }
                             Text(tr("Таймер после отправки"),style=MaterialTheme.typography.labelMedium)
                             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.fillMaxWidth()){
-                                listOf(0L to "Выкл",60000L to "1 м",3600000L to "1 ч",86400000L to "24 ч").forEach{(ms,label)->
+                                listOf(0L to "∞",60000L to "00:01",3600000L to "01:00",86400000L to "24:00").forEach{(ms,label)->
                                     TextButton(onClick={lifetime=ms},modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(lifetime==ms)White else Panel,contentColor=if(lifetime==ms)Color.Black else White)){Text(label,fontSize=12.sp)}
                                 }
                             }
@@ -1513,7 +1537,18 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
             if(selecting)Checkbox(selected,{onTap()})
             Column(Modifier.combinedClickable(onClick=onTap,onLongClick=onLongPress),horizontalAlignment=Alignment.End){
                 message.replyTo?.let{target->Text("↩ "+message.replyPreview.orEmpty(),Modifier.widthIn(max=170.dp).background(Panel).clickable{onReplyJump(target)},color=White,maxLines=1)}
-                if(art.sticker)Text(art.text,fontSize=86.sp,lineHeight=100.sp) else StickerArt(art.text,156)
+                if(art.sticker){
+                    val bounce=remember(message.id){androidx.compose.animation.core.Animatable(1f)}
+                    val animate=LocalChatLook.current.stickers && LocalChatLook.current.motion && !LocalLite500.current
+                    LaunchedEffect(message.id,animate){
+                        bounce.snapTo(1f)
+                        if(animate)repeat(2){
+                            bounce.animateTo(1.13f,tween(160))
+                            bounce.animateTo(1f,tween(220))
+                        }
+                    }
+                    Text(art.text,Modifier.graphicsLayer{scaleX=bounce.value;scaleY=bounce.value},fontSize=86.sp,lineHeight=100.sp)
+                }else StickerArt(art.text,156)
                 val time=java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(message.createdAt))
                 Text(listOfNotNull(message.reaction,message.peerReaction,time).joinToString(" ")+(if(!mine)"" else when(message.state){"pending"->if(queuedOnServer)" ✓" else " ◷";"read","delivered"->" ✓✓";else->""}),Modifier.background(Color(0x99000000),RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=2.dp),fontSize=11.sp,color=White)
             }
@@ -1537,7 +1572,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
             }
             val note=remember(message){message.style6()}
             var revealed by remember(message.id,message.revision){mutableStateOf(false)}
-            if(note.until>0)Text("⏳ до "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(note.until)),fontSize=11.sp,color=if(mine)Color.DarkGray else Muted)
+            if(note.until>0)Text("⏳ "+java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date(note.until)),fontSize=11.sp,color=if(mine)Color.DarkGray else Muted)
             if(note.hidden && !revealed){
                 Text(tr("░░░   Показать спойлер   ░░░"),Modifier.background(Color.DarkGray,RoundedCornerShape(8.dp)).clickable{revealed=true}.padding(14.dp),color=Color.White,fontSize=13.sp)
             }else if(message.kind=="text" && giftNumber(message.body)!=null){
@@ -1748,7 +1783,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                     notices.edit().putBoolean("enabled",value).apply()
                     if (!value) {
                         val nm=profileContext.getSystemService(android.app.NotificationManager::class.java)
-                        nm?.activeNotifications?.filter { it.id==1 }?.forEach { nm?.cancel(it.tag,it.id) }
+                        nm?.activeNotifications?.filter { it.id==1 && it.tag?.contains(':')!=true }?.forEach { nm?.cancel(it.tag,it.id) }
                     }
                     if (value && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 })

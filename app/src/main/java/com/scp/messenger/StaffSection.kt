@@ -16,7 +16,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
 @Composable internal fun RequestDesk(uid:String){
     var kind by remember{mutableStateOf("")}
     Row {TextButton(onClick={kind="report"}){Text(tr("Жалоба"))};TextButton(onClick={kind="o5"}){Text(tr("Запрос O5"))}}
-    if(kind!="")AlertDialog(onDismissRequest={kind=""},title={Text(if(kind=="report")"Жалоба" else "Запрос Совету O5")},
+    if(kind!="")AlertDialog(onDismissRequest={kind=""},title={Text(if(kind=="report")"Жалоба" else tr("Запрос Совету O5"))},
         text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text(tr("Закрыть"))}})
 }
 
@@ -27,21 +27,21 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     var confirm by remember { mutableStateOf(false) }
     val scope=rememberCoroutineScope()
     val broadcast=op=="alert"
-    Text(if(target!=null)"Укажите причину. Администрация увидит ваше имя и текст жалобы. Хранение до 30 дней." else if(broadcast)"Все пользователи при подключении за следующие 24 часа увидят последнее объявление." else "Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней.")
+    Text(if(target!=null)tr("Укажите причину. Администрация увидит ваше имя и текст жалобы. Хранение до 30 дней.") else if(broadcast)tr("Все пользователи при подключении за следующие 24 часа увидят последнее объявление.") else tr("Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней."))
     if(op=="report" && quote.isNotBlank()){
         val excerpt=" «"+quote.filterNot{it.isISOControl()}.take(96)+"»"
         TextButton(enabled=!busy && body.length+excerpt.length<=200 && !body.contains(excerpt),
             onClick={body+=excerpt}){Text(tr("Добавить цитату сообщения"))}
     }
-    OutlinedTextField(body,{body=it.take(200).filterNot { c->c.isISOControl() }},enabled=!busy,label={Text("Текст · "+body.length+"/200")})
-    Button(enabled=!busy && body.isNotBlank(),onClick={confirm=true}){Text(if(broadcast)"Отправить всем" else "Отправить")}
+    OutlinedTextField(body,{body=it.take(200).filterNot { c->c.isISOControl() }},enabled=!busy,label={Text(tr("Текст")+" · "+body.length+"/200")})
+    Button(enabled=!busy && body.isNotBlank(),onClick={confirm=true}){Text(if(broadcast)tr("Отправить всем") else tr("Отправить"))}
     Text(status)
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(if(broadcast)"Опубликовать для всех?" else "Отправить администрации?")},text={Text(body)},confirmButton={
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(if(broadcast)tr("Опубликовать для всех?") else tr("Отправить администрации?"))},text={Text(body)},confirmButton={
         Button(onClick={
             confirm=false;busy=true
             scope.launch {
                 runCatching {withContext(Dispatchers.IO){personnel(uid,target,packet(op,body))}}
-                    .onSuccess{body="";status="Отправлено"}.onFailure{status=it.message.orEmpty()}
+                    .onSuccess{body="";status=tr("Отправлено")}.onFailure{status=it.message.orEmpty()}
                 busy=false
             }
         }){Text(tr("Подтвердить"))}

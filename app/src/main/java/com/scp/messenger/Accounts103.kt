@@ -178,7 +178,7 @@ internal suspend fun monitor105(app:android.content.Context,active:String){
             val session=RelaySession.current()?.takeIf{it.uid==uid}
             if(session!=null){
                 val view by session.view.collectAsState()
-                Text(view.status)
+                Text(tr(view.status).replace("Ваш адрес:",tr("Ваш адрес")+" ·").replace("Интернет-канал подключён",tr("Интернет-канал подключён")))
                 Text(tr("В сети")+" · "+view.online.size)
                 if(LiveCall.network999.isNotBlank())Text(LiveCall.network999)
                 TextButton(onClick={session.wake.trySend(Unit)}){Text(tr("Обновить"))}

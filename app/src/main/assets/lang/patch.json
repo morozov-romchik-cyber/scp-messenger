@@ -1895,5 +1895,117 @@
   "Herunterladen",
   "Télécharger",
   "Descargar"
+ ],
+ "Нажмите «+» и откройте стикеры для отправки анимированных эмодзи.": [
+  "Tap + and open stickers to send animated emoji.",
+  "点击加号，打开贴纸即可发送动态表情。",
+  "Über + und Sticker können Sie animierte Emojis senden.",
+  "Touchez + puis ouvrez les autocollants pour envoyer des émojis animés.",
+  "Pulsa + y abre los stickers para enviar emojis animados."
+ ],
+ "Сообщение запланировано": [
+  "Message scheduled",
+  "消息已定时",
+  "Nachricht geplant",
+  "Message programmé",
+  "Mensaje programado"
+ ],
+ "Укажите причину. Администрация увидит ваше имя и текст жалобы. Хранение до 30 дней.": [
+  "Give a reason. Admins see your name and report for up to 30 days.",
+  "请说明原因。管理员可查看您的名字和举报内容，最多保存30天。",
+  "Grund angeben. Die Administration sieht Ihren Namen und die Meldung bis zu 30 Tage lang.",
+  "Précisez le motif. Les administrateurs voient votre nom et le signalement pendant 30 jours maximum.",
+  "Indica el motivo. Los administradores verán tu nombre y denuncia hasta 30 días."
+ ],
+ "Все пользователи при подключении за следующие 24 часа увидят последнее объявление.": [
+  "Everyone connecting in the next 24 hours will see the latest announcement.",
+  "未来24小时内连接的用户都会看到最新公告。",
+  "Alle, die sich in den nächsten 24 Stunden verbinden, sehen die letzte Ankündigung.",
+  "Toute personne se connectant dans les prochaines 24 heures verra la dernière annonce.",
+  "Quienes se conecten en las próximas 24 horas verán el último anuncio."
+ ],
+ "Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней.": [
+  "Include the @username and reason. Admins see your name and text for up to 30 days.",
+  "请填写用户名和原因。管理员可查看您的名字和内容，最多保存30天。",
+  "Namen mit @ und Grund angeben. Die Administration sieht Ihren Namen und Text bis zu 30 Tage lang.",
+  "Indiquez le @pseudo et le motif. Les administrateurs voient votre nom et le texte pendant 30 jours maximum.",
+  "Indica el @usuario y el motivo. Los administradores verán tu nombre y texto hasta 30 días."
+ ],
+ "Запрос Совету O5": [
+  "Request to the O5 Council",
+  "向O5议会提交请求",
+  "Anfrage an den O5-Rat",
+  "Demande au Conseil O5",
+  "Solicitud al Consejo O5"
+ ],
+ "Текст": [
+  "Text",
+  "文本",
+  "Text",
+  "Texte",
+  "Texto"
+ ],
+ "Отправить всем": [
+  "Send to everyone",
+  "发送给所有人",
+  "An alle senden",
+  "Envoyer à tous",
+  "Enviar a todos"
+ ],
+ "Опубликовать для всех?": [
+  "Publish for everyone?",
+  "向所有人发布吗？",
+  "Für alle veröffentlichen?",
+  "Publier pour tous ?",
+  "¿Publicar para todos?"
+ ],
+ "Отправить администрации?": [
+  "Send to admins?",
+  "发送给管理员吗？",
+  "An die Administration senden?",
+  "Envoyer aux administrateurs ?",
+  "¿Enviar a los administradores?"
+ ],
+ "Отправлено": [
+  "Sent",
+  "已发送",
+  "Gesendet",
+  "Envoyé",
+  "Enviado"
+ ],
+ "Ваш адрес": [
+  "Your address",
+  "您的地址",
+  "Ihre Adresse",
+  "Votre adresse",
+  "Tu dirección"
+ ],
+ "Интернет-канал подключён": [
+  "Internet relay connected",
+  "互联网中继已连接",
+  "Internet-Relay verbunden",
+  "Relais Internet connecté",
+  "Conexión al relé establecida"
+ ],
+ "Нет сети. Ожидаем подключения.": [
+  "Offline. Waiting for a connection.",
+  "离线，正在等待连接。",
+  "Offline. Warte auf Verbindung.",
+  "Hors ligne. En attente de connexion.",
+  "Sin red. Esperando conexión."
+ ],
+ "Подключение…": [
+  "Connecting…",
+  "连接中…",
+  "Verbindung wird hergestellt…",
+  "Connexion…",
+  "Conectando…"
+ ],
+ "Удалить сетевую запись, каналы и очередь? Ключ будет закрыт для новой регистрации. Локальные данные на телефоне останутся.": [
+  "Delete the network account, channels and queue? This key cannot be registered again. Local phone data will remain.",
+  "删除网络账号、频道和队列？此密钥无法再次注册。手机本地数据将保留。",
+  "Netzwerkkonto, Kanäle und Warteschlange löschen? Dieser Schlüssel ist nicht erneut registrierbar. Lokale Daten bleiben erhalten.",
+  "Supprimer le compte réseau, les canaux et la file ? Cette clé ne pourra plus être enregistrée. Les données locales resteront sur le téléphone.",
+  "¿Eliminar cuenta de red, canales y cola? La clave no se podrá volver a registrar. Los datos locales permanecerán en el teléfono."
  ]
 }
