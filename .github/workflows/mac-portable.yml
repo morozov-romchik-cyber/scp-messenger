@@ -1,0 +1,65 @@
+name: SCP Desktop Mac Portable
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mac-portable.yml'
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: arm64
+            target: aarch64
+            sha: 608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255
+          - cpu: x86_64
+            target: x86_64
+            sha: c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble portable macOS distribution
+        env:
+          CPU: ${{ matrix.cpu }}
+          TARGET: ${{ matrix.target }}
+          EXPECTED: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          mkdir SCP-Messenger
+          cp desktop/{main.py,i18n.py,core.py,README.md} SCP-Messenger/
+          curl -fsSL --retry 3 "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-${TARGET}-apple-darwin-install_only_stripped.tar.gz" -o py.tgz
+          echo "$EXPECTED  py.tgz" | sha256sum -c
+          tar xf py.tgz -C SCP-Messenger
+          grep -v pyinstaller desktop/requirements.txt > runtime.txt
+          cd SCP-Messenger
+          site=python/lib/python3.12/site-packages
+          python -m pip install --only-binary=:all: --platform "macosx_14_0_${CPU}" --python-version 3.12 --target "$site" --no-compile -r ../runtime.txt certifi
+          cat > SCP-Messenger.command <<'SH'
+          #!/bin/bash
+          set -eu
+          cd "$(dirname "$0")"
+          export SSL_CERT_FILE="$PWD/python/lib/python3.12/site-packages/certifi/cacert.pem"
+          exec "$PWD/python/bin/python3" -EsB "$PWD/main.py"
+          SH
+          chmod 755 SCP-Messenger.command
+          bash -n SCP-Messenger.command
+          test -f "$site/certifi/cacert.pem"
+          test -x python/bin/python3
+          file -L python/bin/python3 | grep "$CPU"
+          file "$site"/PySide6/QtWidgets*.so | grep "$CPU"
+          file "$site"/cryptography/hazmat/bindings/_rust*.so | grep "$CPU"
+          test -f "$site/PySide6/Qt/plugins/platforms/libqcocoa.dylib"
+          python -m py_compile main.py core.py i18n.py
+          cd ..
+          tar -czf "SCP-Messenger-$CPU.tar.gz" SCP-Messenger
+          tar -tzf "SCP-Messenger-$CPU.tar.gz" > files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SCP-Desktop-0.1-macOS-${{ matrix.cpu }}-portable
+          path: SCP-Messenger-*.tar.gz
