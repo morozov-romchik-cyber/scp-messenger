@@ -1,9 +1,6 @@
 name: SCP Desktop Mac Portable
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/mac-portable.yml'
 permissions:
   contents: read
 jobs:
@@ -32,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir SCP-Messenger
-          cp desktop/{main.py,i18n.py,core.py,README.md} SCP-Messenger/
+          cp desktop/{main.py,i18n.py,core.py,call.html,bridge.py,README.md} SCP-Messenger/
           curl -fsSL --retry 3 "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-${TARGET}-apple-darwin-install_only_stripped.tar.gz" -o py.tgz
           echo "$EXPECTED  py.tgz" | sha256sum -c
           tar xf py.tgz -C SCP-Messenger
@@ -64,5 +61,5 @@ jobs:
           tar -tzf "SCP-Messenger-$CPU.tar.gz" > files.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SCP-Desktop-0.1-macOS-${{ matrix.cpu }}-portable
+          name: SCP-Desktop-0.2-macOS-${{ matrix.cpu }}-portable
           path: SCP-Messenger-*.tar.gz

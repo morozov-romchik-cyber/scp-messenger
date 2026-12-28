@@ -1,3 +1,6 @@
+import time,webbrowser
+from bridge import Call
+from core import uid
 import os,sys,copy,queue,tempfile,traceback
 from pathlib import Path
 from datetime import datetime
@@ -93,6 +96,7 @@ class Worker(QThread):
     def submit(self,*args):self.commands.put(args)
     def run(self):
         client=None
+        fast=False
         poll=0
         while not self.isInterruptionRequested():
             try: op,*args=self.commands.get(timeout=.25)
@@ -120,6 +124,20 @@ class Worker(QThread):
                 elif op=='sync':
                     client.tick()
                     self.event.emit('status','online')
+                    while client.events:self.event.emit('rtc',client.events.pop(0))
+                elif op=='quiet':fast=False
+                elif op=='pair':
+                    client.pair(*args)
+                    poll=0
+                elif op=='ice':
+                    fast=True
+                    fp,token=args
+                    try:ice=client.relay('staff',client.state['phone'] if fp.startswith('m:') else fp,data='rtcconfig').get('iceServers',[])
+                    except Exception:ice=[]
+                    self.event.emit('ice',(token,ice))
+                elif op=='signal':
+                    client.signal(*args)
+                    poll=0
                 elif op=='add':
                     target=client.add(args[0])
                     self.event.emit('select',target)
@@ -139,10 +157,10 @@ class Worker(QThread):
                     fp,mid,path=args
                     data=decode(client.v.get('received/'+fp+mid))
                     Path(path).write_bytes(data)
-                if op=='sync':poll=now()+(2600 if not client.downloads else 350)
+                if op=='sync':poll=now()+(450 if fast or client.downloads or (client.state.get("phone") and not client.next_page) else 2300)
                 elif op in ('login','send','download'):poll=0
-                peers={f:dict(name=r['name'],unread=r['unread'],rows=r['rows'][-500:]) for f,r in client.peers.items()}
-                peers['saved']=dict(name='',unread=0,rows=client.saved[-500:])
+                peers={f:dict(name=r['name'],unread=r['unread'],rows=r['rows'],chat=r.get('chat',True)) for f,r in client.peers.items()}
+                peers['saved']=dict(name='',unread=0,rows=client.saved)
                 self.event.emit('snapshot',copy.deepcopy((peers,client.online,{k:len(v[0]) for k,v in client.downloads.items()})))
             except Exception as e:
                 reason=errors.get(str(e),str(e) if str(e) in i18n.table else ('network' if isinstance(e,OSError) else 'invalid'))
@@ -160,7 +178,7 @@ class App(QMainWindow):
     def __init__(self,root):
         super().__init__()
         self.root=root
-        self.setWindowTitle('SCP Messenger   /   Desktop 0.1')
+        self.setWindowTitle('SCP Messenger   /   Desktop 0.2')
         self.setWindowIcon(QIcon(logo(128)))
         self.resize(1060,730)
         self.setMinimumSize(780,570)
@@ -173,6 +191,8 @@ class App(QMainWindow):
         self.tray.messageClicked.connect(self.raise_window)
         self.timer=QTimer(self)
         self.timer.timeout.connect(self.refresh)
+        self.call=None
+        self.timer.timeout.connect(self.clean_call)
         self.timer.start(1000)
         self.login()
     def raise_window(self):
@@ -180,6 +200,7 @@ class App(QMainWindow):
         self.raise_()
         self.activateWindow()
     def login(self):
+        if self.call:self.call.close();self.call=None
         self.active=False
         self.data={}
         self.pending=None
@@ -255,6 +276,7 @@ class App(QMainWindow):
         self.active=True
         self.me=name
         self.fp=fp
+        self.limit=250
         self.peer='saved'
         self.last=None
         self.lastlist=None
@@ -289,6 +311,7 @@ class App(QMainWindow):
         self.contacts.itemClicked.connect(lambda w:self.select(w.data(Qt.UserRole)))
         self.contacts.itemActivated.connect(lambda w:self.select(w.data(Qt.UserRole)))
         v.addWidget(self.contacts,1)
+        v.addWidget(button(t('link'),self.pair))
         v.addWidget(button(t('import'),self.archive))
         self.state=label(t('busy'),'note')
         v.addWidget(self.state)
@@ -309,6 +332,8 @@ class App(QMainWindow):
         hdr.addWidget(self.find)
         self.keybtn=button('ID',lambda:self.fingerprint(self.peer))
         hdr.addWidget(self.keybtn)
+        self.callbtn=button(t('call'),lambda:self.start_call(self.peer))
+        hdr.addWidget(self.callbtn)
         right.addLayout(hdr)
         self.scroll=QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -325,6 +350,39 @@ class App(QMainWindow):
         QShortcut(QKeySequence.Find,page,activated=self.find.setFocus)
         QShortcut(QKeySequence('Ctrl+N'),page,activated=self.search.setFocus)
         self.input.setFocus()
+    def pair(self):
+        name,ok=QInputDialog.getText(self,t('link'),f'@{self.me}   ·   {self.fp[:16]}\n'+t('steps'))
+        if ok and name.strip():self.command('pair',name.strip())
+    def start_call(self,peer,offer=None):
+        if self.call:
+            if offer:self.command('signal',peer,dict(event='end',call=offer['call']))
+            else:webbrowser.open(self.call.url)
+            return
+        token=offer['call'] if offer else uid()
+        self.call=Call(peer,token,lambda fp,p:self.command('signal',fp,p),offer,i18n.index)
+        self.command('ice',peer,token)
+        QTimer.singleShot(1700,lambda:self.launch_call(token))
+    def launch_call(self,token):
+        if self.call and self.call.token==token and not self.call.started:
+            self.call.started=True
+            if not webbrowser.open(self.call.url):QMessageBox.information(self,'SCP',self.call.url)
+    def clean_call(self):
+        if self.call and (self.call.closed or time.monotonic()-self.call.last>90):
+            self.call.close()
+            self.call=None
+            self.command('quiet')
+    def rtc(self,fp,p):
+        if self.call and self.call.peer==fp and self.call.token==p.get('call'):
+            if not self.call.inbox.full():self.call.inbox.put(p)
+        elif p['event']=='offer' and not p.get('direct') and not fp.startswith('m:'):
+            if not self.call and QMessageBox.question(self,t('call'),t('accept')+' @'+self.data.get(fp,{}).get('name',fp[:16]))==QMessageBox.Yes:
+                self.start_call(fp,p)
+            else:self.command('signal',fp,dict(event='end',call=p['call']))
+    def older(self):
+        self.limit+=250
+        self.last=None
+        self.refresh()
+        QTimer.singleShot(50,lambda:self.scroll.verticalScrollBar().setValue(0))
     def fingerprint(self,fp):
         QMessageBox.information(self,t('key'),fp[:32]+'\n'+fp[32:])
     def archive(self):
@@ -344,6 +402,7 @@ class App(QMainWindow):
             self.command('send',self.peer,body,None)
     def select(self,fp):
         self.drafts[self.peer]=self.input.text()
+        self.limit=250
         self.peer=fp
         self.input.setText(self.drafts.get(fp,''))
         self.input.setFocus()
@@ -361,6 +420,11 @@ class App(QMainWindow):
             self.language.setEnabled(True)
             self.error.setText(t(value))
         elif not self.active:return
+        elif event=='rtc':self.rtc(*value)
+        elif event=='ice':
+            if self.call and self.call.token==value[0]:
+                self.call.ice=value[1]
+                self.launch_call(value[0])
         elif event=='error':
             self.pending=None
             QMessageBox.warning(self,'SCP',t(value))
@@ -393,8 +457,13 @@ class App(QMainWindow):
         saved=self.peer=='saved'
         self.title.setText(t('saved') if saved else '@'+rows['name'])
         self.sub.setText(t('local' if saved else 'online' if self.peer in self.online else 'offline'))
-        self.attach.setVisible(not saved)
-        self.keybtn.setVisible(not saved)
+        mirror=self.peer.startswith('m:')
+        writable=rows.get('chat',True)
+        if mirror:self.sub.setText(t('mirror' if writable else 'view'))
+        self.input.setEnabled(writable)
+        self.callbtn.setVisible(not saved and writable and self.peer!='m:local-favorites')
+        self.attach.setVisible(not saved and not mirror)
+        self.keybtn.setVisible(not saved and not mirror)
         listing=[(f,self.data[f]['unread'],f in self.online) for f in ['saved']+[x for x in self.data if x!='saved']]
         if listing!=self.lastlist:
             self.contacts.clear()
@@ -420,7 +489,8 @@ class App(QMainWindow):
             note.setAlignment(Qt.AlignCenter)
             v.addWidget(note)
             v.addStretch()
-        if len(records)==500:v.addWidget(label(t('history'),'note'))
+        if len(records)>self.limit:v.addWidget(button(t('older'),self.older))
+        records=records[-self.limit:]
         for r in records:
             row=layout(h=True)
             mine=r['mine']

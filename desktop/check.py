@@ -36,6 +36,22 @@ with tempfile.TemporaryDirectory() as d:
         a.tick()
         b.tick()
     assert row['ready'] and decode(b.v.get('received/'+a.fp+row['id']))==path.read_bytes()
+    token=uid()
+    a.signal(b.fp,dict(event='offer',call=token,sdp='v=0'))
+    b.tick()
+    assert b.events.pop()[1]['call']==token
+    a.pair('pc_two')
+    note=dict(id=uid(),peer='f'*64,name='friend',mine=False,time=now(),body='test',chat=True)
+    page=b.bridge('page',after=0,next=7,more=False,rows=[note])
+    a.receive_rtc('0'*64,page)
+    assert 'cursor' not in a.state
+    b.send(a.fp,uid(),page)
+    a.tick()
+    a.receive_rtc(b.fp,page)
+    key='m:'+note['peer']
+    assert len(a.peers[key]['rows'])==1 and a.state['cursor']==7
+    a.queue(key,'reply')
+    assert list(a.out.values())[-1][1]['peer']==note['peer']
     salt=os.urandom(32)
     aes=AESGCM(hashlib.pbkdf2_hmac('sha256',pwd.encode(),salt,600000,32))
     with path.open('wb') as f:

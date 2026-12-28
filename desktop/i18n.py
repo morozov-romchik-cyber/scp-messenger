@@ -1,7 +1,14 @@
 from PySide6.QtCore import QLocale
 languages=['Русский','English','简体中文','Deutsch','Français','Español']
 index={'ru':0,'zh':2,'de':3,'fr':4,'es':5}.get(QLocale.system().name()[:2],1)
-rows="""login|Войти|Sign in|登录|Anmelden|Connexion|Entrar
+rows="""link|Связать с Android|Link Android|关联安卓|Android koppeln|Associer Android|Vincular Android
+steps|На телефоне откройте профиль → SCP Desktop. Подтвердите имя и код выше. Здесь введите сетевое имя телефона.|On Android open Profile → SCP Desktop. Confirm the name and code above. Enter your phone username here.|在手机个人资料 → SCP Desktop 确认上方名称和指纹。在这里输入手机账号。|Im Android-Profil unter SCP Desktop Name und Code bestätigen. Hier den Nutzernamen des Handys eingeben.|Sur Android confirmez le nom et le code sous Profil → SCP Desktop. Ici indiquez le pseudo du téléphone.|En Perfil → SCP Desktop confirma el nombre y código. Escribe aquí el usuario del móvil.
+call|Звонок|Call|通话|Anruf|Appel|Llamar
+accept|Принять звонок от|Answer call from|接听来电|Anruf annehmen von|Accepter l’appel de|Aceptar llamada de
+older|Показать ещё|Show earlier|更早的消息|Ältere anzeigen|Voir plus|Ver anteriores
+mirror|Через Android|Via Android|通过安卓|Über Android|Via Android|Vía Android
+view|Только просмотр|Read only|只读|Nur lesen|Lecture seule|Solo lectura
+login|Войти|Sign in|登录|Anmelden|Connexion|Entrar
 new|Создать профиль|Create profile|创建账号|Profil erstellen|Créer un profil|Crear perfil
 info|Для ПК нужен новый сетевой ник. Пароль открывает профиль только на этом компьютере.|Use a new network name for this PC. Your password unlocks this profile only on this computer.|电脑需要新的用户名。密码仅用于解锁本机账号。|Für diesen PC ist ein neuer Nutzername nötig. Das Passwort gilt nur auf diesem Gerät.|Choisissez un nouveau pseudo pour ce PC. Le mot de passe ouvre ce profil sur cet ordinateur uniquement.|Elige otro nombre para el PC. La contraseña solo abre el perfil en este equipo.
 name|Ник · 3–32 символа A–Z, 0–9, _|Username · 3–32 letters A–Z, 0–9, _|用户名 · 3–32 位 A–Z、0–9、_|Name · 3–32 Zeichen A–Z, 0–9, _|Pseudo · 3 à 32 caractères A–Z, 0–9, _|Usuario · 3–32 caracteres A–Z, 0–9, _

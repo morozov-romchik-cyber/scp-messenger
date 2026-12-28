@@ -24,7 +24,7 @@ def username(s):
     require(re.fullmatch('[a-z0-9_]{3,32}',s),'name')
     return s
 def request(path,obj=None):
-    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.1'})
+    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.2'})
     try:
         with urllib.request.urlopen(req,timeout=10) as r:
             return json.loads(r.read(262145))
@@ -118,6 +118,8 @@ class Client:
         self.fp=digest(public(self.sign))
         self.peers=self.state['peers']
         self.out=self.state['out']
+        self.events=[]
+        self.next_page=0
         self.saved=self.v.saved()
     def save(self):
         with self.v.db:self.v.put('state',self.state)
@@ -159,9 +161,53 @@ class Client:
             require(isinstance(k,rsa.RSAPublicKey) and k.key_size==2048)
             self.keys[fp]=k
         self.relay('send',fp,mid,encrypt(self.keys[fp],self.fp,fp,mid,payload))
+    def pair(self,name):
+        phone=self.add(name)
+        require(self.state.get('phone',phone)==phone,'changed')
+        self.state['phone']=phone
+        self.next_page=0
+        self.save()
+    def bridge(self,op,**kw):
+        return dict(kind='rtc',event='desktop112',time=now(),op=op,**kw)
+    def signal(self,fp,p):
+        require(fp in self.peers and p.get('event') in ('offer','answer','ice','end','screen995'))
+        p.update(kind='rtc',time=now(),video=True,share995=True,direct=False)
+        if fp.startswith('m:'):
+            p=self.bridge('signal',peer=fp[2:],msg=p)
+            fp=self.state['phone']
+        self.send(fp,uid(),p)
+    def receive_rtc(self,fp,p):
+        if abs(now()-p.get('time',0))>60000:return
+        if p.get('event')=='desktop112':
+            if fp!=self.state.get('phone'):return
+            if p.get('op')=='page' and p['after']==self.state.get('cursor',0):
+                for row in p['rows']:
+                    key='m:'+row['peer']
+                    name='☎ '+str(row['name'])[:64]
+                    r=self.peers.setdefault(key,dict(name=name,unread=0,rows=[]))
+                    r.update(chat=row['chat'],name=name)
+                    if any(m['id']==row['id'] for m in r['rows'][-100:]):continue
+                    r['rows'].append({k:row[k] for k in ('id','body','mine','time')})
+                    if not row['mine'] and self.state.get('caught'):r['unread']+=1
+                self.state['cursor']=p['next']
+                self.next_page=0 if p['more'] else now()+8000
+                if not p['more']:self.state['caught']=True
+                self.save()
+            elif p.get('op')=='sent':
+                self.next_page=0
+            elif p.get('op')=='signal':
+                self.receive_rtc('m:'+p['peer'],p['msg'])
+            return
+        if fp in self.peers and p.get('event') in ('offer','answer','ice','screen995','end','busy','decline') and isinstance(p.get('sdp',''),str):
+            self.events.append((fp,p))
     def queue(self,fp,body,path=None):
         require(bool(body.strip()) and len(body.encode())<=16384,'length')
         mid=uid()
+        if fp.startswith('m:'):
+            require(not path and self.peers[fp].get('chat'))
+            self.out[mid]=[self.state['phone'],self.bridge('text',peer=fp[2:],body=body)]
+            self.save()
+            return
         if fp=='saved':
             row=dict(body=body,time=now(),mine=True)
             with self.v.db:self.v.put('archive/'+mid,row)
@@ -191,6 +237,7 @@ class Client:
             require(kind in ('text','offer','voice'))
             self.add(item['username'],fp)
         peer=self.peers[fp]
+        if kind=='rtc':return self.receive_rtc(fp,p)
         if kind=='receipt':
             row=self.row(fp,p['target'],True)
             if row:row['status']='✓✓'
@@ -254,6 +301,7 @@ class Client:
                 break
             self.relay('ack',item['sender'],item['id'])
         for mid,(fp,p) in list(self.out.items())[:5]:
+            if p.get('event')=='desktop112':p['time']=now()
             try:self.send(fp,mid,p)
             except ValueError as exc:
                 if str(exc) in ('key_unavailable','blocked','removed','recipient_unavailable'):
@@ -268,3 +316,7 @@ class Client:
             if now()-last>15000:
                 self.send(key[0],uid(),dict(kind='pull',target=key[1],offset=len(buf)))
                 self.downloads[key]=(buf,now())
+
+        if self.state.get('phone') and now()>=self.next_page:
+            self.next_page=now()+16000
+            self.send(self.state['phone'],uid(),self.bridge('page',after=self.state.get('cursor',0)))
