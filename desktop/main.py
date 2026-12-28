@@ -1,0 +1,478 @@
+import os,sys,copy,queue,tempfile,traceback
+from pathlib import Path
+from datetime import datetime
+import i18n
+from i18n import t
+from core import Client,decode,now,username
+from PySide6.QtWidgets import *
+from PySide6.QtGui import QIcon,QPainter,QColor,QPixmap,QPen,QFont,QShortcut,QKeySequence
+from PySide6.QtCore import Qt,QThread,Signal,QStandardPaths,QLockFile,QTimer,QSettings
+
+CSS="""
+QWidget{background:#0d1014;color:#edf3f7;font-size:14px}
+QLabel{background:transparent}
+#panel,#sidebar{background:#151a20;border:1px solid #29313a;border-radius:16px}
+#side{background:#14191f;border-right:1px solid #283139}
+#heading{font-size:23px;font-weight:700}
+#code{color:#8ee4d0;font-weight:600;letter-spacing:2px;font-size:12px}
+#note{color:#a7b5c3;font-size:13px}
+#error{color:#ffac98}
+QLineEdit,QComboBox{background:#0b0e12;border:1px solid #35404b;border-radius:9px;padding:11px;selection-background-color:#37635d}
+QLineEdit:focus,QComboBox:focus{border-color:#84decb}
+QPushButton{background:#242d37;border:1px solid #33404d;border-radius:9px;padding:10px 14px;font-weight:600}
+QPushButton:hover{background:#31404d}
+QPushButton:pressed{background:#47616b}
+QPushButton:disabled{color:#82919c}
+#accent{background:#9bead6;color:#0b2623;border:none}
+#accent:hover{background:#bafeea}
+QListWidget{background:transparent;border:0;outline:0;font-size:15px}
+QListWidget::item{border-radius:8px;padding:13px 10px;margin-bottom:3px}
+QListWidget::item:hover{background:#202932}
+QListWidget::item:selected{background:#213c3d;color:#a6f1e0}
+QScrollArea{border:0}
+QScrollBar:vertical{background:transparent;width:8px}
+QScrollBar::handle:vertical{background:#3a4651;min-height:24px;border-radius:4px}
+QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}
+#incoming,#mine{background:#1b222c;border-radius:13px}
+#mine{background:#1b3d3b}
+#body{font-size:15px}
+"""
+def label(text='',style=''):
+    w=QLabel()
+    w.setTextFormat(Qt.PlainText)
+    w.setText(text)
+    w.setObjectName(style)
+    return w
+
+def button(text,slot,style=''):
+    b=QPushButton(text)
+    b.setObjectName(style)
+    b.clicked.connect(lambda:slot())
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+def field(hint,secret=False):
+    w=QLineEdit()
+    w.setPlaceholderText(hint)
+    if secret:w.setEchoMode(QLineEdit.Password)
+    return w
+
+def layout(parent=None,h=False,pad=0):
+    v=(QHBoxLayout if h else QVBoxLayout)(parent)
+    v.setContentsMargins(pad,pad,pad,pad)
+    v.setSpacing(10)
+    return v
+
+def logo(size):
+    pic=QPixmap(128,128)
+    pic.fill(Qt.transparent)
+    p=QPainter(pic)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor('#1b3534'))
+    p.drawRoundedRect(0,0,128,128,30,30)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor('#a1efdb'),5))
+    p.translate(64,64)
+    p.drawEllipse(-33,-33,66,66)
+    for i in range(3):
+        p.drawArc(-48,-48,96,96,43*16,94*16)
+        p.drawLine(0,-48,0,-12)
+        for x in [-9,9]:p.drawLine(x,-22,0,-12)
+        p.rotate(120)
+    p.end()
+    return pic.scaled(size,size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+
+errors={'not_found':'contact','username_taken':'taken','reserved_username':'taken','exists':'taken','blocked':'denied','removed':'denied','ended_session':'denied','size':'file','password':'pass'}
+class Worker(QThread):
+    event=Signal(str,object)
+    def __init__(self,root):
+        super().__init__()
+        self.root=root
+        self.commands=queue.Queue()
+    def submit(self,*args):self.commands.put(args)
+    def run(self):
+        client=None
+        poll=0
+        while not self.isInterruptionRequested():
+            try: op,*args=self.commands.get(timeout=.25)
+            except queue.Empty:
+                if not client or now()<poll:continue
+                op='sync'
+            try:
+                if op=='login':
+                    name,pwd,create=args
+                    client=Client(self.root,name,pwd,create)
+                    if create:
+                        try:client.connect()
+                        except ValueError as exc:
+                            if str(exc) in ('username_taken','reserved_username') and not client.state['claimed']:
+                                client.v.db.close()
+                                client.path.unlink()
+                            raise
+                    self.event.emit('opened',(client.name,client.fp))
+                elif op=='logout':
+                    if client:client.v.db.close()
+                    client=None
+                    self.event.emit('closed',None)
+                    continue
+                elif not client:continue
+                elif op=='sync':
+                    client.tick()
+                    self.event.emit('status','online')
+                elif op=='add':
+                    target=client.add(args[0])
+                    self.event.emit('select',target)
+                elif op=='read':
+                    if args[0] in client.peers:
+                        client.peers[args[0]]['unread']=0
+                        client.save()
+                elif op=='send':
+                    client.queue(*args)
+                    self.event.emit('sent',args[:2])
+                elif op=='archive':
+                    client.v.archive(*args)
+                    client.saved=client.v.saved()
+                    self.event.emit('select','saved')
+                elif op=='download':client.download(*args)
+                elif op=='save':
+                    fp,mid,path=args
+                    data=decode(client.v.get('received/'+fp+mid))
+                    Path(path).write_bytes(data)
+                if op=='sync':poll=now()+(2600 if not client.downloads else 350)
+                elif op in ('login','send','download'):poll=0
+                peers={f:dict(name=r['name'],unread=r['unread'],rows=r['rows'][-500:]) for f,r in client.peers.items()}
+                peers['saved']=dict(name='',unread=0,rows=client.saved[-500:])
+                self.event.emit('snapshot',copy.deepcopy((peers,client.online,{k:len(v[0]) for k,v in client.downloads.items()})))
+            except Exception as e:
+                reason=errors.get(str(e),str(e) if str(e) in i18n.table else ('network' if isinstance(e,OSError) else 'invalid'))
+                if op=='login':
+                    if client:client.v.db.close()
+                    client=None
+                    self.event.emit('failed',reason)
+                elif op=='sync':
+                    poll=now()+12000
+                    self.event.emit('status',reason)
+                else:self.event.emit('error',reason)
+        if client:client.v.db.close()
+
+class App(QMainWindow):
+    def __init__(self,root):
+        super().__init__()
+        self.root=root
+        self.setWindowTitle('SCP Messenger   /   Desktop 0.1')
+        self.setWindowIcon(QIcon(logo(128)))
+        self.resize(1060,730)
+        self.setMinimumSize(780,570)
+        self.worker=Worker(root)
+        self.worker.event.connect(self.receive)
+        self.worker.start()
+        self.command=self.worker.submit
+        self.tray=QSystemTrayIcon(self.windowIcon(),self)
+        if QSystemTrayIcon.isSystemTrayAvailable():self.tray.show()
+        self.tray.messageClicked.connect(self.raise_window)
+        self.timer=QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1000)
+        self.login()
+    def raise_window(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+    def login(self):
+        self.active=False
+        self.data={}
+        self.pending=None
+        profiles=sorted(p.stem for p in self.root.glob('*.sqlite'))
+        page=QWidget()
+        self.setCentralWidget(page)
+        outer=layout(page)
+        panel=QFrame()
+        panel.setObjectName('panel')
+        panel.setFixedWidth(426)
+        outer.addWidget(panel,0,Qt.AlignCenter)
+        v=layout(panel,pad=26)
+        line=layout(h=True)
+        mark=label()
+        mark.setPixmap(logo(50))
+        line.addWidget(mark)
+        line.addWidget(label('SCP  /  DESKTOP','code'))
+        line.addStretch()
+        lang=QComboBox()
+        lang.addItems(i18n.languages)
+        lang.setCurrentIndex(i18n.index)
+        def language(n):
+            i18n.index=n
+            QSettings().setValue('language',n)
+            self.login()
+        lang.currentIndexChanged.connect(language)
+        line.addWidget(lang)
+        v.addLayout(line)
+        title=label('SCP Messenger','heading')
+        v.addWidget(title)
+        info=label(t('info'),'note')
+        info.setWordWrap(True)
+        v.addWidget(info)
+        names=QComboBox()
+        names.addItems(profiles)
+        v.addWidget(names)
+        name=field(t('name'))
+        pwd=field(t('pass'),True)
+        repeat=field(t('repeat'),True)
+        for w in [name,pwd,repeat]:v.addWidget(w)
+        self.error=label('','error')
+        self.error.setWordWrap(True)
+        v.addWidget(self.error)
+        def change():
+            self.creating=not self.creating
+            for w in [name,repeat,info]:w.setVisible(self.creating)
+            names.setVisible(not self.creating)
+            self.submit.setText(t('new' if self.creating else 'login'))
+            self.toggle.setText(t('login' if self.creating else 'new'))
+            self.toggle.setVisible(bool(profiles))
+            self.error.clear()
+            pwd.clear()
+            repeat.clear()
+            (name if self.creating else pwd).setFocus()
+        def submit():
+            if not self.submit.isEnabled():return
+            if self.creating and pwd.text()!=repeat.text():return self.error.setText(t('wrong'))
+            self.submit.setEnabled(False)
+            self.toggle.setEnabled(False)
+            self.language.setEnabled(False)
+            self.error.setText(t('busy'))
+            self.command('login',name.text() if self.creating else names.currentText(),pwd.text(),self.creating)
+        self.language=lang
+        self.submit=button('',submit,'accent')
+        self.toggle=button('',change)
+        v.addWidget(self.submit)
+        v.addWidget(self.toggle)
+        self.creating=bool(profiles)
+        change()
+        pwd.returnPressed.connect(submit)
+        repeat.returnPressed.connect(submit)
+    def opened(self,name,fp):
+        self.active=True
+        self.me=name
+        self.fp=fp
+        self.peer='saved'
+        self.last=None
+        self.lastlist=None
+        self.online=set()
+        self.transfers={}
+        self.drafts={}
+        self.data={}
+        page=QWidget()
+        self.setCentralWidget(page)
+        outer=layout(page,True)
+        outer.setSpacing(0)
+        left=QFrame()
+        left.setObjectName('side')
+        left.setFixedWidth(290)
+        outer.addWidget(left)
+        v=layout(left,pad=16)
+        top=layout(h=True)
+        mark=label()
+        mark.setPixmap(logo(42))
+        top.addWidget(mark)
+        top.addWidget(label('SCP  /  MESSENGER','code'),1)
+        v.addLayout(top)
+        v.addSpacing(15)
+        v.addWidget(label(t('chats'),'heading'))
+        line=layout(h=True)
+        self.search=field(t('search'))
+        self.search.returnPressed.connect(self.add)
+        line.addWidget(self.search,1)
+        line.addWidget(button('+',self.add,'accent'))
+        v.addLayout(line)
+        self.contacts=QListWidget()
+        self.contacts.itemClicked.connect(lambda w:self.select(w.data(Qt.UserRole)))
+        self.contacts.itemActivated.connect(lambda w:self.select(w.data(Qt.UserRole)))
+        v.addWidget(self.contacts,1)
+        v.addWidget(button(t('import'),self.archive))
+        self.state=label(t('busy'),'note')
+        v.addWidget(self.state)
+        v.addWidget(button('@'+name,lambda:self.fingerprint(fp)))
+        v.addWidget(button(t('logout'),lambda:self.command('logout')))
+        right=layout(pad=18)
+        outer.addLayout(right,1)
+        self.title=label(t('saved'),'heading')
+        self.sub=label(t('local'),'note')
+        hdr=layout(h=True)
+        names=layout()
+        names.addWidget(self.title)
+        names.addWidget(self.sub)
+        hdr.addLayout(names,1)
+        self.find=field(t('find'))
+        self.find.setMaximumWidth(195)
+        self.find.textChanged.connect(self.refresh)
+        hdr.addWidget(self.find)
+        self.keybtn=button('ID',lambda:self.fingerprint(self.peer))
+        hdr.addWidget(self.keybtn)
+        right.addLayout(hdr)
+        self.scroll=QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        right.addWidget(self.scroll,1)
+        compose=layout(h=True)
+        self.attach=button('＋',self.file)
+        self.attach.setToolTip(t('file'))
+        compose.addWidget(self.attach)
+        self.input=field(t('write'))
+        self.input.returnPressed.connect(self.send)
+        compose.addWidget(self.input,1)
+        compose.addWidget(button(t('send'),self.send,'accent'))
+        right.addLayout(compose)
+        QShortcut(QKeySequence.Find,page,activated=self.find.setFocus)
+        QShortcut(QKeySequence('Ctrl+N'),page,activated=self.search.setFocus)
+        self.input.setFocus()
+    def fingerprint(self,fp):
+        QMessageBox.information(self,t('key'),fp[:32]+'\n'+fp[32:])
+    def archive(self):
+        file=QFileDialog.getOpenFileName(self,t('import'),'','SCP (*.scp)')[0]
+        if file:
+            pwd,ok=QInputDialog.getText(self,t('import'),t('archive'),QLineEdit.Password)
+            if ok:self.command('archive',file,pwd)
+    def add(self):
+        if self.search.text().strip():self.command('add',self.search.text())
+    def file(self):
+        path=QFileDialog.getOpenFileName(self,t('file'))[0]
+        if path:self.command('send',self.peer,Path(path).name,path)
+    def send(self):
+        body=self.input.text().strip()
+        if body and not self.pending:
+            self.pending=(self.peer,body)
+            self.command('send',self.peer,body,None)
+    def select(self,fp):
+        self.drafts[self.peer]=self.input.text()
+        self.peer=fp
+        self.input.setText(self.drafts.get(fp,''))
+        self.input.setFocus()
+        self.last=None
+        self.lastlist=None
+        self.find.clear()
+        if fp!='saved':self.command('read',fp)
+        self.refresh()
+    def receive(self,event,value):
+        if event=='opened':self.opened(*value)
+        elif event=='closed':self.login()
+        elif event=='failed':
+            self.submit.setEnabled(True)
+            self.toggle.setEnabled(True)
+            self.language.setEnabled(True)
+            self.error.setText(t(value))
+        elif not self.active:return
+        elif event=='error':
+            self.pending=None
+            QMessageBox.warning(self,'SCP',t(value))
+        elif event=='status':
+            self.state.setText(('●  ' if value=='online' else '○  ')+t(value))
+        elif event=='sent':
+            if value==self.pending:
+                self.pending=None
+                if self.peer==value[0] and self.input.text().strip()==value[1]:self.input.clear()
+                if self.drafts.get(value[0],'').strip()==value[1]:self.drafts.pop(value[0])
+        elif event=='select':
+            self.search.clear()
+            self.select(value)
+        elif event=='snapshot':
+            old=self.data
+            self.data,self.online,self.transfers=value
+            for fp,r in self.data.items():
+                if r['unread'] and self.peer==fp and self.isActiveWindow():self.command('read',fp)
+                elif old and r['unread']>old.get(fp,{}).get('unread',0):
+                    self.tray.showMessage('SCP Messenger','@'+r['name'])
+            self.refresh()
+    def download(self,r):
+        if not r.get('ready'):return self.command('download',self.peer,r['id'])
+        safe=re.sub(r'[^\w. -]','_',r['body'])[:120].strip(' .') or 'file'
+        dest=QFileDialog.getSaveFileName(self,t('save'),safe)[0]
+        if dest:self.command('save',self.peer,r['id'],dest)
+    def refresh(self):
+        if not self.active or self.peer not in self.data:return
+        rows=self.data[self.peer]
+        saved=self.peer=='saved'
+        self.title.setText(t('saved') if saved else '@'+rows['name'])
+        self.sub.setText(t('local' if saved else 'online' if self.peer in self.online else 'offline'))
+        self.attach.setVisible(not saved)
+        self.keybtn.setVisible(not saved)
+        listing=[(f,self.data[f]['unread'],f in self.online) for f in ['saved']+[x for x in self.data if x!='saved']]
+        if listing!=self.lastlist:
+            self.contacts.clear()
+            for f,count,on in listing:
+                text='★   '+t('saved') if f=='saved' else ('●   ' if on else '○   ')+'@'+self.data[f]['name']
+                item=QListWidgetItem(text+(f'   • {count}' if count else ''))
+                item.setData(Qt.UserRole,f)
+                self.contacts.addItem(item)
+                if f==self.peer:self.contacts.setCurrentItem(item)
+            self.lastlist=listing
+        q=self.find.text().casefold()
+        records=[r for r in rows['rows'] if (not r.get('expiry') or r['expiry']>now()) and q in r['body'].casefold()]
+        signature=(records,self.transfers)
+        if self.last==signature:return
+        bar=self.scroll.verticalScrollBar()
+        keep=bar.value() if self.last and bar.maximum()-bar.value()>30 else None
+        self.last=signature
+        area=QWidget()
+        v=layout(area,pad=8)
+        v.addStretch()
+        if not records:
+            note=label(t('empty'),'note')
+            note.setAlignment(Qt.AlignCenter)
+            v.addWidget(note)
+            v.addStretch()
+        if len(records)==500:v.addWidget(label(t('history'),'note'))
+        for r in records:
+            row=layout(h=True)
+            mine=r['mine']
+            if mine:row.addStretch()
+            bubble=QFrame()
+            bubble.setObjectName('mine' if mine else 'incoming')
+            bubble.setMaximumWidth(max(300,int((self.width()-360)*.78)))
+            stack=layout(bubble,pad=12)
+            bubble.setMinimumWidth(min(360,max(142,self.fontMetrics().horizontalAdvance(r["body"][:72])+38)))
+            body=label(r['body']+('\n'+r['caption'] if r.get('caption') else ''),'body')
+            body.setWordWrap(True)
+            body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            if r.get('hidden'):
+                body.hide()
+                stack.addWidget(button(t('show'),body.show))
+            stack.addWidget(body)
+            if r.get('file'):
+                stack.addWidget(label('%.2f MiB'%(r['size']/1048576),'note'))
+                if not mine:
+                    progress=self.transfers.get((self.peer,r['id']))
+                    if progress is None:stack.addWidget(button(t('save' if r.get('ready') else 'get'),lambda r=r:self.download(r)))
+                    else:stack.addWidget(label(str(round(progress*100/max(r['size'],1)))+'%'))
+            try:stamp=datetime.fromtimestamp(r['time']/1000).strftime('%d.%m   %H:%M')
+            except Exception:stamp='—'
+            stack.addWidget(label(stamp+'   '+r.get('status',''),'note'))
+            row.addWidget(bubble)
+            if not mine:row.addStretch()
+            v.addLayout(row)
+        self.scroll.setWidget(area)
+        QTimer.singleShot(0,lambda:bar.setValue(keep if keep is not None else bar.maximum()) if self.active else None)
+    def closeEvent(self,event):
+        self.worker.requestInterruption()
+        if self.worker.isRunning():
+            event.ignore()
+            self.hide()
+            QTimer.singleShot(100,self.close)
+        else:
+            event.accept()
+            QApplication.instance().quit()
+
+if __name__=='__main__':
+    app=QApplication(sys.argv)
+    app.setApplicationName('SCP Desktop')
+    app.setOrganizationName('SCP Messenger')
+    app.setStyle('Fusion')
+    app.setStyleSheet(CSS)
+    i18n.index=int(QSettings().value('language',i18n.index))
+    root=Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    root.mkdir(exist_ok=True,parents=True)
+    lock=QLockFile(str(root/'instance.lock'))
+    if not lock.tryLock(100):sys.exit(1)
+    win=App(root)
+    win.show()
+    if '--smoke' in sys.argv:QTimer.singleShot(350,win.close)
+    sys.exit(app.exec())

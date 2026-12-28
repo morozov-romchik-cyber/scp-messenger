@@ -1,0 +1,39 @@
+from PySide6.QtCore import QLocale
+languages=['Русский','English','简体中文','Deutsch','Français','Español']
+index={'ru':0,'zh':2,'de':3,'fr':4,'es':5}.get(QLocale.system().name()[:2],1)
+rows="""login|Войти|Sign in|登录|Anmelden|Connexion|Entrar
+new|Создать профиль|Create profile|创建账号|Profil erstellen|Créer un profil|Crear perfil
+info|Для ПК нужен новый сетевой ник. Пароль открывает профиль только на этом компьютере.|Use a new network name for this PC. Your password unlocks this profile only on this computer.|电脑需要新的用户名。密码仅用于解锁本机账号。|Für diesen PC ist ein neuer Nutzername nötig. Das Passwort gilt nur auf diesem Gerät.|Choisissez un nouveau pseudo pour ce PC. Le mot de passe ouvre ce profil sur cet ordinateur uniquement.|Elige otro nombre para el PC. La contraseña solo abre el perfil en este equipo.
+name|Ник · 3–32 символа A–Z, 0–9, _|Username · 3–32 letters A–Z, 0–9, _|用户名 · 3–32 位 A–Z、0–9、_|Name · 3–32 Zeichen A–Z, 0–9, _|Pseudo · 3 à 32 caractères A–Z, 0–9, _|Usuario · 3–32 caracteres A–Z, 0–9, _
+pass|Пароль · от 10 символов|Password · 10+ characters|密码 · 至少10位|Passwort · ab 10 Zeichen|Mot de passe · 10 caractères min.|Contraseña · mínimo 10 caracteres
+repeat|Повтори пароль|Confirm password|确认密码|Passwort bestätigen|Confirmer le mot de passe|Confirmar contraseña
+wrong|Проверь пароль|Check your password|请检查密码|Passwort prüfen|Vérifiez le mot de passe|Revisa la contraseña
+taken|Имя занято или зарезервировано|Username taken or reserved|用户名已被使用或保留|Name vergeben oder reserviert|Pseudo pris ou réservé|Nombre ocupado o reservado
+network|Нет связи. Повторим автоматически.|Offline. Retrying automatically.|离线，正在重试。|Offline. Automatischer Neuversuch.|Hors ligne. Nouvelle tentative automatique.|Sin conexión. Reintentando.
+invalid|Операция не выполнена|Operation failed|操作失败|Vorgang fehlgeschlagen|Échec de l’opération|Error en la operación
+denied|Доступ закрыт сервером|Access denied by server|服务器拒绝访问|Zugriff vom Server verweigert|Accès refusé par le serveur|Acceso denegado por el servidor
+contact|Контакт не найден|Contact not found|未找到联系人|Kontakt nicht gefunden|Contact introuvable|Contacto no encontrado
+saved|Избранное|Saved messages|收藏|Gespeichert|Favoris|Guardados
+search|Найти по @нику|Find by @username|搜索用户名|Nach @Name suchen|Chercher par @pseudo|Buscar por @usuario
+local|Только на этом компьютере|Only on this computer|仅在此电脑上|Nur auf diesem Computer|Sur cet ordinateur uniquement|Solo en este equipo
+import|Импорт из Android|Import from Android|从安卓导入|Android-Import|Importer depuis Android|Importar desde Android
+archive|Пароль резервной копии|Backup password|备份密码|Backup-Passwort|Mot de passe de la sauvegarde|Contraseña de la copia
+online|В сети|Online|在线|Online|En ligne|En línea
+offline|Не в сети|Offline|离线|Offline|Hors ligne|Sin conexión
+logout|Сменить профиль|Switch profile|切换账号|Profil wechseln|Changer de profil|Cambiar perfil
+write|Сообщение…|Message…|消息…|Nachricht…|Message…|Mensaje…
+send|Отправить|Send|发送|Senden|Envoyer|Enviar
+file|Файл до 32 МиБ|File up to 32 MiB|文件最大32 MiB|Datei bis 32 MiB|Fichier de 32 Mio max.|Archivo hasta 32 MiB
+get|Скачать|Download|下载|Herunterladen|Télécharger|Descargar
+save|Сохранить|Save|保存|Speichern|Enregistrer|Guardar
+empty|Здесь пока нет сообщений|No messages yet|暂无消息|Noch keine Nachrichten|Aucun message|Sin mensajes
+show|Показать|Show|显示|Anzeigen|Afficher|Mostrar
+length|До 16 КиБ текста|Text up to 16 KiB|文本最多16 KiB|Text bis 16 KiB|Texte de 16 Kio max.|Texto hasta 16 KiB
+key|Отпечаток ключа|Key fingerprint|密钥指纹|Schlüsselfingerabdruck|Empreinte de la clé|Huella de la clave
+chats|Чаты|Chats|聊天|Chats|Discussions|Chats
+busy|Подключение…|Connecting…|连接中…|Verbinden…|Connexion…|Conectando…
+history|Последние 500 записей|Latest 500 entries|最近500条|Letzte 500 Einträge|500 dernières entrées|Últimas 500 entradas
+other|Этот тип сообщения пока не поддерживается|Unsupported message type|暂不支持此消息类型|Nachrichtentyp nicht unterstützt|Type de message non pris en charge|Tipo de mensaje no admitido
+find|Поиск в переписке|Search messages|搜索消息|Nachrichten durchsuchen|Rechercher des messages|Buscar mensajes"""
+table={s.split('|')[0]:s.split('|')[1:] for s in rows.splitlines()}
+def t(key):return table.get(key,table['invalid'])[index]
