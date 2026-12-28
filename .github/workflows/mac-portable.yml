@@ -37,6 +37,9 @@ jobs:
           echo "$EXPECTED  py.tgz" | sha256sum -c
           tar xf py.tgz -C SCP-Messenger
           grep -v pyinstaller desktop/requirements.txt > runtime.txt
+          if [[ "$CPU" == "x86_64" ]]; then
+            sed -i 's/cryptography==50.0.0/cryptography==48.0.1/' runtime.txt
+          fi
           cd SCP-Messenger
           site=python/lib/python3.12/site-packages
           python -m pip install --only-binary=:all: --platform "macosx_14_0_${CPU}" --python-version 3.12 --target "$site" --no-compile -r ../runtime.txt certifi
