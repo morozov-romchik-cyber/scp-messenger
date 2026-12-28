@@ -193,8 +193,38 @@ internal class InternetTransport(
         require(Signature.getInstance("SHA256withECDSA").apply{initVerify(public);update(canonical(b))}
             .verify(decoder.decode(b.getString("signature"))))
     }
-    private fun recipientKey(peer:String):java.security.PublicKey{
-        require(trust.list().any{it.id==peer})
+    private val pcCalls113=mutableMapOf<String,String>()
+    private fun linked113(owner:String):String?{
+        if(!store.unlocked113(owner) || trust.isBlocked(owner) || trust.list().none{it.id==owner})return null
+        val p=store.prefs113()
+        val pc=p.getString("allow113"+owner,"").orEmpty()
+        return pc.takeIf{it.length==64 && it==p.getString("pending113"+owner,"") && p.getLong("expires113"+owner,0L)>System.currentTimeMillis() && !trust.isBlocked(it)}
+    }
+    private fun pc113(owner:String,op:String,msg:JSONObject){
+        val pc=linked113(owner)?:return
+        val body=JSONObject().put("kind","rtc").put("event","mirror113").put("owner",owner).put("op",op).put("msg",msg).put("time",System.currentTimeMillis())
+        val id=UUID.randomUUID().toString()
+        val data=encrypt(pc,id,body,recipientKey(pc,owner))
+        check(request("send",pc,id,data).first==201)
+    }
+    private fun device113(sender:String,b:JSONObject){
+        val prefs=store.prefs113()
+        val pc=b.optString("pc")
+        val stamp=b.optLong("time")
+        val now=System.currentTimeMillis()
+        if(stamp !in (now-86400000L)..(now+30000L))return
+        if(b.optString("event")=="device113"){
+            if(stamp<=prefs.getLong("version113"+sender,0L) || (pc!="" && !pc.matches(Regex("[a-f0-9]{64}"))))return
+            prefs.edit().putLong("version113"+sender,stamp).putLong("expires113"+sender,stamp+86400000L)
+                .putString("pending113"+sender,pc).remove("allow113"+sender).apply()
+        }else if(pc.isNotEmpty() && pc==prefs.getString("desktop112","") && store.unlocked113(sender)){
+            val until=prefs.getLong("invite113"+sender,0L)
+            if(until>now && until==b.optLong("until"))sendEnvelope(pc,UUID.randomUUID().toString(),JSONObject()
+                .put("kind","rtc").put("event","desktop112").put("op","approved").put("peer",sender).put("until",until).put("time",now))
+        }
+    }
+    private fun recipientKey(peer:String,owner:String?=null):java.security.PublicKey{
+        require(trust.list().any{it.id==peer} || (owner!=null && linked113(owner)==peer))
         return keys[peer] ?: run {
             val (status,response)=request("get",peer)
             require(status==200){"Ключ собеседника ещё не доступен ("+response.optString("error",status.toString())+")"}
@@ -412,6 +442,25 @@ internal class InternetTransport(
         }
     }
     private fun process(sender:String,id:String,item:JSONObject,payload:JSONObject,direct:Boolean=false):Boolean {
+        if(!direct && payload.optString("kind")=="rtc" && payload.optString("event")=="fromPC113"){
+            val owner=payload.optString("owner")
+            if(linked113(owner)==sender){
+                val msg=payload.getJSONObject("msg")
+                if(payload.optString("op")=="text"){
+                    val text=msg.optString("body")
+                    if(text.isNotBlank() && text.toByteArray().size<=16384 && store.acceptsIncoming("text",text,true)){
+                        if(store.receiveText(LocalMessage(id,owner,text,false,System.currentTimeMillis(),"delivered")))
+                            pc113(owner,"received",JSONObject().put("id",id))
+                    }
+                }else if(msg.optString("event") in setOf("offer","end","screen995","ice")){
+                    val call=UUID.fromString(msg.getString("call")).toString()
+                    if(msg.optString("event")=="offer" && kotlin.math.abs(msg.optLong("time")-System.currentTimeMillis())<60000)pcCalls113[owner]=call
+                    if(pcCalls113[owner]==call)store.incomingCall(owner,msg.put("direct",false))
+                }
+            }
+            request("ack",sender,id)
+            return true
+        }
         val known = trust.list().any { it.id == sender }
         val incomingKind=payload.optString("kind")
         if(incomingKind in setOf("text","voice","clip","offer") && !store.acceptsIncoming(incomingKind,payload.optString("body"),known)){
@@ -433,8 +482,16 @@ internal class InternetTransport(
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
-            "rtc" -> if(payload.optString("event")=="desktop112"){
-                store.desktop112(sender,payload,id)?.let{sendEnvelope(sender,UUID.randomUUID().toString(),it)}
+            "rtc" -> if(payload.optString("event") in setOf("device113","approved113")){
+                device113(sender,payload)
+            }else if(payload.optString("event")=="desktop112"){
+                store.desktop112(sender,payload,id)?.let{reply->
+                    if(reply.optString("op")=="stats113"){
+                        val (code,stats)=request("staff",identity.fingerprint,data="stats")
+                        if(code==200)reply.put("stats",stats)
+                    }
+                    sendEnvelope(sender,UUID.randomUUID().toString(),reply)
+                }
                 historyChanged=payload.optString("op")=="text"
             }else store.incomingCall(sender,payload)
             "fanout" -> {
@@ -644,7 +701,11 @@ internal class InternetTransport(
         // Wake-ups from the composer flush immediately, without an extra poll.
         (LiveCall.next() ?: Sync258.next(accountId) ?: Radio257.next(accountId))?.let { packet ->
             if(!trust.isBlocked(packet.peer) && trust.list().any{it.id==packet.peer}) {
-                runCatching { sendEnvelope(packet.peer,UUID.randomUUID().toString(),packet.payload) }
+                runCatching {
+                    if(pcCalls113[packet.peer]==packet.payload.optString("call") && linked113(packet.peer)!=null)
+                        pc113(packet.peer,"signal",packet.payload)
+                    else sendEnvelope(packet.peer,UUID.randomUUID().toString(),packet.payload)
+                }
                     .onFailure { if(packet.payload.optString("event") !in setOf("radio257","sync258"))LiveCall.retry(packet) }
                 activeUntil=clock()+15000L
                 nextPoll=clock()
@@ -859,6 +920,9 @@ internal class InternetTransport(
                     body.put("kind","voice").put("audio",Base64.getUrlEncoder().encodeToString(out.toByteArray()))
                 }
                 sendEnvelope(peer.id,item.id,body)
+                if(item.kind=="text" && item.style6().until==0L && !item.style6().hidden && linked113(peer.id)!=null)
+                    runCatching{pc113(peer.id,"text",JSONObject().put("id",item.id).put("body",item.style6().text).put("time",item.createdAt))}
+                true
             }
             if(attempt.getOrDefault(false)) {
                 if (complete) peerStatuses = peerStatuses - peer.id

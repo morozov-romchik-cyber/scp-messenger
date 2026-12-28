@@ -2056,5 +2056,40 @@
   "PC-Zugriff erlauben",
   "Autoriser le PC",
   "Permitir acceso al PC"
+ ],
+ "Связь с Windows": [
+  "Windows link",
+  "连接 Windows",
+  "Windows-Verbindung",
+  "Connexion Windows",
+  "Enlace de Windows"
+ ],
+ "Синхронизация вложений до 32 МиБ и автономный доступ с согласия собеседника.": [
+  "Sync attachments up to 32 MiB and allow independent access with contact approval.",
+  "同步最大 32 MiB 的附件，对方同意后可独立访问。",
+  "Anhänge bis 32 MiB und unabhängiger Zugriff mit Zustimmung.",
+  "Pièces jointes de 32 Mio maximum et accès autonome avec accord.",
+  "Adjuntos de hasta 32 MiB y acceso independiente con permiso."
+ ],
+ "Отключить копирование": [
+  "Stop copying",
+  "停止复制",
+  "Kopieren beenden",
+  "Arrêter la copie",
+  "Detener copia"
+ ],
+ "Разрешить копирование новых сообщений на ПК друга до конца сеанса": [
+  "Copy new messages to your friend’s PC until the session ends",
+  "会话期间将新消息复制到好友电脑",
+  "Neue Nachrichten bis Sitzungsende auf den PC des Kontakts kopieren",
+  "Copier les nouveaux messages sur le PC du contact jusqu’à la fin de la session",
+  "Copiar mensajes nuevos al PC del contacto hasta el fin de sesión"
+ ],
+ "Автономный доступ на 24 часа": [
+  "Independent access for 24 hours",
+  "独立访问 24 小时",
+  "Unabhängiger Zugriff für 24 Stunden",
+  "Accès autonome pendant 24 h",
+  "Acceso independiente durante 24 horas"
  ]
 }

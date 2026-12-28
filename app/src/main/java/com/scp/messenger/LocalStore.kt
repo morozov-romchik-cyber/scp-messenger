@@ -116,6 +116,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     @Volatile private var pcRoute=""
     @Volatile private var pcUntil=0L
     private fun pcPacket(op:String)=JSONObject().put("kind","rtc").put("event","desktop112").put("time",System.currentTimeMillis()).put("op",op)
+    internal fun prefs113()=requireNotNull(privacy)
+    internal fun unlocked113(peer:String)=alertAccount?.let{!pinSet(app,it,"d-"+peer)}==true
     internal fun desktop112(sender:String,b:JSONObject,id:String):JSONObject?{
         val uid=alertAccount?:return null
         val trust=TrustedPeers(app,uid)
@@ -123,6 +125,23 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         if(RelaySession.current()?.uid!=uid || sender!=privacy?.getString("desktop112","") || trust.isBlocked(sender) || b.optLong("time") !in (now-60000)..(now+30000))return null
         val names=trust.list().associate{it.id to it.username}
         val op=b.getString("op")
+        if(op=="stats113")return pcPacket("stats113")
+        if(op=="attachment"){
+            val peer=b.getString("peer")
+            val key=b.getString("id")
+            val offset=b.getLong("offset")
+            val reply=pcPacket("attachment").put("id",key).put("peer",peer).put("offset",offset)
+            val m=message(peer,key)?:return reply
+            if(!unlocked113(peer) || m.kind!="file" || m.size !in 1L..33554432L || offset !in 0L until m.size || offset%VIDEO_BLOCK!=0L ||
+               m.style6().hidden || m.style6().until!=0L || m.markedAdult() || m.state !in setOf("pending","delivered","read","saved"))return reply
+            val bytes=runCatching{
+                if(canServe(m))serveRange(m,offset) else {
+                    val ref=blobOf(m)
+                    cipher.range(attachmentPath(ref.first),ref.first,ref.second,offset,minOf(VIDEO_BLOCK.toLong(),m.size-offset).toInt())
+                }
+            }.getOrNull()?:return reply
+            return reply.put("bytes",Base64.encodeToString(bytes,Base64.NO_WRAP))
+        }
         if(op=="page"){
             val after=b.getLong("after")
             val rows=org.json.JSONArray()
@@ -143,6 +162,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                         val row=JSONObject().put("id",m.id).put("peer",m.peer).put("name",roomsById[m.peer]?:names[m.peer]?:m.peer.take(16))
                             .put("chat",group==null && (m.peer=="local-favorites" || (m.peer in names && !trust.isBlocked(m.peer))))
                             .put("mine",m.outgoing).put("body",body).put("time",m.createdAt)
+                        if(m.kind=="file" && m.size in 1L..33554432L)
+                            row.put("file",true).put("size",m.size).put("body",m.body).put("caption",style.text)
                         bytes+=row.toString().toByteArray().size
                         if(bytes>88000 && rows.length()>0)break
                         rows.put(row)
@@ -155,6 +176,13 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         val target=b.getString("peer")
         require(target!=sender && (target in names || target=="local-favorites") && !trust.isBlocked(target) && !pinSet(app,uid,"d-"+target))
+        if(op=="copy"){
+            val text=b.getString("body")
+            val key=UUID.fromString(b.getString("id")).toString()
+            if(text.isNotBlank() && text.toByteArray().size<=16384 && message(target,key)==null)
+                insert(LocalMessage(key,target,text,true,now,"delivered"))
+            return pcPacket("sent").put("id",key)
+        }
         if(op=="text"){
             val text=b.getString("body")
             require(text.isNotBlank() && text.toByteArray().size<=16384)

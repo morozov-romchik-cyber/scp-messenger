@@ -142,10 +142,42 @@ internal object Sync258{
     var error by remember(uid){mutableStateOf(false)}
     TextButton(onClick={open=!open}){Text("SCP Desktop")}
     if(!open)return
+    val contacts=TrustedPeers(ctx,uid).list()
+    var rev by remember{mutableStateOf(0)}
+    key(rev){
+        contacts.forEach{friend->
+            val other=prefs.getString("pending113"+friend.id,"").orEmpty()
+            val until=prefs.getLong("expires113"+friend.id,0L)
+            if(other.isNotEmpty() && until>System.currentTimeMillis() && !pinSet(ctx,uid,"d-"+friend.id)){
+                val accepted=prefs.getString("allow113"+friend.id,"")==other
+                Text("@"+friend.username+" · PC "+other.take(16))
+                TextButton(onClick={
+                    prefs.edit().putString("allow113"+friend.id,if(accepted)"" else other).apply()
+                    if(!accepted)LiveCall.enqueue999(CallPacket(friend.id,JSONObject().put("kind","rtc").put("event","approved113").put("pc",other).put("until",until).put("time",System.currentTimeMillis())))
+                    rev++
+                }){Text(tr(if(accepted)"Отключить копирование" else "Разрешить копирование новых сообщений на ПК друга до конца сеанса"))}
+            }
+        }
+    }
     Text(tr("Только свой ПК! Он получит историю без PIN и сможет писать и звонить от вашего имени. Отключение не стирает копию на ПК."))
     if(bound.isNotEmpty()){
         Text("@"+prefs.getString("desktopName112","")+" · "+bound.take(16))
-        TextButton(onClick={prefs.edit().remove("desktop112").remove("desktopName112").apply();bound="";code=""}){Text(tr("Отключить ПК"))}
+        var list by remember{mutableStateOf(false)}
+        TextButton(onClick={list=!list}){Text(tr("Автономный доступ на 24 часа"))}
+        if(list)contacts.filter{it.id!=bound && !pinSet(ctx,uid,"d-"+it.id)}.forEach{friend->
+            TextButton(onClick={
+                val stamp=System.currentTimeMillis()
+                prefs.edit().putLong("invite113"+friend.id,stamp+86400000L).apply()
+                LiveCall.enqueue999(CallPacket(friend.id,JSONObject().put("kind","rtc").put("event","device113").put("pc",bound).put("time",stamp)))
+                list=false
+            }){Text("→ @"+friend.username)}
+        }
+        TextButton(onClick={
+            contacts.filter{prefs.getLong("invite113"+it.id,0L)>System.currentTimeMillis()}.forEach{
+                LiveCall.enqueue999(CallPacket(it.id,JSONObject().put("kind","rtc").put("event","device113").put("pc","").put("time",System.currentTimeMillis())))
+                prefs.edit().remove("invite113"+it.id).apply()
+            }
+            prefs.edit().remove("desktop112").remove("desktopName112").apply();bound="";code=""}){Text(tr("Отключить ПК"))}
     }else{
         OutlinedTextField(name,{name=it.trim()},enabled=!busy,label={Text("@ Desktop")},singleLine=true)
         OutlinedTextField(code,{code=it.trim().lowercase()},enabled=!busy,label={Text(tr("Отпечаток ПК (16 знаков)"))},singleLine=true)
