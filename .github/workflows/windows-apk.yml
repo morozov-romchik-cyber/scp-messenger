@@ -62,6 +62,7 @@ jobs:
           apk=SCP-Messenger-1.0.1.2.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           sudo setfacl -m u:$USER:rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" >/dev/null
           echo no | avdmanager create avd -n scptest -k "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd scptest -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
