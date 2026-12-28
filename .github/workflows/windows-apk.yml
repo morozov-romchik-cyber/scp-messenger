@@ -64,9 +64,13 @@ jobs:
           sudo setfacl -m u:$USER:rw /dev/kvm || sudo chown "$USER" /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n scptest -k "system-images;android-35;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd scptest -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device || { tail -30 /tmp/emulator.log; exit 1; }
+          if [ ! -f "$ANDROID_AVD_HOME/scptest.ini" ]; then export ANDROID_AVD_HOME=$(dirname "$(find "$HOME" -name scptest.ini -print -quit)"); fi
+          test -s "$ANDROID_AVD_HOME/scptest.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd scptest -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader > /tmp/emulator.log 2>&1 &
+          timeout 85 adb wait-for-device || { tail -30 /tmp/emulator.log; exit 1; }
           timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb install "$apk"
           adb shell am start -W -n com.scp.messenger/.MainActivity
