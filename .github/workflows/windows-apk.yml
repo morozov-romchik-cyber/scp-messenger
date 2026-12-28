@@ -1,0 +1,75 @@
+name: SCP Windows APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-apk.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52277137150
+          github-token: ${{ github.token }}
+          name: SCP-Messenger-1.0.1.2
+      - name: Embed signed APK and verify extraction
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Move-Item SCP-Messenger-1.0.1.2.apk original.apk
+          Get-FileHash original.apk
+          Add-Type -AssemblyName System.Drawing
+          $options = @()
+          $logo = Get-ChildItem app/src/main/res -Recurse -Filter scp_logo.png | Select-Object -First 1
+          if ($logo) {
+            $image = [Drawing.Image]::FromFile($logo.FullName)
+            $bitmap = New-Object Drawing.Bitmap($image,64,64)
+            $icon = [Drawing.Icon]::FromHandle($bitmap.GetHicon())
+            $stream = [IO.File]::Create("$pwd\scp.ico")
+            $icon.Save($stream)
+            $stream.Dispose()
+            $options += '/win32icon:scp.ico'
+          }
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /codepage:65001 /target:winexe /platform:x64 /optimize+ /out:SCP-Messenger.exe /resource:original.apk,original.apk /r:System.Windows.Forms.dll /r:System.Drawing.dll @options windows\Launcher.cs
+          if ($LASTEXITCODE) {throw 'Compilation failed'}
+          $test = Start-Process .\SCP-Messenger.exe -ArgumentList '--test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) {throw "Self-test failed $($test.ExitCode)"}
+          Get-FileHash SCP-Messenger.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SCP-Messenger-Windows-x64
+          path: SCP-Messenger.exe
+          if-no-files-found: error
+  android-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52277137150
+          github-token: ${{ github.token }}
+          name: SCP-Messenger-1.0.1.2
+      - name: Test original APK in x86_64 Android
+        run: |
+          set -eu
+          apk=SCP-Messenger-1.0.1.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          sudo setfacl -m u:$USER:rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" >/dev/null
+          echo no | avdmanager create avd -n scptest -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd scptest -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device || { tail -30 /tmp/emulator.log; exit 1; }
+          timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb install "$apk"
+          adb shell am start -W -n com.scp.messenger/.MainActivity
+          sleep 12
+          adb shell pidof com.scp.messenger || { adb logcat -d -b crash | tail -40; exit 1; }
+          adb shell dumpsys activity activities | grep -m1 'com.scp.messenger/.MainActivity' > /tmp/activity || true
+          test -s /tmp/activity
