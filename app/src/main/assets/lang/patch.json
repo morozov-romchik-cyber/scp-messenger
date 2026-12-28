@@ -1433,5 +1433,145 @@
   "Rolle und Freigabe sind öffentlich. Administratoren sehen die letzte Verbindung und IP-Adresse anderer Nutzer bis zu 30 Tage lang.",
   "Le rôle et le niveau sont publics. Les administrateurs voient la dernière connexion et l’adresse IP des autres utilisateurs pendant 30 jours maximum.",
   "El cargo y el nivel son públicos. Los administradores pueden ver la última conexión e IP de otros usuarios durante 30 días."
+ ],
+ "Перенос ключа владельца": [
+  "Owner key transfer",
+  "迁移所有者密钥",
+  "Inhaberschlüssel übertragen",
+  "Transfert de la clé du propriétaire",
+  "Transferencia de clave del propietario"
+ ],
+ "Сохраните новый ключ в защищённом файле. Для восстановления @admin после переустановки нужны этот файл, пароль и подтверждение сервера.": [
+  "Save the new key in a protected file. Restoring @admin after reinstall requires the file, password and server approval.",
+  "将新密钥保存在受保护的文件中。重新安装后恢复 @admin 需要该文件、密码和服务器确认。",
+  "Den neuen Schlüssel geschützt speichern. Zur Wiederherstellung von @admin sind Datei, Passwort und Serverbestätigung erforderlich.",
+  "Enregistrez la nouvelle clé dans un fichier protégé. La restauration de @admin nécessite ce fichier, le mot de passe et la confirmation du serveur.",
+  "Guarda la nueva clave en un archivo protegido. Restaurar @admin requiere el archivo, la contraseña y la confirmación del servidor."
+ ],
+ "Ключ владельца @admin": [
+  "Owner key @admin",
+  "所有者密钥 @admin",
+  "Inhaberschlüssel @admin",
+  "Clé du propriétaire @admin",
+  "Clave del propietario @admin"
+ ],
+ "Для @admin выберите восстановление из файла.": [
+  "For @admin select restore from file.",
+  "请从文件恢复 @admin。",
+  "Für @admin aus Datei wiederherstellen.",
+  "Pour @admin, restaurez depuis un fichier.",
+  "Para @admin, restaura desde un archivo."
+ ],
+ "Другой аккаунт": [
+  "Other account",
+  "其他账户",
+  "Anderes Konto",
+  "Autre compte",
+  "Otra cuenta"
+ ],
+ "Войти как @admin": [
+  "Sign in as @admin",
+  "以 @admin 登录",
+  "Als @admin anmelden",
+  "Connexion en tant que @admin",
+  "Entrar como @admin"
+ ],
+ "Проверьте файл, пароль, подключение и ADMIN_FINGERPRINT.": [
+  "Check the file, password, connection and ADMIN_FINGERPRINT.",
+  "请检查文件、密码、连接和 ADMIN_FINGERPRINT。",
+  "Datei, Passwort, Verbindung und ADMIN_FINGERPRINT prüfen.",
+  "Vérifiez le fichier, le mot de passe, la connexion et ADMIN_FINGERPRINT.",
+  "Comprueba el archivo, la contraseña, la conexión y ADMIN_FINGERPRINT."
+ ],
+ "Файл проверен. Сохраните его отдельно от пароля. Укажите этот отпечаток в ADMIN_FINGERPRINT на сервере.": [
+  "File verified. Keep it separate from the password. Set ADMIN_FINGERPRINT on the server to this fingerprint.",
+  "文件已验证。请与密码分开保管，并将服务器上的 ADMIN_FINGERPRINT 设为此指纹。",
+  "Datei geprüft. Getrennt vom Passwort aufbewahren. ADMIN_FINGERPRINT auf dem Server auf diesen Wert setzen.",
+  "Fichier vérifié. Conservez-le séparément du mot de passe. Définissez ADMIN_FINGERPRINT sur le serveur avec cette empreinte.",
+  "Archivo verificado. Guárdalo separado de la contraseña. Configura ADMIN_FINGERPRINT en el servidor con esta huella."
+ ],
+ "Восстановить из файла": [
+  "Restore from file",
+  "从文件恢复",
+  "Aus Datei wiederherstellen",
+  "Restaurer depuis un fichier",
+  "Restaurar desde archivo"
+ ],
+ "Создать новый ключ": [
+  "Create new key",
+  "创建新密钥",
+  "Neuen Schlüssel erstellen",
+  "Créer une clé",
+  "Crear clave"
+ ],
+ "Создайте файл только один раз. Он содержит новый ключ. Он не копирует старый ключ или чаты.": [
+  "Create the file only once. It contains a new key. Your old key and chats are not copied.",
+  "仅创建一次文件。文件包含新密钥，不会复制旧密钥或聊天记录。",
+  "Datei nur einmal erstellen. Sie enthält einen neuen Schlüssel. Alte Schlüssel und Chats werden nicht kopiert.",
+  "Créez le fichier une seule fois. Il contient une nouvelle clé. Les discussions et l’ancienne clé ne sont pas copiées.",
+  "Crea el archivo una sola vez. Contiene una clave nueva. No se copian la anterior ni los chats."
+ ],
+ "Восстановите @admin из сохранённого файла. Только владелец, подтверждённый сервером, может перенести адрес.": [
+  "Restore @admin from the saved file. Only the server-verified owner can transfer the address.",
+  "从保存的文件恢复 @admin。仅服务器确认的所有者可迁移地址。",
+  "@admin aus Datei wiederherstellen. Nur der vom Server bestätigte Inhaber kann die Adresse übertragen.",
+  "Restaurez @admin depuis le fichier. Seul le propriétaire validé par le serveur peut transférer l’adresse.",
+  "Restaura @admin desde el archivo. Solo el propietario verificado por el servidor puede transferir la dirección."
+ ],
+ "Файл выбран": [
+  "File selected",
+  "已选文件",
+  "Datei gewählt",
+  "Fichier choisi",
+  "Archivo elegido"
+ ],
+ "Выбрать файл": [
+  "Select file",
+  "选择文件",
+  "Datei wählen",
+  "Choisir un fichier",
+  "Elegir archivo"
+ ],
+ "Пароль файла (от 16 символов)": [
+  "File password (16+ characters)",
+  "文件密码（至少 16 个字符）",
+  "Dateipasswort (mind. 16 Zeichen)",
+  "Mot de passe du fichier (16 caractères min.)",
+  "Contraseña del archivo (mín. 16 caracteres)"
+ ],
+ "Повторите пароль файла": [
+  "Confirm file password",
+  "确认文件密码",
+  "Dateipasswort wiederholen",
+  "Confirmez le mot de passe du fichier",
+  "Confirma la contraseña del archivo"
+ ],
+ "Новый пароль входа (от 10 символов)": [
+  "New login password (10+ characters)",
+  "新登录密码（至少 10 个字符）",
+  "Neues Passwort (mind. 10 Zeichen)",
+  "Nouveau mot de passe (10 caractères min.)",
+  "Nueva contraseña (mín. 10 caracteres)"
+ ],
+ "При смене ключа прежний аккаунт потеряет адрес @admin. История и баланс не переносятся.": [
+  "Changing the key removes @admin from the old account. History and balance are not transferred.",
+  "更换密钥会移除旧账户的 @admin 地址。历史记录和余额不会迁移。",
+  "Bei Schlüsselwechsel verliert das alte Konto @admin. Verlauf und Guthaben werden nicht übertragen.",
+  "Le changement de clé retire @admin à l’ancien compte. Historique et solde ne sont pas transférés.",
+  "Al cambiar de clave la cuenta anterior pierde @admin. No se transfieren el historial ni el saldo."
+ ],
+ "Принимаю политику конфиденциальности и подтверждаю привязку @admin.": [
+  "I accept the privacy policy and confirm linking @admin.",
+  "我接受隐私政策并确认绑定 @admin。",
+  "Ich akzeptiere die Datenschutzerklärung und bestätige die Verknüpfung von @admin.",
+  "J’accepte la politique de confidentialité et confirme la liaison de @admin.",
+  "Acepto la política de privacidad y confirmo la vinculación de @admin."
+ ],
+ "Проверить файл": [
+  "Verify file",
+  "验证文件",
+  "Datei prüfen",
+  "Vérifier le fichier",
+  "Verificar archivo"
  ]
 }

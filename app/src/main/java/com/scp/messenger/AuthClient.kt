@@ -16,7 +16,16 @@ internal const val PRIVACY_POLICY_VERSION = 1
 data class AuthResult(val user: JSONObject, val sessionCookie: String, val recoveryCodes: List<String>, val warning: String?)
 
 class LocalAuth(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("scp_local_account", Context.MODE_PRIVATE)
+    private val primary=context.applicationContext.getSharedPreferences("scp_local_account",Context.MODE_PRIVATE)
+    private val portable=context.applicationContext.getSharedPreferences("scp_owner_account_v1",Context.MODE_PRIVATE)
+    private val prefs get()=if(ownerSelected())portable else primary
+    fun ownerSelected()=primary.getBoolean("ownerSlot",false)
+    fun hasOwner()=portable.contains("profile")
+    @Synchronized fun selectSlot(owner:Boolean){
+        require(!owner || hasOwner())
+        sessions.clear()
+        check(primary.edit().putBoolean("ownerSlot",owner).commit())
+    }
     private val random = SecureRandom()
     private val sessions = SessionStore(context)
 
@@ -68,19 +77,38 @@ class LocalAuth(context: Context) {
     private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
 
     @Synchronized fun register(username: String, password: String, privacyVersion: Int): AuthResult {
+        require(!username.equals("admin",true)){tr("Для @admin выберите восстановление из файла.")}
+        return create(username,password,privacyVersion,null)
+    }
+
+    @Synchronized internal fun restoreOwner(ctx:Context,file:android.net.Uri,phrase:String,password:String):AuthResult{
+        check(!hasOwner() && password.length>=10)
+        val uid=OwnerKit.install(ctx,file,phrase)
+        try{
+            val auth=create("admin",password,PRIVACY_POLICY_VERSION,uid)
+            selectSlot(true)
+            return auth
+        }catch(e:Exception){
+            if(!hasOwner())runCatching{OwnerKit.discard(uid)}
+            throw e
+        }
+    }
+
+    private fun create(username:String,password:String,privacyVersion:Int,ownerId:String?):AuthResult{
+        val dest=if(ownerId==null)primary else portable
         require(privacyVersion == PRIVACY_POLICY_VERSION) { "Ознакомьтесь с политикой конфиденциальности" }
-        require(!prefs.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
+        require(!dest.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
         require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }
         require(password.length >= 10) { "Пароль: минимум 10 символов" }
         val directory = DirectoryClient()
         val normalized = username.lowercase(Locale.ROOT)
         val pendingKey = "pending_identity_" + normalized
-        val id = if (directory.configured) {
-            prefs.getString(pendingKey, null) ?: UUID.randomUUID().toString().also {
-                check(prefs.edit().putString(pendingKey, it).commit())
+        val id = ownerId ?: if (directory.configured) {
+            dest.getString(pendingKey, null) ?: UUID.randomUUID().toString().also {
+                check(dest.edit().putString(pendingKey, it).commit())
             }
         } else UUID.randomUUID().toString()
-        val admin = username.equals("admin", true)
+        val admin = ownerId!=null
         val user = JSONObject().put("id", id).put("username", username)
             .put("role", if (admin) "sysadmin" else "user").put("clearance_level", if (admin) 5 else 1)
         val salt = randomBytes(32)
@@ -88,9 +116,9 @@ class LocalAuth(context: Context) {
         val hashes = JSONArray(codes.map { codeHash(it) })
         val verifier = encode(hash(password, salt))
         // Reserve before committing registration. Retry retains the same key if the response was lost.
-        // The local administrator has no global administrative authority.
+        // Owner imports have already been verified by the registry.
         if (directory.configured && !admin) directory.claim(normalized, PeerIdentity(id))
-        check(prefs.edit().putString("profile", user.toString()).putString("salt", encode(salt))
+        check(dest.edit().putString("profile", user.toString()).putString("salt", encode(salt))
             .putString("verifier", verifier).putString("recovery", hashes.toString())
             .putInt("privacy_policy_version", privacyVersion).putLong("privacy_policy_accepted_at", System.currentTimeMillis())
             .remove(pendingKey).commit())

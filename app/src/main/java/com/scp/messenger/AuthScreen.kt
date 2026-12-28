@@ -88,6 +88,21 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             TextButton(onClick = { register = false; recovering = false; error = ""; password = "" }, modifier = Modifier.weight(1f).background(if (!register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("ВХОД"), color = if (!register) Color.White else Color.Gray) }
             TextButton(onClick = { register = true; recovering = false; error = ""; password = ""; privacyAccepted = false }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("РЕГИСТРАЦИЯ"), color = if (register) Color.White else Color.Gray) }
         }
+        if(result==null && onboarding==null && !busy){
+            if(localAuth.hasOwner()){
+                TextButton(onClick={
+                    localAuth.selectSlot(!localAuth.ownerSelected())
+                    username=localAuth.registeredUsername().orEmpty()
+                    register=username.isBlank()
+                    password="";recoveryCode="";error="";recovering=false;privacyAccepted=false
+                }){Text(tr(if(localAuth.ownerSelected())"Другой аккаунт" else "Войти как @admin"))}
+            }else{
+                OwnerPanel(localAuth){auth->
+                    password="";recoveryCode="";error=""
+                    completed=origin to auth
+                }
+            }
+        }
         OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Имя пользователя")) }, singleLine = true, enabled = !busy && result == null)
         OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("пароль (мин. 10 символов)")) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), singleLine = true, enabled = !busy && result == null)
         if (result != null) {

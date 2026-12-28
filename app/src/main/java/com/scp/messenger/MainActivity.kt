@@ -1694,6 +1694,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
         RequestDesk(uid)
         SyncPanel258(uid,store)
         BackupPanel(uid)
+        if(user.optString("username").equals("admin",true) && !LocalAuth(profileContext).hasOwner())OwnerPanel()
         val notices = remember(uid) { MessageAlerts.prefs(profileContext,uid) }
         var enabled by remember(uid) { mutableStateOf(notices.getBoolean("enabled",true)) }
         var background by remember(uid) { mutableStateOf(notices.getBoolean("background",true)) }
