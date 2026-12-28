@@ -1,5 +1,8 @@
 import time,webbrowser
 from bridge import Call
+import subprocess
+WIN=sys.platform=='win32'
+if WIN:from native import CallWindow,startup,Updates
 from core import uid
 import os,sys,copy,queue,tempfile,traceback
 from pathlib import Path
@@ -96,6 +99,7 @@ class Worker(QThread):
     def submit(self,*args):self.commands.put(args)
     def run(self):
         client=None
+        auto=QSettings().value('auto',True,type=bool)
         fast=False
         poll=0
         while not self.isInterruptionRequested():
@@ -122,9 +126,18 @@ class Worker(QThread):
                     continue
                 elif not client:continue
                 elif op=='sync':
+                    client.auto_files=auto
                     client.tick()
+                    self.event.emit('profile',(client.profile.copy(),client.state.get('approvals',{}).copy()))
+                    if client.stats is not None:
+                        self.event.emit('stats',client.stats)
+                        client.stats=None
                     self.event.emit('status','online')
                     while client.events:self.event.emit('rtc',client.events.pop(0))
+                elif op=='auto':auto=args[0]
+                elif op=='panel':
+                    client.admin()
+                    poll=0
                 elif op=='quiet':fast=False
                 elif op=='pair':
                     client.pair(*args)
@@ -178,7 +191,7 @@ class App(QMainWindow):
     def __init__(self,root):
         super().__init__()
         self.root=root
-        self.setWindowTitle('SCP Messenger   /   Desktop 0.2')
+        self.setWindowTitle('SCP Messenger   /   Desktop 0.3')
         self.setWindowIcon(QIcon(logo(128)))
         self.resize(1060,730)
         self.setMinimumSize(780,570)
@@ -189,18 +202,46 @@ class App(QMainWindow):
         self.tray=QSystemTrayIcon(self.windowIcon(),self)
         if QSystemTrayIcon.isSystemTrayAvailable():self.tray.show()
         self.tray.messageClicked.connect(self.raise_window)
+        self.quitting=False
+        self.popup=None
+        self.approvals={}
+        self.menu=QMenu(self)
+        self.menu.addAction(t('open'),self.raise_window)
+        if WIN:
+            self.updater=Updates(self)
+            self.updater.ready.connect(self.update_ready)
+            self.updater.error.connect(lambda:QMessageBox.warning(self,'SCP',t('network')))
+            self.menu.addAction(t('update'),lambda:self.updater.check(True))
+            if getattr(sys,'frozen',False):
+                a=self.menu.addAction(t('start'))
+                a.setCheckable(True)
+                a.setChecked(startup())
+                a.toggled.connect(startup)
+                if '--smoke' not in sys.argv:QTimer.singleShot(5000,lambda:self.updater.check())
+        self.menu.addAction(t('quit'),self.exit_app)
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(lambda reason:self.raise_window() if reason==QSystemTrayIcon.Trigger else None)
         self.timer=QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.call=None
         self.timer.timeout.connect(self.clean_call)
         self.timer.start(1000)
         self.login()
+    def update_ready(self,path):
+        if not path:return QMessageBox.information(self,'SCP',t('current'))
+        if QMessageBox.question(self,'SCP',t('install'))==QMessageBox.Yes:
+            subprocess.Popen([path])
+            self.exit_app()
+    def exit_app(self):
+        self.quitting=True
+        self.close()
     def raise_window(self):
         self.showNormal()
         self.raise_()
         self.activateWindow()
     def login(self):
         if self.call:self.call.close();self.call=None
+        self.approvals={}
         self.active=False
         self.data={}
         self.pending=None
@@ -315,7 +356,15 @@ class App(QMainWindow):
         v.addWidget(button(t('import'),self.archive))
         self.state=label(t('busy'),'note')
         v.addWidget(self.state)
-        v.addWidget(button('@'+name,lambda:self.fingerprint(fp)))
+        self.userbtn=button('@'+name,lambda:self.fingerprint(fp))
+        v.addWidget(self.userbtn)
+        self.panel=button(t('panel'),lambda:self.command('panel'))
+        self.panel.hide()
+        v.addWidget(self.panel)
+        auto=QCheckBox(t('auto'))
+        auto.setChecked(QSettings().value('auto',True,type=bool))
+        auto.toggled.connect(lambda enabled:(QSettings().setValue('auto',enabled),self.command('auto',enabled)))
+        v.addWidget(auto)
         v.addWidget(button(t('logout'),lambda:self.command('logout')))
         right=layout(pad=18)
         outer.addLayout(right,1)
@@ -356,6 +405,8 @@ class App(QMainWindow):
     def start_call(self,peer,offer=None):
         if self.call:
             if offer:self.command('signal',peer,dict(event='end',call=offer['call']))
+            elif WIN:
+                if self.popup:self.popup.showNormal();self.popup.raise_()
             else:webbrowser.open(self.call.url)
             return
         token=offer['call'] if offer else uid()
@@ -365,6 +416,11 @@ class App(QMainWindow):
     def launch_call(self,token):
         if self.call and self.call.token==token and not self.call.started:
             self.call.started=True
+            if WIN:
+                self.popup=CallWindow(self.call,self)
+                self.popup.destroyed.connect(lambda *args:setattr(self,'popup',None))
+                self.popup.show()
+                return
             if not webbrowser.open(self.call.url):QMessageBox.information(self,'SCP',self.call.url)
     def clean_call(self):
         if self.call and (self.call.closed or time.monotonic()-self.call.last>90):
@@ -420,6 +476,17 @@ class App(QMainWindow):
             self.language.setEnabled(True)
             self.error.setText(t(value))
         elif not self.active:return
+        elif event=='profile':
+            profile,self.approvals=value
+            role=profile.get('role','user')
+            self.panel.setVisible(role in ('sysadmin','admin','moderator'))
+            premium='  ✦ PREMIUM' if profile.get('premium') else ''
+            self.userbtn.setText('@'+profile.get('name',self.me)+'  ·  L'+str(profile.get('level',1))+'\n'+str(profile.get('badge') or role).upper()+premium)
+            self.userbtn.setStyleSheet('color:#f9ce79' if premium else '')
+        elif event=='stats':
+            desc=t('stats').split(' · ')
+            body='\n'.join(f'{label}    {value.get(key,0)}' for label,key in zip(desc,['users','online','pending','blocked']))
+            QMessageBox.information(self,t('panel'),body if value else t('denied'))
         elif event=='rtc':self.rtc(*value)
         elif event=='ice':
             if self.call and self.call.token==value[0]:
@@ -459,7 +526,9 @@ class App(QMainWindow):
         self.sub.setText(t('local' if saved else 'online' if self.peer in self.online else 'offline'))
         mirror=self.peer.startswith('m:')
         writable=rows.get('chat',True)
-        if mirror:self.sub.setText(t('mirror' if writable else 'view'))
+        if mirror:
+            until=self.approvals.get(self.peer[2:],0)
+            self.sub.setText(t('direct')+' '+datetime.fromtimestamp(until/1000).strftime('%d.%m %H:%M') if until>now() else t('mirror' if writable else 'view'))
         self.input.setEnabled(writable)
         self.callbtn.setVisible(not saved and writable and self.peer!='m:local-favorites')
         self.attach.setVisible(not saved and not mirror)
@@ -509,7 +578,7 @@ class App(QMainWindow):
             stack.addWidget(body)
             if r.get('file'):
                 stack.addWidget(label('%.2f MiB'%(r['size']/1048576),'note'))
-                if not mine:
+                if not mine or mirror:
                     progress=self.transfers.get((self.peer,r['id']))
                     if progress is None:stack.addWidget(button(t('save' if r.get('ready') else 'get'),lambda r=r:self.download(r)))
                     else:stack.addWidget(label(str(round(progress*100/max(r['size'],1)))+'%'))
@@ -522,6 +591,11 @@ class App(QMainWindow):
         self.scroll.setWidget(area)
         QTimer.singleShot(0,lambda:bar.setValue(keep if keep is not None else bar.maximum()) if self.active else None)
     def closeEvent(self,event):
+        if WIN and self.tray.isVisible() and not self.quitting:
+            event.ignore()
+            self.hide()
+            return
+        if self.call:self.call.close();self.call=None
         self.worker.requestInterruption()
         if self.worker.isRunning():
             event.ignore()
@@ -543,6 +617,11 @@ if __name__=='__main__':
     lock=QLockFile(str(root/'instance.lock'))
     if not lock.tryLock(100):sys.exit(1)
     win=App(root)
-    win.show()
-    if '--smoke' in sys.argv:QTimer.singleShot(350,win.close)
+    if '--tray' not in sys.argv or not win.tray.isVisible():win.show()
+    if '--smoke' in sys.argv:
+        if WIN:
+            win.call=Call('mock',uid(),lambda *args:None,dict(event='end'),0)
+            win.launch_call(win.call.token)
+            assert win.popup is not None
+        QTimer.singleShot(2300,win.exit_app)
     sys.exit(app.exec())

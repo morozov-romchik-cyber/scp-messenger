@@ -1,7 +1,19 @@
 from PySide6.QtCore import QLocale
 languages=['Русский','English','简体中文','Deutsch','Français','Español']
 index={'ru':0,'zh':2,'de':3,'fr':4,'es':5}.get(QLocale.system().name()[:2],1)
-rows="""link|Связать с Android|Link Android|关联安卓|Android koppeln|Associer Android|Vincular Android
+rows="""start|Запускать с Windows|Start with Windows|开机启动|Mit Windows starten|Lancer avec Windows|Iniciar con Windows
+quit|Выйти из приложения|Quit|退出程序|Beenden|Quitter|Salir
+open|Открыть|Open|打开|Öffnen|Ouvrir|Abrir
+update|Проверить обновления|Check for updates|检查更新|Updates suchen|Vérifier les mises à jour|Buscar actualizaciones
+current|Новых выпусков Windows нет|No newer Windows releases|没有新版本|Keine neuen Versionen|Aucune nouvelle version|No hay versiones nuevas
+install|Установить обновление и закрыть приложение?|Install update and quit?|安装更新并退出？|Update installieren und beenden?|Installer et quitter ?|¿Actualizar y salir?
+source|Выберите экран или окно|Select screen or window|选择屏幕或窗口|Bildschirm oder Fenster wählen|Sélectionner un écran ou une fenêtre|Selecciona pantalla o ventana
+allow|Разрешить доступ|Allow access|允许访问|Zugriff zulassen|Autoriser|Permitir acceso
+panel|Админпанель|Admin panel|管理面板|Verwaltung|Administration|Administración
+stats|Пользователи · В сети · В очереди · Блокировки|Users · Online · Queued · Blocked|用户 · 在线 · 排队 · 封禁|Nutzer · Online · Wartend · Gesperrt|Utilisateurs · En ligne · En attente · Bloqués|Usuarios · En línea · En cola · Bloqueados
+auto|Автозагрузка файлов Android|Auto-download Android files|自动下载安卓文件|Android-Dateien automatisch laden|Téléchargement auto Android|Descarga automática de Android
+direct|Автономно до|Independent until|独立访问截止|Unabhängig bis|Autonome jusqu’à|Independiente hasta
+link|Связать с Android|Link Android|关联安卓|Android koppeln|Associer Android|Vincular Android
 steps|На телефоне откройте профиль → SCP Desktop. Подтвердите имя и код выше. Здесь введите сетевое имя телефона.|On Android open Profile → SCP Desktop. Confirm the name and code above. Enter your phone username here.|在手机个人资料 → SCP Desktop 确认上方名称和指纹。在这里输入手机账号。|Im Android-Profil unter SCP Desktop Name und Code bestätigen. Hier den Nutzernamen des Handys eingeben.|Sur Android confirmez le nom et le code sous Profil → SCP Desktop. Ici indiquez le pseudo du téléphone.|En Perfil → SCP Desktop confirma el nombre y código. Escribe aquí el usuario del móvil.
 call|Звонок|Call|通话|Anruf|Appel|Llamar
 accept|Принять звонок от|Answer call from|接听来电|Anruf annehmen von|Accepter l’appel de|Aceptar llamada de

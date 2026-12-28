@@ -52,6 +52,20 @@ with tempfile.TemporaryDirectory() as d:
     assert len(a.peers[key]['rows'])==1 and a.state['cursor']==7
     a.queue(key,'reply')
     assert list(a.out.values())[-1][1]['peer']==note['peer']
+    a.state['caught']=True
+    a.receive_rtc(b.fp,a.bridge('approved',peer=note['peer'],until=now()+600000))
+    assert a.independent(key)
+    a.queue(key,'direct')
+    assert list(a.out.values())[-1][1]['event']=='fromPC113'
+    a.receive_rtc(note['peer'],dict(kind='rtc',event='mirror113',owner=b.fp,op='text',msg=dict(id=uid(),time=now(),body='answer')))
+    assert a.peers[key]['rows'][-1]['body']=='answer'
+    m=dict(note,id=uid(),file=True,size=4)
+    a.receive_rtc(b.fp,b.bridge('page',after=7,next=8,more=False,rows=[m]))
+    a.download(key,m['id'])
+    a.receive_rtc(b.fp,b.bridge('attachment',peer=note['peer'],id=m['id'],offset=0,bytes=encode(b'test')))
+    assert decode(a.v.get('received/'+key+m['id']))==b'test'
+    a.state['approvals'].clear()
+    assert not a.independent(key)
     salt=os.urandom(32)
     aes=AESGCM(hashlib.pbkdf2_hmac('sha256',pwd.encode(),salt,600000,32))
     with path.open('wb') as f:

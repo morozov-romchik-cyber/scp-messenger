@@ -1,4 +1,4 @@
-name: SCP Desktop
+name: SCP Desktop Windows
 on:
   workflow_dispatch:
   push:
@@ -8,20 +8,11 @@ on:
 permissions:
   contents: read
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            label: Windows-x64
-          - os: ubuntu-22.04
-            label: Linux-x64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 18
     env:
       PYTHONUTF8: '1'
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,138 +21,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libgl1 libdbus-1-3
-      - run: python -m pip install -r desktop/requirements.txt
+      - run: python -m pip install -r desktop/requirements.txt PySide6-Addons==6.8.3
       - run: python desktop/check.py
       - run: python desktop/ui_check.py
-      - name: Package
+      - name: Build Windows client
         run: python -m PyInstaller --clean --noconfirm --windowed --onedir --add-data "desktop/call.html:." --name SCP-Messenger desktop/main.py
-      - name: Launch bundled application
-        shell: bash
+      - name: Compile setup
         run: |
-          mkdir ready
-          cp desktop/README.md ready/
-          case "$RUNNER_OS" in
-            Windows)
-              python -c "import subprocess;subprocess.run(['dist/SCP-Messenger/SCP-Messenger.exe','--smoke'],timeout=45,check=True)"
-              mv dist/SCP-Messenger ready/
-              ;;
-            Linux)
-              timeout 45 dist/SCP-Messenger/SCP-Messenger --smoke
-              tar -C dist -czf ready/SCP-Messenger.tar.gz SCP-Messenger
-              ;;
-            macOS)
-              dist/SCP-Messenger.app/Contents/MacOS/SCP-Messenger --smoke
-              ditto -c -k --sequesterRsrc --keepParent dist/SCP-Messenger.app ready/SCP-Messenger.app.zip
-              ;;
-          esac
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SCP-Desktop-0.2-${{ matrix.label }}
-          path: ready/
-          include-hidden-files: true
-          if-no-files-found: error
-  portable:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - cpu: arm64
-            target: aarch64
-            sha: 608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255
-          - cpu: x86_64
-            target: x86_64
-            sha: c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Assemble portable macOS distribution
-        env:
-          CPU: ${{ matrix.cpu }}
-          TARGET: ${{ matrix.target }}
-          EXPECTED: ${{ matrix.sha }}
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
+          & $compiler desktop/setup.iss
+      - name: Install and launch the packaged app
         run: |
-          set -euo pipefail
-          mkdir SCP-Messenger
-          cp desktop/{main.py,i18n.py,core.py,call.html,bridge.py,README.md} SCP-Messenger/
-          curl -fsSL --retry 3 "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-${TARGET}-apple-darwin-install_only_stripped.tar.gz" -o py.tgz
-          echo "$EXPECTED  py.tgz" | sha256sum -c
-          tar xf py.tgz -C SCP-Messenger
-          grep -v pyinstaller desktop/requirements.txt > runtime.txt
-          if [[ "$CPU" == "x86_64" ]]; then
-            sed -i 's/cryptography==50.0.0/cryptography==48.0.1/' runtime.txt
-          fi
-          cd SCP-Messenger
-          site=python/lib/python3.12/site-packages
-          python -m pip install --only-binary=:all: --platform "macosx_14_0_${CPU}" --python-version 3.12 --target "$site" --no-compile -r ../runtime.txt certifi
-          cat > SCP-Messenger.command <<'SH'
-          #!/bin/bash
-          set -eu
-          cd "$(dirname "$0")"
-          export SSL_CERT_FILE="$PWD/python/lib/python3.12/site-packages/certifi/cacert.pem"
-          exec "$PWD/python/bin/python3" -EsB "$PWD/main.py"
-          SH
-          chmod 755 SCP-Messenger.command
-          bash -n SCP-Messenger.command
-          test -f "$site/certifi/cacert.pem"
-          test -x python/bin/python3
-          file -L python/bin/python3 | grep "$CPU"
-          file "$site"/PySide6/QtWidgets*.so | grep "$CPU"
-          file "$site"/cryptography/hazmat/bindings/_rust*.so | grep "$CPU"
-          test -f "$site/PySide6/Qt/plugins/platforms/libqcocoa.dylib"
-          python -m py_compile main.py core.py i18n.py
-          cd ..
-          tar -czf "SCP-Messenger-$CPU.tar.gz" SCP-Messenger
-          tar -tzf "SCP-Messenger-$CPU.tar.gz" > files.txt
+          $env:QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --use-fake-device-for-media-stream"
+          $dest = "$env:RUNNER_TEMP\SCP test"
+          $p = Start-Process ready\SCP-Messenger-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {throw 'Installation failed'}
+          if (!(Test-Path "$dest\_internal\call.html")) {throw 'Call UI missing'}
+          python -c "import sys,subprocess;subprocess.run([sys.argv[1],'--smoke'],timeout=60,check=True)" "$dest\SCP-Messenger.exe"
+          if ($LASTEXITCODE) {throw 'Launch failed'}
+          Get-FileHash ready\SCP-Messenger-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: SCP-Desktop-0.2-macOS-${{ matrix.cpu }}-portable
-          path: SCP-Messenger-*.tar.gz
-  call-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install playwright
-      - run: python desktop/call_check.py
-  bundle:
-    needs: [package, portable]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: kit
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: 52277137150
-          github-token: ${{ github.token }}
-          name: SCP-Messenger-1.0.1.2
-          path: kit/Android
-      - run: |
-          cp desktop/README.md kit/START.md
-          test -s kit/Android/SCP-Messenger-1.0.1.2.apk
-          test -s kit/SCP-Desktop-0.2-Windows-x64/SCP-Messenger/SCP-Messenger.exe
-          test -s kit/SCP-Desktop-0.2-Windows-x64/SCP-Messenger/_internal/call.html
-          test "$(find kit -name '*.tar.gz' | wc -l)" = 3
-          for archive in kit/*/*.tar.gz; do
-            tar tzf "$archive" > listing
-            grep 'call.html' listing
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SCP-Messenger-All-Platforms
-          path: kit/
-          compression-level: 1
-          include-hidden-files: true
+          name: SCP-Desktop-0.3-Windows-x64
+          path: ready/SCP-Messenger-Setup.exe
           if-no-files-found: error

@@ -24,7 +24,7 @@ def username(s):
     require(re.fullmatch('[a-z0-9_]{3,32}',s),'name')
     return s
 def request(path,obj=None):
-    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.2'})
+    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.3'})
     try:
         with urllib.request.urlopen(req,timeout=10) as r:
             return json.loads(r.read(262145))
@@ -119,6 +119,19 @@ class Client:
         self.peers=self.state['peers']
         self.out=self.state['out']
         self.events=[]
+        self.profile={}
+        self.profile_due=0
+        self.stats=None
+        self.linked=False
+        self.auto_files=True
+        self.scan_due=0
+        self.routes={}
+        self.existing=set()
+        for fp,r in self.peers.items():
+            if fp.startswith('m:'):
+                self.existing.update((fp,m['id']) for m in r['rows'])
+        if self.state.get('phone') and not self.state.get('v3'):
+            self.state.update(v3=True,cursor=0,caught=False)
         self.next_page=0
         self.saved=self.v.saved()
     def save(self):
@@ -164,34 +177,92 @@ class Client:
     def pair(self,name):
         phone=self.add(name)
         require(self.state.get('phone',phone)==phone,'changed')
-        self.state['phone']=phone
+        self.state.update(phone=phone,v3=True)
+        self.profile_due=0
         self.next_page=0
         self.save()
     def bridge(self,op,**kw):
         return dict(kind='rtc',event='desktop112',time=now(),op=op,**kw)
+    def independent(self,fp):
+        return fp.startswith('m:') and self.state.get('approvals',{}).get(fp[2:],0)>now()
+    def card(self,fp):
+        m=self.relay('staff',fp,data='member')
+        return dict(role=m.get('role','user'),level=m.get('clearance',1),badge=m.get('badge',''),premium=m.get('premiumEnd',0)>now())
+    def admin(self):
+        require(self.profile.get('role') in ('sysadmin','admin','moderator'),'denied')
+        if self.linked:
+            self.send(self.state['phone'],uid(),self.bridge('stats113'))
+        else:self.stats=self.relay('staff',self.fp,data='stats')
+    def mirror(self,op,msg):
+        return dict(kind='rtc',event='fromPC113',owner=self.state['phone'],op=op,msg=msg,time=now())
     def signal(self,fp,p):
         require(fp in self.peers and p.get('event') in ('offer','answer','ice','end','screen995'))
         p.update(kind='rtc',time=now(),video=True,share995=True,direct=False)
         if fp.startswith('m:'):
+            if p['event']=='offer':self.routes[p['call']]=self.independent(fp)
+            if self.routes.get(p['call']):return self.send(fp[2:],uid(),self.mirror('signal',p))
             p=self.bridge('signal',peer=fp[2:],msg=p)
             fp=self.state['phone']
         self.send(fp,uid(),p)
     def receive_rtc(self,fp,p):
+        if p.get('event')=='mirror113':
+            k='m:'+fp
+            if not self.independent(k) or k not in self.peers or p.get('owner')!=self.state.get('phone'):return
+            msg=p['msg']
+            if p['op']=='signal':return self.receive_rtc(k,msg)
+            if p['op']=='received':
+                row=self.row(k,msg['id'],True)
+                if row:row['status']='✓✓'
+            if p['op']=='text' and (k,msg['id']) not in self.existing:
+                self.peers[k]['rows'].append(dict(mine=False,id=msg['id'],body=msg['body'],time=msg['time']))
+                self.existing.add((k,msg['id']))
+                self.peers[k]['unread']+=1
+            self.save()
+            return
         if abs(now()-p.get('time',0))>60000:return
         if p.get('event')=='desktop112':
             if fp!=self.state.get('phone'):return
-            if p.get('op')=='page' and p['after']==self.state.get('cursor',0):
+            if p.get('op')=='approved':
+                if now()<p['until']<=now()+86500000:
+                    self.state.setdefault('approvals',{})[p['peer']]=p['until']
+                    self.save()
+            elif p.get('op')=='stats113':self.stats=p.get('stats',{})
+            elif p.get('op')=='attachment':
+                key=('m:'+p['peer'],p['id'])
+                if key not in self.downloads:return
+                buf,last=self.downloads[key]
+                if len(buf)!=p['offset']:return
+                row=next(x for x in self.peers[key[0]]['rows'] if x['id']==key[1])
+                chunk=decode(p.get('bytes',''))
+                if not chunk or len(chunk)!=min(BLOCK,row['size']-len(buf)):
+                    row['retry']=now()+300000
+                    del self.downloads[key]
+                else:
+                    buf.extend(chunk)
+                    if len(buf)==row['size']:
+                        self.v.put('received/'+key[0]+key[1],encode(buf))
+                        row['ready']=True
+                        del self.downloads[key]
+                        self.save()
+                    else:self.downloads[key]=(buf,0)
+            elif p.get('op')=='page' and p['after']==self.state.get('cursor',0):
                 for row in p['rows']:
                     key='m:'+row['peer']
                     name='☎ '+str(row['name'])[:64]
                     r=self.peers.setdefault(key,dict(name=name,unread=0,rows=[]))
                     r.update(chat=row['chat'],name=name)
-                    if any(m['id']==row['id'] for m in r['rows'][-100:]):continue
-                    r['rows'].append({k:row[k] for k in ('id','body','mine','time')})
+                    fileinfo={k:row[k] for k in ('file','size','caption','body') if k in row}
+                    if (key,row['id']) in self.existing:
+                        if row.get('file'):self.row(key,row['id'],row['mine']).update(fileinfo)
+                        continue
+                    self.existing.add((key,row['id']))
+                    r['rows'].append(dict(fileinfo,id=row['id'],mine=row['mine'],time=row['time']))
                     if not row['mine'] and self.state.get('caught'):r['unread']+=1
                 self.state['cursor']=p['next']
                 self.next_page=0 if p['more'] else now()+8000
-                if not p['more']:self.state['caught']=True
+                if not p['more'] and not self.state.get('caught'):
+                    self.state['caught']=True
+                    self.profile_due=0
                 self.save()
             elif p.get('op')=='sent':
                 self.next_page=0
@@ -205,7 +276,11 @@ class Client:
         mid=uid()
         if fp.startswith('m:'):
             require(not path and self.peers[fp].get('chat'))
-            self.out[mid]=[self.state['phone'],self.bridge('text',peer=fp[2:],body=body)]
+            if self.independent(fp):
+                self.out[mid]=[fp[2:],self.mirror('text',dict(body=body))]
+                self.peers[fp]['rows'].append(dict(id=mid,body=body,time=now(),mine=True,status='◷'))
+                self.existing.add((fp,mid))
+            else:self.out[mid]=[self.state['phone'],self.bridge('text',peer=fp[2:],body=body)]
             self.save()
             return
         if fp=='saved':
@@ -227,12 +302,13 @@ class Client:
     def row(self,fp,mid,mine):
         return next((r for r in reversed(self.peers[fp]['rows']) if r['id']==mid and r['mine']==mine),None)
     def download(self,fp,mid):
-        r=self.row(fp,mid,False)
+        r=self.row(fp,mid,False) or (fp.startswith('m:') and self.row(fp,mid,True))
         require(r and r.get('file') and 0<r['size']<=MAX_FILE,'size')
         self.downloads[(fp,mid)]=(bytearray(),0)
     def consume(self,item):
         p=decrypt(self.box,item,self.fp)
         fp,mid,kind=item['sender'],item['id'],p['kind']
+        if kind=='rtc' and p.get('event')=='mirror113':return self.receive_rtc(fp,p)
         if fp not in self.peers:
             require(kind in ('text','offer','voice'))
             self.add(item['username'],fp)
@@ -309,14 +385,35 @@ class Client:
                     continue
                 raise
             self.out.pop(mid)
-            row=self.row(fp,mid,True)
+            if p.get('event')=='fromPC113':
+                row=self.row('m:'+fp,mid,True)
+                self.out[uid()]=[self.state['phone'],self.bridge('copy',peer=fp,id=mid,body=p['msg']['body'])]
+            else:row=self.row(fp,mid,True)
             if row and row.get('status')!='✓✓':row['status']='✓'
             self.save()
+        if self.auto_files and not self.downloads and now()>self.scan_due:
+            self.scan_due=now()+5000
+            for f,peer in self.peers.items():
+                if not f.startswith('m:'):continue
+                entry=next((m for m in reversed(peer['rows']) if m.get('file') and not m.get('ready') and m.get('retry',0)<now() and 0<m['size']<=MAX_FILE),None)
+                if entry:
+                    self.download(f,entry['id'])
+                    break
         for key,(buf,last) in list(self.downloads.items())[:2]:
             if now()-last>15000:
-                self.send(key[0],uid(),dict(kind='pull',target=key[1],offset=len(buf)))
+                if key[0].startswith('m:'):
+                    self.send(self.state['phone'],uid(),self.bridge('attachment',peer=key[0][2:],id=key[1],offset=len(buf)))
+                else:self.send(key[0],uid(),dict(kind='pull',target=key[1],offset=len(buf)))
                 self.downloads[key]=(buf,now())
 
         if self.state.get('phone') and now()>=self.next_page:
             self.next_page=now()+16000
             self.send(self.state['phone'],uid(),self.bridge('page',after=self.state.get('cursor',0)))
+
+        if now()>self.profile_due:
+            self.profile_due=now()+120000
+            try:
+                self.linked=bool(self.state.get('phone') and self.state.get('caught'))
+                self.profile=self.card(self.state['phone'] if self.linked else self.fp)
+                self.profile['name']=self.peers[self.state['phone']]['name'] if self.linked else self.name
+            except Exception:self.profile={}
