@@ -90,7 +90,7 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
         }
         if(result==null && onboarding==null && !busy){
             val profiles=localAuth.accounts()
-            if(profiles.size>1 || localAuth.hasOwner()){
+            if(profiles.any{it.slot!="primary"}){
                 var listOpen by remember{mutableStateOf(false)}
                 TextButton(onClick={listOpen=true}){Text(tr("Другой аккаунт"))}
                 if(listOpen)AlertDialog(onDismissRequest={listOpen=false},title={Text(tr("Аккаунты"))},text={

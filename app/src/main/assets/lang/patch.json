@@ -1699,5 +1699,47 @@
   "REGISTRIEREN",
   "INSCRIPTION",
   "REGISTRO"
+ ],
+ "Выход из удалённого аккаунта": [
+  "Exit a deleted account",
+  "退出已删除的账号",
+  "Gelöschtes Konto verlassen",
+  "Quitter un compte supprimé",
+  "Salir de una cuenta eliminada"
+ ],
+ "После удаления сетевого аккаунта можно вернуться ко входу и выбрать другой профиль.": [
+  "After account deletion, return to sign-in and select another profile.",
+  "网络账号被删除后，可返回登录页并选择其他个人资料。",
+  "Nach der Kontolöschung können Sie zur Anmeldung zurückkehren und ein anderes Profil wählen.",
+  "Après la suppression du compte, revenez à la connexion et choisissez un autre profil.",
+  "Tras eliminar la cuenta, vuelve al inicio de sesión y elige otro perfil."
+ ],
+ "Сетевой аккаунт удалён": [
+  "Network account deleted",
+  "网络账号已删除",
+  "Netzwerkkonto gelöscht",
+  "Compte réseau supprimé",
+  "Cuenta de red eliminada"
+ ],
+ "Войдите в другой аккаунт или зарегистрируйтесь. Данные других профилей сохранятся.": [
+  "Sign in to another account or register. Other profiles will keep their data.",
+  "请登录其他账号或注册。其他个人资料的数据将保留。",
+  "Melden Sie sich mit einem anderen Konto an oder registrieren Sie sich. Die Daten anderer Profile bleiben erhalten.",
+  "Connectez-vous à un autre compte ou inscrivez-vous. Les données des autres profils seront conservées.",
+  "Inicia sesión con otra cuenta o regístrate. Se conservarán los datos de los demás perfiles."
+ ],
+ "Вернуться ко входу": [
+  "Back to sign-in",
+  "返回登录",
+  "Zurück zur Anmeldung",
+  "Retour à la connexion",
+  "Volver al inicio de sesión"
+ ],
+ "Не удалось переключить аккаунт. Повторите попытку.": [
+  "Could not switch accounts. Try again.",
+  "无法切换账号，请重试。",
+  "Kontowechsel fehlgeschlagen. Bitte erneut versuchen.",
+  "Impossible de changer de compte. Réessayez.",
+  "No se pudo cambiar de cuenta. Inténtalo de nuevo."
  ]
 }

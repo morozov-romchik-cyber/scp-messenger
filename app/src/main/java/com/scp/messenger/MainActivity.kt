@@ -132,12 +132,13 @@ class MainActivity : ComponentActivity() {
                     if (mode in listOf("snow", "rain", "off")) { weather = mode; appearance.edit().putString("weather", mode).apply() }
                 }
                 val auth = remember { LocalAuth(applicationContext) }
-                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(auth.restoreLogin()?.let { "local" to it }) }
                 val locks=remember {applicationContext.getSharedPreferences("network_lock",android.content.Context.MODE_PRIVATE)}
                 var limit by remember {mutableStateOf(locks.getLong("until",0L))}
+                var account by remember { mutableStateOf<Pair<String, AuthResult>?>(if(limit!=0L)null else auth.restoreLogin()?.let { "local" to it }) }
                 val current = account
                 if (current == null) {
                     if(limit!=0L)LockNotice(limit,locks.getString("uid","").orEmpty()){
+                        if(limit==-2L)auth.leaveRemoved(locks.getString("uid","").orEmpty())
                         locks.edit().clear().apply();limit=0L
                     } else AuthScreen(weather = weather, onWeather = changeWeather) { origin, result ->
                         access(applicationContext,result.user.getString("id")).edit().remove("bio-login").apply()

@@ -35,6 +35,23 @@ internal fun banLabel(until:Long)=when(until){
 }
 
 @Composable internal fun LockNotice(limit:Long,uid:String,unlock:()->Unit){
+    if(limit == -2L){
+        var failed by remember{mutableStateOf(false)}
+        Column(Modifier.fillMaxSize().background(Color(0xFF090A0C)).systemBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.Center){
+            TerminalCode("SCP FOUNDATION  //  ACCESS")
+            Text(tr("Сетевой аккаунт удалён"),color=Color.White,style=MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            Text(tr("Войдите в другой аккаунт или зарегистрируйтесь. Данные других профилей сохранятся."),color=Color.LightGray)
+            Spacer(Modifier.height(20.dp))
+            Button(onClick={failed=runCatching{unlock()}.isFailure},modifier=Modifier.fillMaxWidth(),
+                colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color.Black)){
+                Text(tr("Вернуться ко входу"))
+            }
+            if(failed)Text(tr("Не удалось переключить аккаунт. Повторите попытку."),color=Color.White)
+        }
+        return
+    }
     var retry by remember{mutableIntStateOf(0)}
     var status by remember{mutableStateOf("")}
     LaunchedEffect(retry){

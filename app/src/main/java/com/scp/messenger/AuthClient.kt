@@ -22,7 +22,12 @@ class LocalAuth(context: Context) {
     private val portable=context.applicationContext.getSharedPreferences("scp_owner_account_v1",Context.MODE_PRIVATE)
     private val app=context.applicationContext
     internal fun slot()=primary.getString("slot103",null)?:if(primary.getBoolean("ownerSlot",false))"owner" else "primary"
-    private fun storage(name:String)=when(name){
+    private fun storage(name:String):android.content.SharedPreferences {
+        val replacement=primary.getString("replacement104_"+name,null)
+        if(replacement!=null)return app.getSharedPreferences("scp_slot104_"+replacement,Context.MODE_PRIVATE)
+        return originalStorage(name)
+    }
+    private fun originalStorage(name:String)=when(name){
         "primary"->primary
         "owner"->portable
         else->{
@@ -32,7 +37,23 @@ class LocalAuth(context: Context) {
     }
     private val prefs get()=storage(slot())
     fun ownerSelected()=slot()=="owner"
-    fun hasOwner()=portable.contains("profile")
+    fun hasOwner()=storage("owner").contains("profile")
+    // Only the UID recorded by the server removal event is retired.
+    // Keep the old preferences, identity and message store untouched.
+    @Synchronized internal fun leaveRemoved(uid:String){
+        logout()
+        val saved=accounts()
+        val removed=saved.firstOrNull{it.uid==uid}
+        val next=saved.firstOrNull{it.uid!=uid}?.slot?:"primary"
+        val edit=primary.edit()
+        if(removed!=null){
+            edit.putString("replacement104_"+removed.slot,UUID.randomUUID().toString())
+            if(removed.slot.startsWith("extra_")){
+                edit.putStringSet("extras103",primary.getStringSet("extras103",emptySet()).orEmpty()-removed.slot)
+            }
+        }
+        check(edit.putString("slot103",next).putBoolean("ownerSlot",next=="owner").commit())
+    }
     private fun activate(name:String){
         check(primary.edit().putString("slot103",name).putBoolean("ownerSlot",name=="owner").commit())
     }
@@ -177,7 +198,7 @@ class LocalAuth(context: Context) {
         }
     }
 
-    private fun create(username:String,password:String,privacyVersion:Int,ownerId:String?,dest:android.content.SharedPreferences=if(ownerId==null)primary else portable):AuthResult{
+    private fun create(username:String,password:String,privacyVersion:Int,ownerId:String?,dest:android.content.SharedPreferences=storage(if(ownerId==null)"primary" else "owner")):AuthResult{
         require(privacyVersion == PRIVACY_POLICY_VERSION) { "Ознакомьтесь с политикой конфиденциальности" }
         require(!dest.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
         require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }
