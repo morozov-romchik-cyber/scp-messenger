@@ -113,8 +113,75 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private val cipher = HistoryCipher(accountKey)
 
     private val cards = app.getSharedPreferences("profile_cache_"+accountKey,Context.MODE_PRIVATE)
+    @Volatile private var pcRoute=""
+    @Volatile private var pcUntil=0L
+    private fun pcPacket(op:String)=JSONObject().put("kind","rtc").put("event","desktop112").put("time",System.currentTimeMillis()).put("op",op)
+    internal fun desktop112(sender:String,b:JSONObject,id:String):JSONObject?{
+        val uid=alertAccount?:return null
+        val trust=TrustedPeers(app,uid)
+        val now=System.currentTimeMillis()
+        if(RelaySession.current()?.uid!=uid || sender!=privacy?.getString("desktop112","") || trust.isBlocked(sender) || b.optLong("time") !in (now-60000)..(now+30000))return null
+        val names=trust.list().associate{it.id to it.username}
+        val op=b.getString("op")
+        if(op=="page"){
+            val after=b.getLong("after")
+            val rows=org.json.JSONArray()
+            val roomsById=rooms().associate{it.id to it.display}
+            val keys=mutableListOf<Long>()
+            readableDatabase.rawQuery("SELECT rowid FROM messages WHERE rowid>? AND kind IN ('text','group','file','call') AND state NOT IN ('hidden','revoked','file_deleted') ORDER BY rowid LIMIT 81",arrayOf(after.toString())).use{c->while(c.moveToNext())keys.add(c.getLong(0))}
+            var cursor=after
+            var bytes=0
+            for(k in keys.take(80)){
+                val m=read("rowid=? AND state NOT IN ('hidden','revoked','file_deleted')",arrayOf(k.toString())).firstOrNull()
+                if(m!=null && m.peer!=sender && !pinSet(app,uid,(if(m.kind=="group")"g-" else "d-")+m.peer)){
+                    val group=if(m.kind=="group")JSONObject(m.body) else null
+                    val style=if(group==null)m.style6() else noteStyle(group.optString("text"))
+                    if(!style.hidden && style.until==0L && !m.markedAdult()){
+                        val author=group?.optString("sender").orEmpty()
+                        val body=(if(author.isNotEmpty() && !m.outgoing)"@"+(names[author]?:author.take(12))+" · " else "")+
+                            (if(m.kind=="file")"📎 "+m.body+" " else "")+style.text
+                        val row=JSONObject().put("id",m.id).put("peer",m.peer).put("name",roomsById[m.peer]?:names[m.peer]?:m.peer.take(16))
+                            .put("chat",group==null && (m.peer=="local-favorites" || (m.peer in names && !trust.isBlocked(m.peer))))
+                            .put("mine",m.outgoing).put("body",body).put("time",m.createdAt)
+                        bytes+=row.toString().toByteArray().size
+                        if(bytes>88000 && rows.length()>0)break
+                        rows.put(row)
+                    }
+                }
+                cursor=k
+            }
+            if(sender!=privacy?.getString("desktop112",""))return null
+            return pcPacket(op).put("after",after).put("next",cursor).put("more",keys.isNotEmpty() && keys.last()!=cursor).put("rows",rows)
+        }
+        val target=b.getString("peer")
+        require(target!=sender && (target in names || target=="local-favorites") && !trust.isBlocked(target) && !pinSet(app,uid,"d-"+target))
+        if(op=="text"){
+            val text=b.getString("body")
+            require(text.isNotBlank() && text.toByteArray().size<=16384)
+            if(message(target,id)==null)enqueue(target,text,desktopId=UUID.fromString(id).toString())
+            return pcPacket("sent").put("id",id)
+        }
+        if(op=="signal" && target in names){
+            val msg=b.getJSONObject("msg")
+            val event=msg.getString("event")
+            val call=UUID.fromString(msg.getString("call")).toString()
+            require(event in setOf("offer","end","ice","screen995") && msg.optString("sdp").length<=50000)
+            val route=sender+"/"+target+"/"+call
+            if(event=="offer")pcRoute=route
+            if(pcRoute!=route)return null
+            pcUntil=now+14400000L
+            LiveCall.enqueue999(CallPacket(target,msg.put("kind","rtc").put("time",now).put("direct",false)))
+            if(event=="end")pcRoute=""
+        }
+        return null
+    }
     internal fun incomingCall(peer:String,body:JSONObject) {
         if(body.optString("event")=="offer" && !body.optBoolean("direct") && privacy?.getInt("calls",0)==1)return
+        val pc=privacy?.getString("desktop112","").orEmpty()
+        if(pc.isNotBlank() && System.currentTimeMillis()<pcUntil && pcRoute==pc+"/"+peer+"/"+body.optString("call") && body.optString("event") in setOf("answer","ice","screen995","end","busy","decline")){
+            LiveCall.enqueue999(CallPacket(pc,pcPacket("signal").put("peer",peer).put("msg",body)))
+            return
+        }
         alertAccount?.let { LiveCall.receive(app,it,peer,body) }
     }
     internal fun myProfile(username:String):JSONObject =
@@ -259,11 +326,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val rank=activeRank
         if(size>fileCaps[rank-1])throw RankLimit("Лимит файла для L$rank — "+fileLimits[rank-1])
     }
-    @Synchronized fun enqueue(peer: String, body: String, reply: LocalMessage? = null, forwarded: Boolean = false): LocalMessage {
+    @Synchronized fun enqueue(peer: String, body: String, reply: LocalMessage? = null, forwarded: Boolean = false, desktopId:String?=null): LocalMessage {
         val timed=peer!="local-favorites" && !forwarded
         if(timed)checkInterval()
         require(peer.isNotBlank() && body.isNotBlank() && (reply == null || reply.peer == peer))
-        val message = LocalMessage(UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), forwarded = forwarded)
+        val message = LocalMessage(desktopId?:UUID.randomUUID().toString(), peer, body, true, System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), forwarded = forwarded)
         check(insert(message)) { "Не удалось сохранить сообщение" }
         if(timed)lastText=android.os.SystemClock.elapsedRealtime()
         return message

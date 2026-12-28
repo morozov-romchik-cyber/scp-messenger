@@ -433,7 +433,10 @@ internal class InternetTransport(
         }
         historyChanged = payload.optString("kind") in setOf("text","control","receipt","voice")
         when(payload.getString("kind")){
-            "rtc" -> store.incomingCall(sender,payload)
+            "rtc" -> if(payload.optString("event")=="desktop112"){
+                store.desktop112(sender,payload,id)?.let{sendEnvelope(sender,UUID.randomUUID().toString(),it)}
+                historyChanged=payload.optString("op")=="text"
+            }else store.incomingCall(sender,payload)
             "fanout" -> {
                 val data=JSONObject(payload.getString("body"))
                 store.incoming242(data,sender,identity.fingerprint,id,payload.getLong("time"))

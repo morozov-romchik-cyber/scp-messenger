@@ -29,6 +29,7 @@ internal object Sync258{
     }
 }
 @Composable internal fun SyncPanel258(uid:String,store:LocalStore){
+    DesktopPanel112(uid)
     val ctx=LocalContext.current
     if(pinSet(ctx,uid,"d-local-favorites")){
         Text(tr("Избранное защищено PIN. Синхронизация отключена."))
@@ -127,4 +128,43 @@ internal object Sync258{
                 }.onFailure{sent=true;status="Ошибка чтения"}
             }
         }){Text(tr("Передать"))}})
+}
+
+@Composable private fun DesktopPanel112(uid:String){
+    val ctx=LocalContext.current
+    val prefs=access(ctx,uid)
+    val scope=rememberCoroutineScope()
+    var open by remember(uid){mutableStateOf(false)}
+    var bound by remember(uid){mutableStateOf(prefs.getString("desktop112","").orEmpty())}
+    var name by remember(uid){mutableStateOf("")}
+    var code by remember(uid){mutableStateOf("")}
+    var busy by remember(uid){mutableStateOf(false)}
+    var error by remember(uid){mutableStateOf(false)}
+    TextButton(onClick={open=!open}){Text("SCP Desktop")}
+    if(!open)return
+    Text(tr("Только свой ПК! Он получит историю без PIN и сможет писать и звонить от вашего имени. Отключение не стирает копию на ПК."))
+    if(bound.isNotEmpty()){
+        Text("@"+prefs.getString("desktopName112","")+" · "+bound.take(16))
+        TextButton(onClick={prefs.edit().remove("desktop112").remove("desktopName112").apply();bound="";code=""}){Text(tr("Отключить ПК"))}
+    }else{
+        OutlinedTextField(name,{name=it.trim()},enabled=!busy,label={Text("@ Desktop")},singleLine=true)
+        OutlinedTextField(code,{code=it.trim().lowercase()},enabled=!busy,label={Text(tr("Отпечаток ПК (16 знаков)"))},singleLine=true)
+        if(error)Text(tr("Проверьте имя и отпечаток ПК"))
+        Button(enabled=!busy && name.isNotEmpty() && code.matches(Regex("[a-f0-9]{16}")),onClick={
+            busy=true
+            val n=name.removePrefix("@")
+            val c=code
+            scope.launch{
+                val e=withContext(Dispatchers.IO){runCatching{DirectoryClient().lookup(n)}.getOrNull()}
+                error=runCatching{
+                    val entry=requireNotNull(e)
+                    require(entry.fingerprint.take(16)==c && entry.fingerprint!=PeerIdentity(uid).fingerprint)
+                    TrustedPeers(ctx,uid).approveIdentity(TrustedPeer(entry.fingerprint,entry.username))
+                    prefs.edit().putString("desktop112",entry.fingerprint).putString("desktopName112",entry.username).apply()
+                    bound=entry.fingerprint
+                }.isFailure
+                busy=false
+            }
+        }){Text(tr("Разрешить доступ ПК"))}
+    }
 }

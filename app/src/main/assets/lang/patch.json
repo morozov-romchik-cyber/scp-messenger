@@ -2007,5 +2007,54 @@
   "Netzwerkkonto, Kanäle und Warteschlange löschen? Dieser Schlüssel ist nicht erneut registrierbar. Lokale Daten bleiben erhalten.",
   "Supprimer le compte réseau, les canaux et la file ? Cette clé ne pourra plus être enregistrée. Les données locales resteront sur le téléphone.",
   "¿Eliminar cuenta de red, canales y cola? La clave no se podrá volver a registrar. Los datos locales permanecerán en el teléfono."
+ ],
+ "Связь с ПК": [
+  "Desktop link",
+  "关联电脑",
+  "PC-Verbindung",
+  "Connexion au PC",
+  "Conexión al PC"
+ ],
+ "В профиле откройте SCP Desktop и сверьте отпечаток для переноса истории и звонков.": [
+  "Open SCP Desktop in your profile and verify the fingerprint for history and calls.",
+  "在个人资料中打开 SCP Desktop 并核对指纹以同步历史记录和通话。",
+  "SCP Desktop im Profil öffnen und Fingerabdruck für Verlauf und Anrufe prüfen.",
+  "Ouvrez SCP Desktop dans le profil et vérifiez l’empreinte pour accéder aux discussions et aux appels.",
+  "Abre SCP Desktop en el perfil y verifica la huella para acceder al historial y las llamadas."
+ ],
+ "Только свой ПК! Он получит историю без PIN и сможет писать и звонить от вашего имени. Отключение не стирает копию на ПК.": [
+  "Only link your own PC. It receives non-PIN history and can message and call as you. Unlinking keeps the PC copy.",
+  "仅关联自己的电脑。电脑会收到未加 PIN 的记录并能以你的身份发消息和通话。解除关联不会删除副本。",
+  "Nur eigenen PC koppeln. Er erhält Verlauf ohne PIN und kann in deinem Namen schreiben und anrufen. Trennen löscht die Kopie nicht.",
+  "Liez uniquement votre PC. Il reçoit les discussions sans PIN et peut écrire et appeler en votre nom. La copie reste après déconnexion.",
+  "Vincula solo tu PC. Recibe el historial sin PIN y puede escribir y llamar en tu nombre. Al desvincular se conserva la copia."
+ ],
+ "Отключить ПК": [
+  "Unlink PC",
+  "解除关联",
+  "PC trennen",
+  "Dissocier le PC",
+  "Desvincular PC"
+ ],
+ "Отпечаток ПК (16 знаков)": [
+  "PC fingerprint (16 digits)",
+  "电脑指纹（16 位）",
+  "PC-Fingerabdruck (16 Zeichen)",
+  "Empreinte PC (16 caractères)",
+  "Huella del PC (16 caracteres)"
+ ],
+ "Проверьте имя и отпечаток ПК": [
+  "Check PC name and fingerprint",
+  "检查电脑名称和指纹",
+  "Name und Fingerabdruck prüfen",
+  "Vérifiez le nom et l’empreinte",
+  "Verifica el nombre y la huella"
+ ],
+ "Разрешить доступ ПК": [
+  "Allow PC access",
+  "允许电脑访问",
+  "PC-Zugriff erlauben",
+  "Autoriser le PC",
+  "Permitir acceso al PC"
  ]
 }
