@@ -200,6 +200,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
   const until=id=>sql.exec("SELECT until_ms FROM suspensions WHERE owner=?",id).toArray()[0]?.until_ms??-1;
   if(removed(sender))return result({error:"removed",subject:sender},403);
   const actor=personnel(sender);
+  const canHidePresence=actor.role==="admin" || actor.role==="sysadmin";
+  const concealed=(owner,role)=>(role==="admin" || role==="sysadmin") &&
+    sql.exec("SELECT hidden FROM privacy_rules WHERE owner=?",owner).toArray()[0]?.hidden===1;
   const granted260=id=>sql.exec("SELECT total FROM xp_grants WHERE owner=?",id).toArray()[0]?.total??0;
   function credits260(id){
     const sum=(table,col)=>sql.exec("SELECT COALESCE(SUM("+col+"),0) n FROM "+table+" WHERE owner=?",id).toArray()[0].n;
@@ -246,9 +249,9 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
       const person=personnel(recipient);
       const title=badge(sql,recipient).badge;
       const end=premiumEnd(sql,recipient);const plus=end>now?{premiumEnd:end,premiumMark:premiumMark(sql,recipient)}:{};
-      if(recipient===root)return result({...plus,role:"sysadmin",clearance:5,badge:title});
+      if(concealed(recipient,person.role))return result({...plus,role:person.role,clearance:person.clearance,badge:title,presenceHidden:true});
       const online=!person.blocked && rows("SELECT 1 FROM relay_presence WHERE owner=? AND expires>?",recipient,now).length>0;
-      return result({...plus,role:person.role,clearance:person.clearance,badge:title,online,...(root && rank[actor.role]>=4?{review:true}:{})});
+      return result({...plus,role:person.role,clearance:person.clearance,badge:title,online,...(recipient!==root && root && rank[actor.role]>=4?{review:true}:{})});
     }
     if(op==="status")return sender===recipient?result({ok:true}):result({error:"forbidden"},403);
     const logAction=change=>sql.exec("INSERT INTO staff_log VALUES(?,?,?,?)",sender,recipient,change,now);
@@ -1027,20 +1030,22 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    }
    reconcileInvites(sender);
    if(data.startsWith("privacy")){
-    sql.exec("INSERT INTO privacy_rules VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET hidden=excluded.hidden,invites=excluded.invites WHERE hidden!=excluded.hidden OR invites!=excluded.invites",sender,0,Number(data[8]));
+    sql.exec("INSERT INTO privacy_rules VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET hidden=excluded.hidden,invites=excluded.invites WHERE hidden!=excluded.hidden OR invites!=excluded.invites",sender,Number(canHidePresence && data[7]==="1"),Number(data[8]));
    }
-   if(action==="poll" && sender!==root){
-    if(root){
+   const hiding=concealed(sender,actor.role);
+   if(hiding)sql.exec("DELETE FROM relay_presence WHERE owner=?",sender);
+   if(action==="poll"){
+    if(root && sender!==root){
       const ip=typeof clientIp==="string" && /^[0-9a-f:.]{2,45}$/i.test(clientIp)?clientIp:null;
       sql.exec("INSERT INTO last_visit VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp,ip=excluded.ip WHERE last_visit.stamp<=excluded.stamp-10000 OR last_visit.ip IS NOT excluded.ip",sender,now,ip);
     }
-    sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
+    if(!hiding)sql.exec("INSERT INTO relay_presence VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET expires=excluded.expires WHERE relay_presence.expires<=excluded.expires-10000",sender,now+45000);
    }
    const requests=sql.exec("SELECT names.username,relay_links.sender AS fingerprint FROM relay_links JOIN names ON names.fingerprint=relay_links.sender WHERE relay_links.recipient=? AND relay_links.state='pending' ORDER BY relay_links.rowid LIMIT 100",sender).toArray();
    const outgoing=sql.exec("SELECT recipient AS fingerprint,state FROM relay_links WHERE sender=? LIMIT 200",sender).toArray();
    const accepted=sql.exec("SELECT recipient AS fingerprint FROM relay_links WHERE sender=? AND state='accepted' UNION SELECT sender AS fingerprint FROM relay_links WHERE recipient=? AND state='accepted'",sender,sender).toArray().map(x=>x.fingerprint);
    // Only lookup accepted peers or existing outgoing requests. Never disclose presence to pending contacts.
-   const peers400=[...new Set([...accepted,...outgoing.map(x=>x.fingerprint)])].filter(peer=>peer!==root);
+   const peers400=[...new Set([...accepted,...outgoing.map(x=>x.fingerprint)])];
    const statuses400=peers400.length?sql.exec(`SELECT j.value AS peer,p.expires,u.blocked,s.until_ms
       FROM json_each(?) j LEFT JOIN relay_presence p ON p.owner=j.value
       LEFT JOIN personnel u ON u.fingerprint=j.value
@@ -1053,7 +1058,7 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
    const notices=sql.exec("SELECT m.id,m.feed FROM helper_mail m LEFT JOIN helper_rewards g ON m.id=g.id WHERE m.dest=? AND (m.feed IS NOT NULL OR g.id IS NOT NULL) ORDER BY m.rowid DESC LIMIT 80",sender).toArray();
    const invites=notices.filter(m=>m.feed);
    const rewards=notices.filter(m=>!m.feed);
-   return result({credits:credits260(sender),premiumEnd:premiumEnd(sql,sender),sessionsSupported:true,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,rewardCount:rewards.length,rewardLast:rewards[0]?.id||"",inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
+   return result({credits:credits260(sender),premiumEnd:premiumEnd(sql,sender),sessionsSupported:true,canHidePresence,privacySupported:true,granted:sql.exec("SELECT total FROM xp_grants WHERE owner=?",sender).toArray()[0]?.total??0,liteSupported:true,rewardCount:rewards.length,rewardLast:rewards[0]?.id||"",inviteCount:invites.length,inviteLast:invites[0]?.id||"",bans,wipe,bulletin:sql.exec("SELECT id,detail FROM bulletin WHERE stamp>?",now-86400000).toArray()[0],quietSupported:true,ackNext:true,item:nextEnvelope(),requests,outgoing,accepted,online});
   }
   function nextEnvelope(){
    const row=sql.exec("SELECT relay_items.*,names.public_key,names.username FROM relay_items JOIN names ON names.fingerprint=relay_items.sender WHERE recipient=? ORDER BY relay_items.rowid LIMIT 1",sender).toArray()[0];

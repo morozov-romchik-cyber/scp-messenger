@@ -1391,5 +1391,47 @@
   "Bearbeitungsverlauf",
   "Historique des modifications",
   "Historial de cambios"
+ ],
+ "Быстрая передача медиа и статус в сети": [
+  "Faster media transfers and online status",
+  "加快媒体传输与在线状态",
+  "Schnellere Medienübertragung und Onlinestatus",
+  "Transfert de médias accéléré et statut en ligne",
+  "Transferencia multimedia más rápida y estado en línea"
+ ],
+ "Файлы проверяются при первом чтении. Совместимые устройства передают до четырёх блоков за запрос.": [
+  "Files are verified on the first read. Compatible devices transfer up to four blocks per request.",
+  "首次读取时校验文件。兼容设备每次请求最多传输四个数据块。",
+  "Dateien werden beim ersten Lesen geprüft. Kompatible Geräte übertragen bis zu vier Blöcke pro Anfrage.",
+  "Vérification des fichiers dès la première lecture. Les appareils compatibles transfèrent jusqu’à quatre blocs par requête.",
+  "Los archivos se verifican en la primera lectura. Los dispositivos compatibles transfieren hasta cuatro bloques por solicitud."
+ ],
+ "Статус виден по умолчанию. Скрывать его могут только администраторы и системные администраторы.": [
+  "Status is visible by default. Only administrators and system administrators can hide it.",
+  "状态默认可见。只有管理员和系统管理员可隐藏状态。",
+  "Der Status ist standardmäßig sichtbar. Nur Administratoren und Systemadministratoren können ihn verbergen.",
+  "Le statut est visible par défaut. Seuls les administrateurs et administrateurs système peuvent le masquer.",
+  "El estado es visible por defecto. Solo los administradores y administradores del sistema pueden ocultarlo."
+ ],
+ "Скрывать мой статус в сети": [
+  "Hide my online status",
+  "隐藏我的在线状态",
+  "Meinen Onlinestatus verbergen",
+  "Masquer mon statut en ligne",
+  "Ocultar mi estado en línea"
+ ],
+ "Ваш статус в сети виден другим пользователям.": [
+  "Your online status is visible to others.",
+  "其他用户可以看到您的在线状态。",
+  "Dein Onlinestatus ist für andere sichtbar.",
+  "Votre statut en ligne est visible par les autres.",
+  "Los demás pueden ver tu estado en línea."
+ ],
+ "Должность и допуск видны всем. Администраторы видят последнее подключение и IP остальных пользователей до 30 дней.": [
+  "Role and clearance are public. Administrators can see other users’ last connection and IP address for up to 30 days.",
+  "职务和权限等级公开。管理员可在 30 天内查看其他用户的上次连接和 IP 地址。",
+  "Rolle und Freigabe sind öffentlich. Administratoren sehen die letzte Verbindung und IP-Adresse anderer Nutzer bis zu 30 Tage lang.",
+  "Le rôle et le niveau sont publics. Les administrateurs voient la dernière connexion et l’adresse IP des autres utilisateurs pendant 30 jours maximum.",
+  "El cargo y el nivel son públicos. Los administradores pueden ver la última conexión e IP de otros usuarios durante 30 días."
  ]
 }

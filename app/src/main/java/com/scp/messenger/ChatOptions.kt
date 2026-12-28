@@ -29,7 +29,7 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
         Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal=18.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 TextButton(onClick=close){Text("←",color=Color.White,fontSize=26.sp)}
-                Text(if(page==4)"Конфиденциальность" else "Настройки чатов",fontSize=20.sp,color=Color.White)
+                Text(tr(if(page==4)"Конфиденциальность" else "Настройки чатов"),fontSize=20.sp,color=Color.White)
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom=40.dp)){
                 @Composable fun section(s:String){Text(s,Modifier.padding(top=22.dp,bottom=8.dp),color=accent,fontSize=15.sp)}
@@ -71,9 +71,18 @@ internal val LocalChatLook=staticCompositionLocalOf{ChatLook()}
                     DeviceSettings(uid,p,edit)
                     toggle("economy","Экономия запросов Cloudflare")
                     hint("В простое проверка сообщений выполняется реже. Возможна задержка фоновых уведомлений.")
-                    section("Конфиденциальность")
+                    section(tr("Конфиденциальность"))
 
-                    hint("Статус в сети остаётся видимым для контактов. Для SYSADMIN он скрыт.")
+                    var canHide by remember(uid){mutableStateOf(p.getBoolean("canHidePresence",false))}
+                    DisposableEffect(p){
+                        val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,k->
+                            if(k=="canHidePresence")canHide=p.getBoolean("canHidePresence",false)
+                        }
+                        p.registerOnSharedPreferenceChangeListener(listener)
+                        onDispose{p.unregisterOnSharedPreferenceChangeListener(listener)}
+                    }
+                    if(canHide)toggle("hidePresence",tr("Скрывать мой статус в сети"),false)
+                    else hint(tr("Ваш статус в сети виден другим пользователям."))
                     val contacts=listOf("Контакты","Никто")
                     val all=listOf("Все","Контакты","Никто")
                     select("photos","Фото и обложка",contacts)

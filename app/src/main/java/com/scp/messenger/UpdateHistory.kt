@@ -94,12 +94,6 @@ internal fun UpdateHistoryDialog(onClose: () -> Unit) {
                 }
             }
         },
-        dismissButton = { TextButton(onClick={
-            runCatching{
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://github.com/morozov-romchik-cyber/scp-messenger/actions/workflows/android-apk.yml?query=branch%3Aandroid-p2p-prototype+is%3Asuccess")))
-            }.onFailure{android.widget.Toast.makeText(context,tr("Нет браузера"),0).show()}
-        }){Text(tr("Сборки на GitHub"))} },
         confirmButton = { TextButton(onClick = onClose) { Text(tr("ЗАКРЫТЬ"), color = Color.White) } }
     )
 }

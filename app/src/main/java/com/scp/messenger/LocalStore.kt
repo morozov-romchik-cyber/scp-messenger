@@ -77,7 +77,19 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
     internal fun economic()=privacy?.getBoolean("economy",true)!=false
     internal fun loginSession()=loginId(app,requireNotNull(alertAccount))
-    internal fun privacyPoll():String="privacy0"+(privacy?.getInt("invites",0)?:0)
+    internal fun syncPresenceRole(allowed:Boolean){
+        val p=privacy?:return
+        if(allowed!=p.getBoolean("canHidePresence",false)){
+            val e=p.edit().putBoolean("canHidePresence",allowed)
+            if(!allowed)e.remove("hidePresence")
+            e.apply()
+        }
+    }
+    internal fun privacyPoll():String{
+        val p=privacy
+        val hide=p?.getBoolean("canHidePresence",false)==true && p.getBoolean("hidePresence",false)
+        return (if(hide)"privacy1" else "privacy0")+(p?.getInt("invites",0)?:0)
+    }
     internal fun acceptsIncoming(kind:String,body:String,known:Boolean):Boolean{
         val prefs=privacy?:return true
         fun allows(k:String)=when(prefs.getInt(k,0)){0->true;1->known;else->false}
@@ -336,16 +348,45 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     } catch (e: java.io.IOException) { throw SourceUnavailable() }
       catch (e: SecurityException) { throw SourceUnavailable() }
 
-    private fun scanOriginal(uri: Uri,limited:Boolean=false): Pair<ByteArray, Long> = openOriginal(uri).use { input ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(65536)
-        var size = 0L
-        while (true) {
-            val n = readOriginal(input, buffer)
-            if (n < 0) break
-            if (n > 0) { digest.update(buffer, 0, n); size += n; if(limited)checkSize(size) }
+    // Build the per-block verification index during the initial read, including
+    // short reads from document providers. Never persist the original bytes.
+    private fun scanOriginal(uri:Uri,limited:Boolean=false,index:File?=null):Pair<ByteArray,Long>{
+        val digest=MessageDigest.getInstance("SHA-256")
+        val block=MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(VIDEO_BLOCK)
+        var size=0L
+        val temp=index?.let{
+            check(attachments.isDirectory || attachments.mkdirs())
+            File.createTempFile("parts-",".tmp",attachments)
         }
-        digest.digest() to size
+        try{
+            temp?.outputStream()?.buffered().use { out->
+                openOriginal(uri).use { input->
+                    var filled=0
+                    while(true){
+                        val n=readOriginal(input,buffer)
+                        if(n<0)break
+                        if(n==0)continue
+                        size+=n
+                        if(limited)checkSize(size)
+                        digest.update(buffer,0,n)
+                        if(out!=null){
+                            val take=minOf(n,VIDEO_BLOCK-filled)
+                            block.update(buffer,0,take)
+                            filled+=take
+                            if(filled==VIDEO_BLOCK){
+                                out.write(block.digest())
+                                filled=n-take
+                                if(filled>0)block.update(buffer,take,filled)
+                            }
+                        }
+                    }
+                    if(filled>0)out?.write(block.digest())
+                }
+            }
+            if(temp!=null)check(temp.renameTo(requireNotNull(index)))
+            return digest.digest() to size
+        }finally{temp?.delete()}
     }
 
     private fun digestOriginal(uri: Uri): ByteArray = scanOriginal(uri).first
@@ -359,9 +400,10 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } catch (_: SecurityException) {
             error("Выберите файл из постоянного хранилища телефона")
         }
-        val (hash, size) = scanOriginal(uri,peer!="local-favorites")
-        if(offline)require(size in 1L..83886080L)
-        val message = LocalMessage(UUID.randomUUID().toString(), peer, safeFileName(name), true,
+        val id=UUID.randomUUID().toString()
+        val (hash, size) = scanOriginal(uri,peer!="local-favorites",if(peer=="local-favorites")null else hashes(id))
+        if(offline && size !in 1L..83886080L){hashes(id).delete();error("1 B – 80 MiB")}
+        val message = LocalMessage(id, peer, safeFileName(name), true,
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())

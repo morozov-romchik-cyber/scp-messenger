@@ -138,7 +138,7 @@ internal fun RolePlate(role: String,custom:String="") {
 
 
 // Display only. Never use these cached fields to authorize actions.
-internal data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false,val premiumEnd:Long=0,val premiumMark:Int=0)
+internal data class MemberCard(val role:String,val badge:String,val clearance:Int,val online:Boolean?,val at:Long,val review:Boolean=false,val premiumEnd:Long=0,val premiumMark:Int=0,val concealed:Boolean=false)
 private val premiumFrames=mutableStateMapOf<String,Long>()
 private val cards=android.util.LruCache<String,MemberCard>(128)
 
@@ -171,7 +171,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
                     val value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                         runCatching{
                             val r=personnel(uid,peerId,"member")
-                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),if(r.has("online"))r.getBoolean("online") else null,android.os.SystemClock.elapsedRealtime(),r.optBoolean("review"),r.optLong("premiumEnd"),r.optInt("premiumMark"))
+                            MemberCard(r.getString("role"),r.optString("badge").take(24),r.getInt("clearance").coerceIn(1,5),if(r.has("online"))r.getBoolean("online") else null,android.os.SystemClock.elapsedRealtime(),r.optBoolean("review"),r.optLong("premiumEnd"),r.optInt("premiumMark"),r.optBoolean("presenceHidden"))
                         }.getOrNull() ?: runCatching {
                             val entry=initial?:DirectoryClient().lookup(username)
                             entry?.takeIf{it.fingerprint==peerId && (it.role!=null || it.badge.isNotBlank())}?.let{
@@ -210,7 +210,7 @@ private val cards=android.util.LruCache<String,MemberCard>(128)
         }
     }
     PremiumBadge994(member?.premiumEnd?:0L,member?.premiumMark?:0)
-    if(role=="sysadmin")return
+    if(member?.concealed==true)return
     if(profileView && member?.review==true)ProfileReview(uid,peerId)
     val online=near || member?.online==true
     Text(note?:when{online->tr("В сети");member?.online==false->tr("Не в сети");else->tr("Статус неизвестен")},

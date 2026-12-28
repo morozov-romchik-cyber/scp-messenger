@@ -276,6 +276,7 @@ internal class InternetTransport(
     private val model=staffText(android.os.Build.MODEL.take(40).replace(Regex("[\\p{Cntrl}]")," ").trim().ifBlank{"Android"})
     private var sessions=true
     private var supportsPrivacy=true
+    private var lastPrivacy=""
     private var fullSyncAt=0L
     private var pollFailures=0
     fun reconnect() {
@@ -322,9 +323,10 @@ internal class InternetTransport(
         if (queued != null) return consume(queued)
         chainCount = 0
         val quiet = background && quietSupported
-        val lightweight=clock()<fullSyncAt
+        val privacy=store.privacyPoll()
+        val lightweight=privacy==lastPrivacy && clock()<fullSyncAt
         val mode=if(quiet)"quiet" else "poll"
-        val basic=if(lightweight)"lite" else if(supportsPrivacy)store.privacyPoll() else ""
+        val basic=if(lightweight)"lite" else if(supportsPrivacy)privacy else ""
         val payload=if(!sessions || basic.isEmpty())basic else if(lightweight)"lite:$sessionKey" else "$basic:$sessionKey:$model"
         val attempt=request(mode,data=payload)
         if(attempt.first==403 && attempt.second.optString("error")=="ended_session"){
@@ -350,6 +352,8 @@ internal class InternetTransport(
         if(response.has("premiumEnd"))store.syncPremium(response.optLong("premiumEnd"))
 
         sessions=response.optBoolean("sessionsSupported")
+        lastPrivacy=privacy
+        if(response.has("canHidePresence"))store.syncPresenceRole(response.optBoolean("canHidePresence"))
         supportsPrivacy=response.optBoolean("privacySupported")
         fullSyncAt=if(response.optBoolean("liteSupported"))clock()+(if(background)60000L else 12000L) else 0L
         quietSupported = response.optBoolean("quietSupported")
@@ -440,12 +444,19 @@ internal class InternetTransport(
                 val target=UUID.fromString(payload.getString("target")).toString()
                 val offset=payload.getLong("offset")
                 val source=store.message(sender,target)
-                val bytes=if(source!=null && store.canServe(source)) runCatching { store.serveRange(source,offset) }.getOrNull() else null
-                val reply=JSONObject().put("target",target).put("offset",offset)
-                if(bytes==null) reply.put("kind","missing")
-                else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
-                // A failed response can be requested again; do not pin the inbox.
-                runCatching { sendEnvelope(sender,UUID.randomUUID().toString(),reply) }
+                // Older clients omit the window and still receive a single block.
+                val want=payload.optInt("window",1).coerceIn(1,4)
+                val count=if(recent.size>=78 || LiveCall.stage.isNotEmpty() && !direct)1 else want
+                for(i in 0 until count){
+                    val at=offset+i.toLong()*VIDEO_BLOCK
+                    val bytes=if(source!=null && store.canServe(source))runCatching{store.serveRange(source,at)}.getOrNull() else null
+                    val reply=JSONObject().put("target",target).put("offset",at)
+                    if(bytes==null)reply.put("kind","missing")
+                    else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
+                        .put("more",i+1<count && at+bytes.size<requireNotNull(source).size)
+                    if(!runCatching{sendEnvelope(sender,UUID.randomUUID().toString(),reply)}.getOrDefault(false))break
+                    if(!reply.optBoolean("more"))break
+                }
             }
             "part","missing" -> {
                 val target=UUID.fromString(payload.getString("target")).toString()
@@ -462,6 +473,7 @@ internal class InternetTransport(
                         warning="Файл недоступен или не прошёл проверку"
                         true
                     }
+                    if(!done && payload.optBoolean("more"))pulls[target]=clock()+4500L
                     historyChanged=done
                     if(done) peerStatuses=peerStatuses-sender
                 }
@@ -575,6 +587,7 @@ internal class InternetTransport(
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
+        if(lastPrivacy!=store.privacyPoll())nextPoll=0L
         if (background != wasBackground) { fullSyncAt=0L; wasBackground=background; nextPoll=0L; idlePolls=0 }
         if (typing != null) typed=typing
         if (profile != null) profilePending=profile
@@ -650,6 +663,7 @@ internal class InternetTransport(
                 warning != null -> 4000L
                 received -> 25L
                 Radio257.active?.startsWith(accountId+"/")==true -> 1100L
+                pulls.isNotEmpty() && recent.size<78 && pulls.values.any{it>clock()} -> 250L
                 recent.size >= 105 -> 4000L
                 background && idlePolls>=8 && store.economic() -> 35000L
                 background && idlePolls>=5 -> 15000L
@@ -756,9 +770,9 @@ internal class InternetTransport(
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
-                sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","pull").put("target",note.id).put("offset",pos))
+                sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","pull").put("window",if(recent.size<78)4 else 1).put("target",note.id).put("offset",pos))
             }.onFailure { pulls[note.id]=clock()+4000L }
-            nextPoll=minOf(nextPoll,clock()+400L)
+            nextPoll=minOf(nextPoll,clock()+160L)
             return
         }
     }

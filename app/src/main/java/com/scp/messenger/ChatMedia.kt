@@ -123,7 +123,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
     }
     if(!ready){
         if(item.state=="offered" && item.size in 1L..2_097_152L){
-            LaunchedEffect(item.id){delay(350);download()}
+            LaunchedEffect(item.id,item.state){delay(60);download()}
         }
         if(item.state=="download_requested")Text("$title • Загрузка…",color=if(item.outgoing)androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
         else Button(onClick=download){Text("Скачать • $title · "+android.text.format.Formatter.formatFileSize(ctx,item.size))}

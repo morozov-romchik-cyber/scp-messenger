@@ -36,7 +36,7 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   }
   const call = (d,action,recipient="",id="",data="") => handleRelay(sql,tx,envelope(d,action,recipient,id,data),now);
   const staff=(actor,target,action)=>handleRelay(sql,tx,envelope(actor,"staff",target.id,"",action),now,a.id);
-  assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:""});
+  assert.deepEqual((await staff(c,a,"member")).body,{role:"sysadmin",clearance:5,badge:"",online:false});
   assert.equal((await call(b,"poll")).body.liteSupported,true);
   for(const action of ["poll","quiet"]){
     const light=await call(b,action,"","","lite");
@@ -51,6 +51,13 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await staff(c,b,"member")).body.online,false);
   assert.equal((await staff(c,b,"rtcconfig")).status,403);
   sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",b.id,c.id,"accepted",0);
+  const presence=(user,value)=>handleRelay(sql,tx,envelope(user,"poll","","","privacy"+value+"0"),now,a.id);
+  assert.equal((await presence(b,1)).body.canHidePresence,false);
+  assert.equal((await presence(c,0)).body.online.includes(b.id),true);
+  assert.equal((await presence(a,0)).body.canHidePresence,true);
+  assert.equal((await staff(c,a,"member")).body.online,true);
+  await presence(a,1);
+  assert.equal((await staff(c,a,"member")).body.presenceHidden,true);
   assert.equal((await staff(c,b,"rtcconfig")).body.rtcAllowed,true);
   sql.exec("DELETE FROM relay_links");
   assert.equal((await staff(c,b,"block")).status,403);
@@ -63,6 +70,13 @@ test("directory roles, clearance, protected owner and moderation", async () => {
   assert.equal((await call(c,"poll")).status,200);
   assert.equal((await staff(a,c,"inspect")).body.log.length,2);
   assert.equal((await staff(a,b,"admin:4")).body.clearance,4);
+  sql.exec("INSERT INTO relay_links VALUES(?,?,?,?)",b.id,c.id,"accepted",0);
+  assert.equal((await presence(b,1)).body.canHidePresence,true);
+  assert.equal((await staff(c,b,"member")).body.presenceHidden,true);
+  assert.equal((await presence(c,0)).body.online.includes(b.id),false);
+  await presence(b,0);
+  assert.equal((await presence(c,0)).body.online.includes(b.id),true);
+  sql.exec("DELETE FROM relay_links WHERE sender=? AND recipient=?",b.id,c.id);
   assert.equal((await staff(b,c,"helper:5")).status,403);
   assert.equal((await staff(b,c,"helper:3")).status,200);
   assert.equal((await staff(c,c,"inspect")).status,403);
