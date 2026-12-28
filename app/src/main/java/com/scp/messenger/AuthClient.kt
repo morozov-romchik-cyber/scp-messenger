@@ -15,16 +15,98 @@ internal const val PRIVACY_POLICY_VERSION = 1
 
 data class AuthResult(val user: JSONObject, val sessionCookie: String, val recoveryCodes: List<String>, val warning: String?)
 
+internal data class Account103(val slot:String,val uid:String,val name:String)
+
 class LocalAuth(context: Context) {
     private val primary=context.applicationContext.getSharedPreferences("scp_local_account",Context.MODE_PRIVATE)
     private val portable=context.applicationContext.getSharedPreferences("scp_owner_account_v1",Context.MODE_PRIVATE)
-    private val prefs get()=if(ownerSelected())portable else primary
-    fun ownerSelected()=primary.getBoolean("ownerSlot",false)
+    private val app=context.applicationContext
+    internal fun slot()=primary.getString("slot103",null)?:if(primary.getBoolean("ownerSlot",false))"owner" else "primary"
+    private fun storage(name:String)=when(name){
+        "primary"->primary
+        "owner"->portable
+        else->{
+            require(name.matches(Regex("extra_[a-z0-9_]{3,32}")))
+            app.getSharedPreferences("scp_103_"+name,Context.MODE_PRIVATE)
+        }
+    }
+    private val prefs get()=storage(slot())
+    fun ownerSelected()=slot()=="owner"
     fun hasOwner()=portable.contains("profile")
-    @Synchronized fun selectSlot(owner:Boolean){
-        require(!owner || hasOwner())
+    private fun activate(name:String){
+        check(primary.edit().putString("slot103",name).putBoolean("ownerSlot",name=="owner").commit())
+    }
+    @Synchronized fun selectSlot(owner:Boolean)=selectSignedOut(if(owner)"owner" else "primary")
+    internal fun selectSignedOut(name:String){
+        require(name=="primary" || accounts().any{it.slot==name})
         sessions.clear()
-        check(primary.edit().putBoolean("ownerSlot",owner).commit())
+        activate(name)
+    }
+    internal fun accounts():List<Account103>{
+        val extra=primary.getStringSet("extras103",emptySet()).orEmpty().sorted()
+        return (listOf("primary","owner")+extra).mapNotNull{key->
+            val info=storage(key).getString("profile",null)?:return@mapNotNull null
+            val obj=JSONObject(info)
+            Account103(key,obj.getString("id"),obj.getString("username"))
+        }
+    }
+    // A grant belongs to the current authenticated session. A standalone login
+    // never inherits the accounts that were unlocked in another session.
+    private fun grants(uid:String):Set<String>{
+        val token=sessions.load("local",uid)?:return emptySet()
+        val fields=token.split('|')
+        if(fields.first()!="token=local-session-v1")return emptySet()
+        return fields.drop(1).toSet()+uid
+    }
+    internal fun unlocked(uid:String)=grantsFor(uid).let{allowed->accounts().filter{it.uid in allowed}}
+    private fun grantsFor(uid:String):Set<String>{
+        check(profile().getString("id")==uid)
+        return grants(uid)
+    }
+    internal fun privileged(uid:String):Boolean{
+        val self=personnel(uid,null,"mybadge")
+        return self.optString("role") in setOf("admin","sysadmin") && self.optInt("blocked")==0
+    }
+    private fun authorize(uid:String){
+        check(uid in grantsFor(uid) && privileged(uid)){tr("Требуются права администратора")}
+    }
+    private fun include(uid:String,other:String)=synchronized(SessionStore::class.java){
+        val allowed=grantsFor(uid)
+        check(uid in allowed)
+        sessions.save("local",uid,"token=local-session-v1|"+(allowed+other).joinToString("|"))
+    }
+    internal fun addAccount(uid:String,name:String,password:String,consent:Boolean):AuthResult{
+        require(consent && password.isNotBlank() && name.matches(Regex("[a-zA-Z0-9_]{3,32}")))
+        val normalized=name.lowercase(Locale.ROOT)
+        require(normalized !in setOf("admin","sysadmin","moderator","helper"))
+        require(accounts().none{it.name.equals(name,true)})
+        authorize(uid)
+        val key="extra_"+normalized
+        val index=primary.getStringSet("extras103",emptySet()).orEmpty()+key
+        check(primary.edit().putStringSet("extras103",index).commit())
+        val auth=create(name,password,PRIVACY_POLICY_VERSION,null,storage(key))
+        include(uid,auth.user.getString("id"))
+        return auth
+    }
+    internal fun connectSaved(uid:String,target:Account103,password:String){
+        authorize(uid)
+        val dest=storage(target.slot)
+        require(JSONObject(dest.getString("profile",null)!!).getString("id")==target.uid)
+        checkRateLimit(dest)
+        val expected=decode(dest.getString("verifier",null)!!)
+        val actual=hash(password,decode(dest.getString("salt",null)!!))
+        if(!MessageDigest.isEqual(expected,actual))rejectCredentials(dest)
+        resetRateLimit(dest)
+        include(uid,target.uid)
+    }
+    internal fun switchTo(uid:String,target:Account103):AuthResult=synchronized(SessionStore::class.java){
+        val allowed=grantsFor(uid)
+        check(uid in allowed && target.uid in allowed)
+        val user=JSONObject(storage(target.slot).getString("profile",null)!!)
+        check(user.getString("id")==target.uid)
+        sessions.save("local",target.uid,"token=local-session-v1|"+allowed.joinToString("|"))
+        activate(target.slot)
+        result(user)
     }
     private val random = SecureRandom()
     private val sessions = SessionStore(context)
@@ -39,10 +121,10 @@ class LocalAuth(context: Context) {
 
     @Synchronized fun restoreLogin(): AuthResult? = runCatching {
         val user = profile()
-        if (sessions.load("local", user.getString("id")) == "token=local-session-v1") result(user) else null
+        if (user.getString("id") in grants(user.getString("id"))) result(user) else null
     }.getOrNull()
 
-    @Synchronized fun logout() { sessions.clear() }
+    @Synchronized fun logout() { synchronized(SessionStore::class.java){sessions.clear()} }
 
     private fun encode(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun decode(s: String) = Base64.decode(s, Base64.NO_WRAP)
@@ -57,19 +139,19 @@ class LocalAuth(context: Context) {
     private fun codeHash(code: String): String = encode(MessageDigest.getInstance("SHA-256")
         .digest(code.trim().uppercase(Locale.ROOT).toByteArray(Charsets.UTF_8)))
 
-    private fun checkRateLimit() {
+    private fun checkRateLimit(prefs:android.content.SharedPreferences=this.prefs) {
         val remaining = prefs.getLong("auth_retry_after", 0L) - System.currentTimeMillis()
         require(remaining <= 0L) { "Повторите через " + ((remaining + 999L) / 1000L) + " сек." }
     }
 
-    private fun rejectCredentials(): Nothing {
+    private fun rejectCredentials(prefs:android.content.SharedPreferences=this.prefs): Nothing {
         val count = (prefs.getInt("auth_failed", 0) + 1).coerceAtMost(12)
         val wait = if (count < 5) 0L else (30_000L * (1L shl (count - 5))).coerceAtMost(900_000L)
         check(prefs.edit().putInt("auth_failed", count).putLong("auth_retry_after", System.currentTimeMillis() + wait).commit())
         error("Неверные учётные данные" + if (wait > 0) ". Повторите через " + (wait / 1000L) + " сек." else "")
     }
 
-    private fun resetRateLimit() {
+    private fun resetRateLimit(prefs:android.content.SharedPreferences=this.prefs) {
         check(prefs.edit().remove("auth_failed").remove("auth_retry_after").commit())
     }
 
@@ -77,6 +159,7 @@ class LocalAuth(context: Context) {
     private fun result(user: JSONObject, codes: List<String> = emptyList()) = AuthResult(user, "", codes, null)
 
     @Synchronized fun register(username: String, password: String, privacyVersion: Int): AuthResult {
+        require(slot()=="primary"){tr("Другой аккаунт")}
         require(!username.equals("admin",true)){tr("Для @admin выберите восстановление из файла.")}
         return create(username,password,privacyVersion,null)
     }
@@ -94,8 +177,7 @@ class LocalAuth(context: Context) {
         }
     }
 
-    private fun create(username:String,password:String,privacyVersion:Int,ownerId:String?):AuthResult{
-        val dest=if(ownerId==null)primary else portable
+    private fun create(username:String,password:String,privacyVersion:Int,ownerId:String?,dest:android.content.SharedPreferences=if(ownerId==null)primary else portable):AuthResult{
         require(privacyVersion == PRIVACY_POLICY_VERSION) { "Ознакомьтесь с политикой конфиденциальности" }
         require(!dest.contains("profile")) { "На устройстве уже есть аккаунт. Войдите или восстановите пароль." }
         require(username.matches(Regex("[a-zA-Z0-9_]{3,32}"))) { "Ник: 3–32 символа (a-z, 0-9, _)" }

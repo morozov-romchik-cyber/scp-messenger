@@ -89,14 +89,26 @@ fun AuthScreen(weather: String, onWeather: (String) -> Unit, onAuthenticated: (S
             TextButton(onClick = { register = true; recovering = false; error = ""; password = ""; privacyAccepted = false }, modifier = Modifier.weight(1f).background(if (register) Color(0xFF333333) else Color.Transparent, RoundedCornerShape(6.dp)), enabled = !busy && result == null) { Text(tr("РЕГИСТРАЦИЯ"), color = if (register) Color.White else Color.Gray) }
         }
         if(result==null && onboarding==null && !busy){
-            if(localAuth.hasOwner()){
-                TextButton(onClick={
-                    localAuth.selectSlot(!localAuth.ownerSelected())
-                    username=localAuth.registeredUsername().orEmpty()
-                    register=username.isBlank()
-                    password="";recoveryCode="";error="";recovering=false;privacyAccepted=false
-                }){Text(tr(if(localAuth.ownerSelected())"Другой аккаунт" else "Войти как @admin"))}
-            }else{
+            val profiles=localAuth.accounts()
+            if(profiles.size>1 || localAuth.hasOwner()){
+                var listOpen by remember{mutableStateOf(false)}
+                TextButton(onClick={listOpen=true}){Text(tr("Другой аккаунт"))}
+                if(listOpen)AlertDialog(onDismissRequest={listOpen=false},title={Text(tr("Аккаунты"))},text={
+                    Column(Modifier.verticalScroll(rememberScrollState())){
+                        fun choose(slot:String){
+                            localAuth.selectSignedOut(slot)
+                            username=localAuth.registeredUsername().orEmpty()
+                            register=username.isBlank()
+                            password="";recoveryCode="";error="";recovering=false;privacyAccepted=false;listOpen=false
+                        }
+                        profiles.forEach{item->
+                            TextButton(onClick={choose(item.slot)}){Text(item.label())}
+                        }
+                        if(profiles.none{it.slot=="primary"})TextButton(onClick={choose("primary")}){Text(tr("РЕГИСТРАЦИЯ"))}
+                    }
+                },confirmButton={TextButton(onClick={listOpen=false}){Text(tr("Закрыть"))}})
+            }
+            if(!localAuth.hasOwner()){
                 OwnerPanel(localAuth){auth->
                     password="";recoveryCode="";error=""
                     completed=origin to auth

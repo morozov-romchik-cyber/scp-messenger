@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
                     val accountKey = java.security.MessageDigest.getInstance("SHA-256")
                         .digest((current.first + "\n" + user.getString("id")).toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it.toInt() and 255) }
+                    androidx.compose.runtime.key(accountKey){
                     val store = remember(accountKey) { LocalStore(applicationContext, accountKey).apply { alertAccount = user.getString("id") } }
                     DisposableEffect(store) { onDispose { store.close() } }
                     val session = remember(accountKey) { RelaySession.connect(applicationContext,user.getString("id"),user.getString("username"),accountKey) }
@@ -180,8 +181,25 @@ class MainActivity : ComponentActivity() {
                             android.widget.Toast.makeText(applicationContext, "Не удалось завершить сеанс", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
+                    val switchProfile:(Account103)->Unit={target->
+                        if(account===current && session.expelled.value==0L && LiveCall.stage.isEmpty()){
+                            runCatching{auth.switchTo(session.uid,target)}.onSuccess{next->
+                                store.alertAccount=null
+                                ShareText.publish(applicationContext,emptyList());ShareText.incoming=null
+                                LiveCall.logout()
+                                RelaySession.clear()
+                                MessageAlerts.stop(applicationContext)
+                                getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
+                                account="local" to next
+                            }.onFailure{
+                                android.widget.Toast.makeText(applicationContext,tr("Не удалось сменить аккаунт"),android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
                     if(kicked==0L)SessionGate(session.uid,logoutNow){
-                        Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow)}}
+                        Design239(session.uid){LinkHost(session.uid,user,store){ScpApp(store,session,user,weather,changeWeather,logoutNow,switchProfile)}}
+                    }
+                    Unit
                     }
                 }
             }
@@ -204,7 +222,7 @@ private data class Chat(val name: String, val id: String = "", val message: Stri
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit) {
+private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSONObject, weather: String, onWeather: (String) -> Unit, onLogout: () -> Unit, switchProfile:(Account103)->Unit) {
     val lite500=LocalLite500.current
     var selected by remember { mutableStateOf(0) }
     var selectedChat by remember { mutableStateOf<Chat?>(null) }
@@ -836,6 +854,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     Spacer(Modifier.height(10.dp))
                     Text((points?:0L).toString()+" XP   /   SCP FOUNDATION",color=Muted,fontSize=11.sp,letterSpacing=1.sp)
                 }
+                Accounts103(session.uid,voicePeer!=null || videoPeer!=null,switchProfile)
                 listOf(Triple(3,"Мой профиль",Icons.Default.Person),Triple(0,"Чаты",Icons.Default.ChatBubble),
                     Triple(1,"Контакты",Icons.Default.People),Triple(2,"Данные и память",Icons.Default.Folder),Triple(6,"Фонд SCP",Icons.Default.Star),Triple(5,"Настройки чатов",Icons.Default.Settings),Triple(4,"Конфиденциальность",Icons.Default.Lock)).forEach{(n,label,icon)->
                     if(n==6)HorizontalDivider(Modifier.padding(horizontal=18.dp,vertical=10.dp),color=Line)

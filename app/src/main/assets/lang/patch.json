@@ -1573,5 +1573,131 @@
   "Datei prüfen",
   "Vérifier le fichier",
   "Verificar archivo"
+ ],
+ "Несколько аккаунтов": [
+  "Multiple accounts",
+  "多个账户",
+  "Mehrere Konten",
+  "Comptes multiples",
+  "Varias cuentas"
+ ],
+ "Администраторы и сисадмины могут создавать аккаунты в боковом меню. Нажмите на имя для переключения. Выход завершает быстрый доступ ко всем аккаунтам.": [
+  "Administrators and system administrators can add accounts in the side menu. Tap a name to switch. Signing out ends quick access to all accounts.",
+  "管理员和系统管理员可在侧边菜单添加账户。点击名称即可切换。退出登录会关闭所有账户的快速访问。",
+  "Administratoren und Systemadministratoren können Konten im Seitenmenü hinzufügen. Zum Wechseln auf den Namen tippen. Abmelden beendet den Schnellzugriff auf alle Konten.",
+  "Les administrateurs et administrateurs système peuvent ajouter des comptes dans le menu latéral. Touchez un nom pour changer de compte. La déconnexion ferme tous les accès rapides.",
+  "Los administradores y administradores del sistema pueden añadir cuentas en el menú lateral. Toca un nombre para cambiar. Cerrar sesión desactiva el acceso rápido a todas las cuentas."
+ ],
+ "Аккаунты": [
+  "Accounts",
+  "账户",
+  "Konten",
+  "Comptes",
+  "Cuentas"
+ ],
+ "Добавить аккаунт": [
+  "Add account",
+  "添加账户",
+  "Konto hinzufügen",
+  "Ajouter un compte",
+  "Añadir cuenta"
+ ],
+ "Сначала завершите звонок или запись": [
+  "Finish the call or recording first",
+  "请先结束通话或录制",
+  "Zuerst Anruf oder Aufnahme beenden",
+  "Terminez l’appel ou l’enregistrement",
+  "Finaliza la llamada o la grabación primero"
+ ],
+ "Требуются права администратора": [
+  "Administrator access required",
+  "需要管理员权限",
+  "Administratorrechte erforderlich",
+  "Droits administrateur requis",
+  "Se requieren permisos de administrador"
+ ],
+ "Коды исчезнут через 30 секунд": [
+  "Codes disappear in 30 seconds",
+  "恢复码将在 30 秒后消失",
+  "Codes verschwinden nach 30 Sekunden",
+  "Les codes disparaîtront dans 30 secondes",
+  "Los códigos desaparecerán en 30 segundos"
+ ],
+ "Новый аккаунт получит обычные права": [
+  "The new account gets standard permissions",
+  "新账户将获得普通用户权限",
+  "Das neue Konto erhält Standardrechte",
+  "Le nouveau compte aura les droits standard",
+  "La cuenta nueva tendrá permisos normales"
+ ],
+ "Имя недоступно": [
+  "Name unavailable",
+  "用户名不可用",
+  "Name nicht verfügbar",
+  "Nom indisponible",
+  "Nombre no disponible"
+ ],
+ "Принимаю политику конфиденциальности": [
+  "I accept the privacy policy",
+  "我接受隐私政策",
+  "Ich akzeptiere die Datenschutzerklärung",
+  "J’accepte la politique de confidentialité",
+  "Acepto la política de privacidad"
+ ],
+ "Проверьте имя, пароль, права и подключение": [
+  "Check the name, password, permissions and connection",
+  "请检查用户名、密码、权限和连接",
+  "Namen, Passwort, Rechte und Verbindung prüfen",
+  "Vérifiez le nom, le mot de passe, les droits et la connexion",
+  "Comprueba el nombre, contraseña, permisos y conexión"
+ ],
+ "Не удалось сменить аккаунт": [
+  "Could not switch accounts",
+  "无法切换账户",
+  "Kontowechsel fehlgeschlagen",
+  "Changement de compte impossible",
+  "No se pudo cambiar de cuenta"
+ ],
+ "⚠ СОХРАНИТЕ КОДЫ": [
+  "⚠ SAVE YOUR CODES",
+  "⚠ 保存恢复码",
+  "⚠ CODES SPEICHERN",
+  "⚠ ENREGISTREZ LES CODES",
+  "⚠ GUARDA LOS CÓDIGOS"
+ ],
+ "пароль (мин. 10 символов)": [
+  "Password (10+ characters)",
+  "密码（至少 10 个字符）",
+  "Passwort (mind. 10 Zeichen)",
+  "Mot de passe (10 caractères min.)",
+  "Contraseña (mín. 10 caracteres)"
+ ],
+ "СОЗДАТЬ АККАУНТ": [
+  "CREATE ACCOUNT",
+  "创建账户",
+  "KONTO ERSTELLEN",
+  "CRÉER UN COMPTE",
+  "CREAR CUENTA"
+ ],
+ "ВОЙТИ": [
+  "SIGN IN",
+  "登录",
+  "ANMELDEN",
+  "SE CONNECTER",
+  "INICIAR SESIÓN"
+ ],
+ "Имя пользователя": [
+  "Username",
+  "用户名",
+  "Benutzername",
+  "Nom d’utilisateur",
+  "Nombre de usuario"
+ ],
+ "РЕГИСТРАЦИЯ": [
+  "SIGN UP",
+  "注册",
+  "REGISTRIEREN",
+  "INSCRIPTION",
+  "REGISTRO"
  ]
 }
