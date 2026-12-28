@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
@@ -1085,7 +1086,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         val profile = publicProfiles[chat.id]
                         if(chat.id != FAVORITES_ID) { Portrait(profile?.bitmap,profile?.showcase,44); Spacer(Modifier.width(10.dp)) }
                         Column(Modifier.weight(1f)) {
-                        Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(),color=name996(profile?.showcase?.rgb996?:-1,White), fontWeight = FontWeight.SemiBold,maxLines=1)
+                        Text(if (chat.id == FAVORITES_ID) chat.name else (shelves.getString("alias-"+chat.id,null) ?: profile?.name ?: chat.name)+" "+profile?.showcase?.emoji.orEmpty(),style=gradient108(profile?.showcase,White), fontWeight = FontWeight.SemiBold,maxLines=1)
                         if(chat.id==FAVORITES_ID)Text(tr("Личный архив • без передачи в сеть"),color=White,fontSize=11.sp)
                         else MemberStatus(session.uid,chat.name,chat.id,nearby.any{it.id==chat.id} || chat.id in globalOnline,
                             bans[chat.id]?.let{banLabel(it)}?:if(chat.id in typingPeers)"Печатает…" else null,header=true)
@@ -1396,27 +1397,30 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     }
     pendingAttachment?.let { uri ->
         var offline998 by remember(uri){mutableStateOf(false)}
-        var expire994 by remember(uri){mutableStateOf(false)}
+        var expiry107 by remember(uri){mutableLongStateOf(0L)}
         val peer=pendingAttachmentPeer
         AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text(tr("Отправить файл"))},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AttachFile,null);Spacer(Modifier.width(8.dp));Text(pendingAttachmentName,maxLines=2)}
                 OutlinedTextField(value=attachmentCaption,onValueChange={if(it.toByteArray(Charsets.UTF_8).size<=LanTransport.MAX_BYTES) attachmentCaption=it},label={Text(tr("Подпись к файлу"))},placeholder={Text(tr("Добавить сообщение…"))},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5)
                 FilterChip(photoMask,{photoMask=!photoMask},{Text(tr("Скрыть вложение под спойлером"))})
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Checkbox(expire994,{expire994=it},enabled=!sending)
-                    Text(tr("Скрыть через 24 часа"))
+                Text(tr("Оригинал без сжатия"))
+                Text(tr("Скрыть после отправки"))
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    listOf(0L to "∞",60000L to "00:01:00",3600000L to "01:00:00",86400000L to "24:00:00").forEach{(ms,label)->
+                        FilterChip(expiry107==ms,{expiry107=ms},{Text(label)},enabled=!sending)
+                    }
                 }
                 if(peer!=FAVORITES_ID)Row(verticalAlignment=Alignment.CenterVertically){
                     Checkbox(offline998,{offline998=it},enabled=!sending)
                     Text(tr("Зашифрованная копия на сервере · 24 ч · до 80 МиБ"),fontSize=12.sp)
                 }
-                if(expire994)Text(tr("Нужна новая версия у обоих. Сохранённые копии останутся."),fontSize=12.sp)
+                if(expiry107>0L)Text(tr("Нужна новая версия у обоих. Сохранённые копии останутся."),fontSize=12.sp)
                 Text(tr("Получатель скачает файл только по желанию."),color=Muted,fontSize=11.sp)
             }
         },confirmButton={TextButton(enabled=!sending && peer!=null,onClick={
             val destination=peer ?: return@TextButton
-            val caption=NoteStyle(attachmentCaption,photoMask,until=if(expire994)System.currentTimeMillis()+86400000L else 0L)
+            val caption=NoteStyle(attachmentCaption,photoMask,until=if(expiry107>0L)System.currentTimeMillis()+expiry107 else 0L)
             val name=pendingAttachmentName
             val reply=replyItem?.takeIf{it.peer==destination}
             sending=true
@@ -1664,7 +1668,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val premium994=RelaySession.current()?.takeIf{it.uid==user.getString("id")}?.myPremium994?.collectAsState()?.value
-                    Text(displayName, color = name996(if((premium994?.first?:0L)>System.currentTimeMillis())card.rgb996 else -1,White), fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text(displayName, style=gradient108(card.takeIf{(premium994?.first?:0L)>System.currentTimeMillis()},White), fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text("@" + user.optString("username"), color = Muted, fontSize = 13.sp)
                     badgeInfo?.let{info->
                         RolePlate(info.optString("role","user"),info.optString("badge"))
@@ -1728,12 +1732,13 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             val observer=LifecycleEventObserver { _, event ->
                 if (event==Lifecycle.Event.ON_RESUME) {
                     val nm=profileContext.getSystemService(android.app.NotificationManager::class.java)
-                    blocked=nm?.areNotificationsEnabled()!=true || nm?.getNotificationChannel("incoming")?.importance==android.app.NotificationManager.IMPORTANCE_NONE
+                    blocked=nm?.areNotificationsEnabled()!=true || nm?.getNotificationChannel(MessageAlerts.channelFor(profileContext,uid))?.importance==android.app.NotificationManager.IMPORTANCE_NONE
                 }
             }
             owner?.lifecycle?.addObserver(observer)
             onDispose { owner?.lifecycle?.removeObserver(observer) }
         }
+        ProfileTools111(uid)
         Text(tr("УВЕДОМЛЕНИЯ"),color=Muted,fontSize=11.sp,fontFamily=FontFamily.Monospace)
         Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).padding(14.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -1753,7 +1758,7 @@ private fun SettingsPanel(store:LocalStore,revision:Int,ownBadge:MutableState<or
             TextButton(onClick = {
                 profileContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,profileContext.packageName)
-                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,"incoming"))
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,MessageAlerts.channelFor(profileContext,uid)))
             }) { Text(tr("Настройки сообщений в Android")) }
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(tr("Принимать в фоне"),Modifier.weight(1f),color=White)

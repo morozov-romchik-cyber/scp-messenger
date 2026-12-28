@@ -258,7 +258,7 @@ internal class InternetTransport(
     private fun sendEnvelope(peer:String,id:String,body:JSONObject,onDirect:()->Unit={}):Boolean{
         val encrypted=encrypt(peer,id,body)
         val pipe=LiveCall.pipe
-        if(pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
+        if(!secondary105 && pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
             (LiveCall.direct || body.getString("kind") in setOf("text","control","receipt")) && id !in directPending) {
             val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
             if(runCatching{pipe.send(bytes)}.getOrDefault(false)) {
@@ -369,6 +369,19 @@ internal class InternetTransport(
         canChain = response.optBoolean("ackNext")
         return consume(response.optJSONObject("item") ?: return false)
     }
+    // A linked profile only receives messages. Never attach it to the active call.
+    private var secondary105=false
+    fun drain105(authorized:()->Boolean){
+        secondary105=true
+        repeat(5){
+            if(!authorized())return
+            val (code,response)=request("quiet",data="lite:$sessionKey")
+            if(code!=200 || !authorized())return
+            store.clearBefore(response.optLong("wipe"))
+            val item=response.optJSONObject("item")?:return
+            if(!consume(item))return
+        }
+    }
     private fun consume(item:JSONObject):Boolean {
         val sender=item.getString("sender");val id=UUID.fromString(item.getString("id")).toString()
         require(sender.matches(Regex("[0-9a-f]{64}")) && item.getString("recipient")==identity.fingerprint)
@@ -387,6 +400,10 @@ internal class InternetTransport(
             return false
         }
         try {
+            if(secondary105 && payload.optString("kind") !in setOf("text","voice","offer","control","receipt","fanout")){
+                request("defer",sender,id)
+                return false
+            }
             return process(sender,id,item,payload)
         } catch (e: Exception) {
             // Keep the original for retry, but let later messages through.

@@ -335,6 +335,15 @@ internal object LiveCall {
                     val now=android.os.SystemClock.elapsedRealtime()
                     val rate=if(previousTime999>0 && now>previousTime999)((audio+frames-previousBytes999)*8/(now-previousTime999)).coerceAtLeast(0) else 0L
                     network999="RTT "+(rtt?.let{(it*1000).toInt().toString()}?:"—")+" ms  ·  ↓ $rate kbit/s  ·  "+tr("Потери")+" $lost"
+                    if(video){
+                        packets.filter{it.members["kind"]=="video"}.forEach{stream->
+                            val m=stream.members
+                            val w=(m["frameWidth"] as? Number)?.toInt()?:0
+                            val h=(m["frameHeight"] as? Number)?.toInt()?:0
+                            val fps=(m["framesPerSecond"] as? Number)?.toInt()
+                            if(w>0 && h>0)network999+="\n↓ ${w}×${h} · "+(fps?.toString()?:"—")+" FPS"
+                        }
+                    }
                     if(video && previousTime999>0 && now>previousTime999){
                         val upload=((sentBytes-sentBytes993)*8/(now-previousTime999)).coerceAtLeast(0)
                         network999+="\n↑ $upload kbit/s  $codecs  $sent"
@@ -589,7 +598,8 @@ internal object LiveCall {
             }
             val constraints=MediaConstraints().apply{
                 for(option in listOf("googEchoCancellation","googNoiseSuppression","googAutoGainControl"))
-                    optional.add(MediaConstraints.KeyValuePair(option,"true"))
+                    optional.add(MediaConstraints.KeyValuePair(option,if(option=="googNoiseSuppression")
+                        (RelaySession.current()?.let{MessageAlerts.prefs(app,it.uid).getBoolean("noise106",true)}?:true).toString() else "true"))
             }
             val audio=engine.createAudioSource(constraints)
             source=audio

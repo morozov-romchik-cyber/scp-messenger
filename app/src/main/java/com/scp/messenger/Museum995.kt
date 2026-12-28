@@ -54,6 +54,12 @@ import org.json.JSONObject
     }
     if(d.optBoolean("weekly"))Button(enabled=!busy,onClick={fetch("relic:week")}){Text(tr("Получить предмет"))}
     if(d.optBoolean("monthly"))Button(enabled=!busy,onClick={fetch("relic:month")}){Text("✦ Premium · "+tr("Получить предмет"))}
+    var rarity110 by remember(uid){mutableIntStateOf(0)}
+    Row{
+        for(r in 0..3)TextButton(onClick={rarity110=r}){
+            Text((if(rarity110==r)"✓ " else "")+if(r==0)tr("Все") else "✦".repeat(r))
+        }
+    }
     for(section in listOf("mine","market")){
         val mine=section=="mine"
         val rows=d.getJSONArray(section)
@@ -64,6 +70,7 @@ import org.json.JSONObject
             val rev=row.getLong("revision")
             val price=row.optInt("price")
             val rank=row.getInt("rarity").coerceIn(1,3)
+            if(rarity110!=0 && rank!=rarity110)return@repeat
             key(id,rev){
                 var value by remember{mutableStateOf("")}
                 val action=tr(if(!mine)"Купить" else if(price==0)"Продать" else "Снять с продажи")

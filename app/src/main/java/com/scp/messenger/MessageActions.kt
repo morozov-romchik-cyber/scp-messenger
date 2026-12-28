@@ -87,7 +87,7 @@ internal suspend fun saveGallery(ctx:Context,name:String,write:(java.io.OutputSt
         return
     }
     if(page=="report"){
-        AlertDialog(onDismissRequest=close,title={Text(tr("Пожаловаться"))},text={Column(Modifier.verticalScroll(rememberScrollState())){DispatchForm(uid,"report",peer,if(link==null)"" else "$link ")}},confirmButton={TextButton(onClick=close){Text(tr("Закрыть"))}})
+        AlertDialog(onDismissRequest=close,title={Text(tr("Пожаловаться"))},text={Column(Modifier.verticalScroll(rememberScrollState())){DispatchForm(uid,"report",peer,if(link==null)"" else "$link ",body)}},confirmButton={TextButton(onClick=close){Text(tr("Закрыть"))}})
         return
     }
     androidx.compose.ui.window.Dialog(onDismissRequest=close){

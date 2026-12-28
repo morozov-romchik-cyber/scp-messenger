@@ -8,6 +8,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
+@Composable internal fun gradient108(card:Showcase?,fallback:Color):androidx.compose.ui.text.TextStyle{
+    val rgb=card?.rgb996?:-1
+    val start=name996(rgb,fallback)
+    return if(card?.gradient108==true && rgb in 0..0xffffff)
+        LocalTextStyle.current.copy(brush=androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(start,name996(rgb xor 0xffffff,fallback))))
+    else LocalTextStyle.current.copy(color=start)
+}
 internal fun name996(rgb:Int,fallback:Color):Color{
     if(rgb !in 0..0xffffff)return fallback
     val c=Color(rgb or 0xff000000.toInt())
@@ -22,7 +29,7 @@ internal fun name996(rgb:Int,fallback:Color):Color{
     val key="look996-"+index
     var saved by remember(key){mutableStateOf(prefs.getString(key,null))}
     var overwrite by remember(key){mutableStateOf(false)}
-    val fields=listOf("rim","rgb996","banner","portraitLoop","coverLoop","second","emoji","status")
+    val fields=listOf("rim","rgb996","gradient108","banner","portraitLoop","coverLoop","second","emoji","status")
     fun apply(j:JSONObject){store.saveExtras(j);update(j)}
     fun save(){
         val snapshot=JSONObject()
@@ -47,13 +54,17 @@ internal fun name996(rgb:Int,fallback:Color):Color{
     if(overwrite)AlertDialog(onDismissRequest={overwrite=false},title={Text(tr("Заменить оформление?"))},confirmButton={TextButton(onClick={save()}){Text(tr("Подтвердить"))}},dismissButton={TextButton(onClick={overwrite=false}){Text(tr("Отмена"))}})
     if(premium){
         var rgb by remember(data){mutableIntStateOf(data.optInt("rgb996",0x80eedd).coerceIn(0,0xffffff))}
-        Text(tr("Цвет имени")+" · #%06X".format(rgb),color=name996(rgb,Color.White))
+        var gradient by remember(data){mutableStateOf(data.optBoolean("gradient108"))}
+        Row{
+            Checkbox(gradient,{gradient=it})
+            Text(tr("Градиент имени")+" · #%06X".format(rgb),style=gradient108(Showcase(rgb996=rgb,gradient108=gradient),Color.White))
+        }
         for(shift in listOf(16,8,0)){
             Slider(((rgb shr shift) and 255).toFloat(),{rgb=(rgb and (255 shl shift).inv()) or (it.toInt() shl shift)},valueRange=0f..255f)
         }
         Row{
-            TextButton(onClick={apply(store.extras().put("rgb996",rgb))}){Text(tr("Применить"))}
-            TextButton(onClick={apply(store.extras().put("rgb996",-1))}){Text(tr("Сбросить"))}
+            TextButton(onClick={apply(store.extras().put("rgb996",rgb).put("gradient108",gradient))}){Text(tr("Применить"))}
+            TextButton(onClick={apply(store.extras().put("rgb996",-1).put("gradient108",false))}){Text(tr("Сбросить"))}
         }
     }
 }

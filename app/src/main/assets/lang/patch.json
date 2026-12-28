@@ -189,11 +189,11 @@
   "Solo copias locales"
  ],
  "Фото": [
-  "Photos",
+  "Photo",
   "照片",
-  "Fotos",
-  "Photos",
-  "Fotos"
+  "Foto",
+  "Photo",
+  "Foto"
  ],
  "Видео и кружки": [
   "Videos and video notes",
@@ -339,7 +339,7 @@
   "All",
   "全部",
   "Alle",
-  "Tout",
+  "Tous",
   "Todos"
  ],
  "Рядом": [
@@ -1741,5 +1741,159 @@
   "Kontowechsel fehlgeschlagen. Bitte erneut versuchen.",
   "Impossible de changer de compte. Réessayez.",
   "No se pudo cambiar de cuenta. Inténtalo de nuevo."
+ ],
+ "Профили, звонки и управление трафиком": [
+  "Profiles, calls and data usage",
+  "个人资料、通话和流量管理",
+  "Profile, Anrufe und Datenverbrauch",
+  "Profils, appels et consommation de données",
+  "Perfiles, llamadas y uso de datos"
+ ],
+ "В меню появились аватары и счётчики личных сообщений. Разблокированные профили могут принимать сообщения в фоне.": [
+  "The menu shows avatars and direct message counts. Unlocked profiles can receive messages in the background.",
+  "菜单显示头像和私信数量。已解锁的账号可在后台接收消息。",
+  "Im Menü stehen Avatare und die Anzahl der Direktnachrichten. Entsperrte Profile können im Hintergrund Nachrichten empfangen.",
+  "Le menu affiche les avatars et le nombre de messages privés. Les profils déverrouillés peuvent recevoir des messages en arrière-plan.",
+  "El menú muestra avatares y el número de mensajes privados. Los perfiles desbloqueados pueden recibir mensajes en segundo plano."
+ ],
+ "В профиле доступны диагностика, шумоподавление, отдельный звук и управление автозагрузкой.": [
+  "Manage diagnostics, noise suppression, notification sounds and automatic downloads in your profile.",
+  "在个人资料中管理诊断、降噪、通知声音和自动下载。",
+  "Im Profil finden Sie Diagnose, Rauschunterdrückung, Benachrichtigungstöne und automatische Downloads.",
+  "Le profil propose le diagnostic, la réduction du bruit, les sons et les téléchargements automatiques.",
+  "Gestiona el diagnóstico, la supresión de ruido, los sonidos y las descargas automáticas en tu perfil."
+ ],
+ "Таймеры вложений, цитаты в жалобах, градиент имени Premium и фильтр коллекции по редкости.": [
+  "Attachment timers, quotes in reports, Premium name gradients and a rarity filter for collections.",
+  "附件定时器、举报时引用消息、高级会员渐变昵称和收藏稀有度筛选。",
+  "Timer für Anhänge, Zitate in Meldungen, Farbverläufe für Premium-Namen und Sammlungsfilter nach Seltenheit.",
+  "Minuteries des pièces jointes, citations dans les signalements, dégradés des noms Premium et filtre de rareté.",
+  "Temporizadores de adjuntos, citas en denuncias, degradados de nombres Premium y filtro de rareza."
+ ],
+ "Введите имя без @ для удаления": [
+  "Enter the name without @ to delete",
+  "请输入不带 @ 的用户名以删除",
+  "Zum Löschen Namen ohne @ eingeben",
+  "Saisissez le nom sans @ pour supprimer",
+  "Escribe el nombre sin @ para eliminar"
+ ],
+ "Связь и диагностика": [
+  "Connectivity and diagnostics",
+  "连接与诊断",
+  "Verbindung und Diagnose",
+  "Connexion et diagnostic",
+  "Conexión y diagnóstico"
+ ],
+ "Принимать сообщения в другом профиле": [
+  "Receive messages while using another profile",
+  "使用其他账号时接收消息",
+  "Nachrichten bei Nutzung eines anderen Profils empfangen",
+  "Recevoir les messages en utilisant un autre profil",
+  "Recibir mensajes al usar otro perfil"
+ ],
+ "Отдельный звук через настройки Android": [
+  "Separate sound in Android settings",
+  "在安卓设置中单独设置提示音",
+  "Eigener Ton in den Android-Einstellungen",
+  "Son distinct dans les paramètres Android",
+  "Sonido propio en los ajustes de Android"
+ ],
+ "Шумоподавление со следующего звонка": [
+  "Noise suppression from the next call",
+  "下次通话起启用降噪",
+  "Rauschunterdrückung ab dem nächsten Anruf",
+  "Réduction du bruit dès le prochain appel",
+  "Supresión de ruido desde la próxima llamada"
+ ],
+ "Без автозагрузки в платных сетях": [
+  "Disable auto-download on metered networks",
+  "按流量计费时禁用自动下载",
+  "Kein automatischer Download bei getakteter Verbindung",
+  "Pas de téléchargement automatique sur réseau limité",
+  "Sin descarga automática en redes de uso medido"
+ ],
+ "Автозагрузка до 12 МиБ в безлимитных сетях": [
+  "Auto-download up to 12 MiB on unmetered networks",
+  "不限流量时自动下载不超过 12 MiB 的文件",
+  "Bis zu 12 MiB automatisch bei ungetakteter Verbindung laden",
+  "Téléchargement automatique jusqu’à 12 Mio sur réseau illimité",
+  "Descarga automática hasta 12 MiB en redes ilimitadas"
+ ],
+ "Всегда скачивать вручную": [
+  "Always download manually",
+  "始终手动下载",
+  "Immer manuell herunterladen",
+  "Toujours télécharger manuellement",
+  "Descargar siempre manualmente"
+ ],
+ "Оригинал без сжатия": [
+  "Uncompressed original",
+  "原文件，不压缩",
+  "Original ohne Komprimierung",
+  "Original sans compression",
+  "Original sin compresión"
+ ],
+ "Скрыть после отправки": [
+  "Hide after sending",
+  "发送后隐藏",
+  "Nach dem Senden ausblenden",
+  "Masquer après envoi",
+  "Ocultar tras enviar"
+ ],
+ "Градиент имени": [
+  "Name gradient",
+  "昵称渐变",
+  "Farbverlauf für Namen",
+  "Dégradé du nom",
+  "Degradado del nombre"
+ ],
+ "Добавить цитату сообщения": [
+  "Include message quote",
+  "引用消息",
+  "Nachricht zitieren",
+  "Citer le message",
+  "Citar mensaje"
+ ],
+ "Новое сообщение от @": [
+  "New message from @",
+  "新消息来自 @",
+  "Neue Nachricht von @",
+  "Nouveau message de @",
+  "Nuevo mensaje de @"
+ ],
+ "Входящий звонок от @": [
+  "Incoming call from @",
+  "来电来自 @",
+  "Eingehender Anruf von @",
+  "Appel de @",
+  "Llamada de @"
+ ],
+ "Сообщения": [
+  "Messages",
+  "消息",
+  "Nachrichten",
+  "Messages",
+  "Mensajes"
+ ],
+ "Видео": [
+  "Video",
+  "视频",
+  "Video",
+  "Vidéo",
+  "Vídeo"
+ ],
+ "Загрузка…": [
+  "Loading…",
+  "加载中…",
+  "Wird geladen…",
+  "Chargement…",
+  "Cargando…"
+ ],
+ "Скачать": [
+  "Download",
+  "下载",
+  "Herunterladen",
+  "Télécharger",
+  "Descargar"
  ]
 }

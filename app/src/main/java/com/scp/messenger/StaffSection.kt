@@ -20,7 +20,7 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
         text={Column{DispatchForm(uid,kind)}},confirmButton={TextButton(onClick={kind=""}){Text(tr("Закрыть"))}})
 }
 
-@Composable internal fun DispatchForm(uid:String,op:String,target:String?=null,initial:String=""){
+@Composable internal fun DispatchForm(uid:String,op:String,target:String?=null,initial:String="",quote:String=""){
     var body by remember { mutableStateOf(initial) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -28,6 +28,11 @@ private fun packet(op:String,text:String)=op+":"+Base64.getUrlEncoder().withoutP
     val scope=rememberCoroutineScope()
     val broadcast=op=="alert"
     Text(if(target!=null)"Укажите причину. Администрация увидит ваше имя и текст жалобы. Хранение до 30 дней." else if(broadcast)"Все пользователи при подключении за следующие 24 часа увидят последнее объявление." else "Укажите @ник и причину. Администрация увидит ваше имя и текст. Хранение до 30 дней.")
+    if(op=="report" && quote.isNotBlank()){
+        val excerpt=" «"+quote.filterNot{it.isISOControl()}.take(96)+"»"
+        TextButton(enabled=!busy && body.length+excerpt.length<=200 && !body.contains(excerpt),
+            onClick={body+=excerpt}){Text(tr("Добавить цитату сообщения"))}
+    }
     OutlinedTextField(body,{body=it.take(200).filterNot { c->c.isISOControl() }},enabled=!busy,label={Text("Текст · "+body.length+"/200")})
     Button(enabled=!busy && body.isNotBlank(),onClick={confirm=true}){Text(if(broadcast)"Отправить всем" else "Отправить")}
     Text(status)

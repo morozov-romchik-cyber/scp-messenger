@@ -15,6 +15,13 @@ internal object MessageAlerts {
     val groupTap=androidx.compose.runtime.mutableStateOf<String?>(null)
     val tapped = androidx.compose.runtime.mutableStateOf<String?>(null)
     fun prefs(c: Context, id: String) = c.getSharedPreferences("alerts_" + id, Context.MODE_PRIVATE)
+    fun channel108(c:Context,id:String):String{
+        val key="msg108_"+id
+        c.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+            NotificationChannel(key,tr("Сообщения")+" · "+id.take(6),NotificationManager.IMPORTANCE_HIGH))
+        return key
+    }
+    fun channelFor(c:Context,id:String)=if(prefs(c,id).getBoolean("ownSound108",false))channel108(c,id) else "incoming"
     fun channels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel("incoming", "Сообщения", NotificationManager.IMPORTANCE_HIGH))
@@ -30,21 +37,22 @@ internal object MessageAlerts {
         return PendingIntent.getActivity(c,peer?.hashCode() ?: 0,i,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
     fun post(c: Context,id: String,peer: String,chat:String=peer,group:String?=null,call:Boolean=false) {
-        if (RelaySession.current()?.uid != id) return
+        val active=RelaySession.current()?.uid ?: return
+        val linked=if(active==id)null else (LocalAuth(c).unlocked(active).firstOrNull{it.uid==id} ?: return)
         val p = prefs(c,id)
-        if ((!call && visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
+        if ((linked==null && !call && visible && resumed && (openGroup ?: openPeer) == chat) || !p.getBoolean("enabled",true) || p.getBoolean(chat,false)) return
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val name = TrustedPeers(c,id).list().find { it.id == peer }?.username ?: peer.take(10)
         channels(c)
-        val sender = RelaySession.current()?.view?.value?.profiles?.get(peer)?.name?.let {
+        val sender = RelaySession.current()?.takeIf{it.uid==id}?.view?.value?.profiles?.get(peer)?.name?.let {
             if (it.equals(name,true)) "@"+name else it+" (@"+name+")"
         } ?: "@"+name
-        val note = Notification.Builder(c,if(call)"calls253" else "incoming").setSmallIcon(android.R.drawable.ic_dialog_email)
-            .setContentTitle(group ?: sender).setContentText((if(call)"Входящий звонок от @" else "Новое сообщение от @")+name)
+        val note = Notification.Builder(c,if(call)"calls253" else channelFor(c,id)).setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(if(linked==null)group ?: sender else "@"+linked.name+" · "+(group ?: sender)).setContentText(tr(if(call)"Входящий звонок от @" else "Новое сообщение от @")+name)
             .setCategory(if(call) Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true)
             .setTimeoutAfter(if(call)75000L else 0L)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,chat)).build()
-        c.getSystemService(NotificationManager::class.java)?.notify(chat,if(call)253 else 1,note)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c,if(linked==null)chat else null)).build()
+        c.getSystemService(NotificationManager::class.java)?.notify(if(linked==null)chat else "$id:$chat",if(call)253 else 1,note)
     }
     fun start(c: Context,id: String) {
         channels(c)

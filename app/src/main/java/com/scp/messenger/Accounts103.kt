@@ -1,5 +1,7 @@
 package com.scp.messenger
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,10 +37,27 @@ internal fun Account103.label()="@"+name+if(slot=="owner")" · "+tr("Ключ в
     if(allowed.size>1 || authorized){
         Text(tr("Аккаунты"),Modifier.padding(horizontal=18.dp,vertical=6.dp))
         if(blocked)Text(tr("Сначала завершите звонок или запись"),Modifier.padding(horizontal=18.dp))
-        allowed.filter{it.uid!=uid}.forEach{item->
+        allowed.filter{it.uid!=uid}.forEach{item->key(item.uid){
+            val count by produceState(0,item.uid){
+                while(isActive){
+                    value=withContext(Dispatchers.IO){runCatching{
+                        LocalStore(ctx,accountDb105(item.uid)).use{it.unread600().values.sum()}
+                    }.getOrDefault(0)}
+                    delay(8000)
+                }
+            }
+            val avatar by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,item.uid){
+                value=withContext(Dispatchers.IO){runCatching{ProfileAppearance(ctx,item.uid).loadAvatar()?.asImageBitmap()}.getOrNull()}
+            }
             OutlinedButton(modifier=Modifier.padding(horizontal=12.dp).fillMaxWidth(),
-                enabled=!busy && !blocked,onClick={switch(item)}){Text("⇄  "+item.label())}
-        }
+                enabled=!busy && !blocked,onClick={switch(item)}){
+                avatar?.let{androidx.compose.foundation.Image(it,null,Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape))}
+                    ?:Text(item.name.take(2).uppercase(),fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text(item.label(),Modifier.weight(1f))
+                if(count>0)Badge{Text(count.toString())}
+            }
+        }}
         if(authorized){
             TextButton(enabled=!busy && !blocked,modifier=Modifier.fillMaxWidth(),onClick={target=null;form=true}){
                 Text("＋ "+tr("Добавить аккаунт"))
@@ -104,4 +123,66 @@ internal fun Account103.label()="@"+name+if(slot=="owner")" · "+tr("Ключ в
             }
         }){Text(tr(if(other==null)"СОЗДАТЬ АККАУНТ" else "ВОЙТИ"))}},
         dismissButton={TextButton(enabled=!busy,onClick={form=false}){Text(tr("Отмена"))}})
+}
+
+internal fun accountDb105(uid:String)=java.security.MessageDigest.getInstance("SHA-256")
+    .digest(("local\n"+uid).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
+
+internal suspend fun monitor105(app:android.content.Context,active:String){
+    val auth=LocalAuth(app)
+    val job=currentCoroutineContext()[Job]!!
+    while(job.isActive){
+        delay(if(MessageAlerts.resumed)15000L else 45000L)
+        if(LiveCall.stage.isNotEmpty() || DirectoryRoute.offline)continue
+        val linked=runCatching{if(auth.accounts().size<2)emptyList() else auth.unlocked(active)}.getOrNull()?:continue
+        for(item in linked){
+            if(item.uid==active)continue
+            val p=MessageAlerts.prefs(app,item.uid)
+            fun allowed()=job.isActive && RelaySession.current()?.uid==active &&
+                p.getBoolean("linked105",true) && (MessageAlerts.resumed || p.getBoolean("background",true)) &&
+                auth.unlocked(active).any{it.uid==item.uid}
+            try{
+                if(!allowed())continue
+                LocalStore(app,accountDb105(item.uid)).use{db->
+                    db.alertAccount=item.uid
+                    InternetTransport(item.uid,item.name,DirectoryClient(),TrustedPeers(app,item.uid),db).drain105(::allowed)
+                }
+            }catch(e:CancellationException){throw e}catch(_:Exception){ /* retry on next cycle */ }
+            delay(1000)
+        }
+    }
+}
+
+@Composable internal fun ProfileTools111(uid:String){
+    val ctx=LocalContext.current
+    val p=remember(uid){MessageAlerts.prefs(ctx,uid)}
+    var show by remember(uid){mutableStateOf(false)}
+    OutlinedButton(onClick={show=true},modifier=Modifier.fillMaxWidth()){Text(tr("Связь и диагностика"))}
+    if(!show)return
+    @Composable fun flag(key:String,label:String,default:Boolean){
+        var on by remember(uid,key){mutableStateOf(p.getBoolean(key,default))}
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            Text(tr(label),Modifier.weight(1f))
+            Switch(on,{on=it;p.edit().putBoolean(key,it).apply()})
+        }
+    }
+    AlertDialog(onDismissRequest={show=false},title={Text(tr("Связь и диагностика"))},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            flag("linked105","Принимать сообщения в другом профиле",true)
+            flag("ownSound108","Отдельный звук через настройки Android",false)
+            flag("noise106","Шумоподавление со следующего звонка",true)
+            flag("save111","Без автозагрузки в платных сетях",true)
+            flag("fast111","Автозагрузка до 12 МиБ в безлимитных сетях",false)
+            flag("manual111","Всегда скачивать вручную",false)
+            HorizontalDivider()
+            val session=RelaySession.current()?.takeIf{it.uid==uid}
+            if(session!=null){
+                val view by session.view.collectAsState()
+                Text(view.status)
+                Text(tr("В сети")+" · "+view.online.size)
+                if(LiveCall.network999.isNotBlank())Text(LiveCall.network999)
+                TextButton(onClick={session.wake.trySend(Unit)}){Text(tr("Обновить"))}
+            }
+        }
+    },confirmButton={TextButton(onClick={show=false}){Text(tr("Закрыть"))}})
 }

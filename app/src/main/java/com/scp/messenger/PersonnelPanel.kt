@@ -384,8 +384,9 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
         }
         }
     }
+    var typedName105 by remember(confirm,target){mutableStateOf("")}
     if(confirm.isNotBlank()) AlertDialog(onDismissRequest={confirm=""},title={Text(tr("Подтверждение"))},
-        text={Text("@"+target?.username+" • "+when(confirm) {
+        text={Column{Text("@"+target?.username+" • "+when(confirm) {
             "beta500:1" -> "Открыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
             "beta500:0" -> "Закрыть доступ к закрытой бете 0.5 для @"+card?.optString("username")+"?"
             "sysadmin:1" -> "Назначить @"+card?.optString("username")+" сисадмином L5? Будут доступны управление персоналом, наградами и магазином. Назначать других сисадминов может только владелец."
@@ -395,6 +396,8 @@ private fun StaffDialog(id:String,self:JSONObject,closePanel:()->Unit) {
             "block" -> "Заблокировать доступ к интернет-каналу?"
             "unblock" -> "Восстановить доступ к интернет-каналу?"
             else -> if(confirm.startsWith("grantxp:"))"Начислить "+confirm.split(":")[1]+" XP для @"+card?.optString("username")+"?" else if(confirm.startsWith("ban:")) "Блокировка на "+confirm.substringAfter(":")+" мин" else if(confirm.startsWith("block:")) "Блокировка на "+confirm.substringAfter(":")+" ч" else (badges.find{it.optString("id")==badgeId}?.optString("title")?.plus(" • ") ?: "")+role.uppercase()+" • L"+level
-        })},confirmButton={Button(onClick={val action=confirm;confirm="";runAction(action)}){Text(tr("Применить"))}},
+        })
+        if(confirm=="erase")OutlinedTextField(typedName105,{typedName105=it},singleLine=true,label={Text(tr("Введите имя без @ для удаления"))})
+        }},confirmButton={Button(enabled=confirm!="erase" || (typedName105.isNotEmpty() && typedName105==target?.username),onClick={val action=confirm;confirm="";runAction(action)}){Text(tr("Применить"))}},
         dismissButton={TextButton(onClick={confirm=""}){Text(tr("Отмена"))}})
 }

@@ -15,21 +15,31 @@ internal object UiLanguage {
         context.getSharedPreferences("scp_appearance",0).edit().putString("language",code).apply()
         load(context)
     }
+    private var cachedCode111=""
+    private var cachedLabels111=emptyMap<String,String>()
     fun load(context:Context){
         preference=context.getSharedPreferences("scp_appearance",0).getString("language",null)?.takeIf{it in choices}?:"auto"
         val locales=context.resources.configuration.locales
         val code=if(preference=="auto") (0 until locales.size()).map{locales[it].language}.firstOrNull{it in choices}?:"en" else preference
         require(code in choices)
+        if(code==cachedCode111){
+            table=if(code=="ru")emptyMap() else StaticLabels.cached(context,code)+cachedLabels111
+            current=code
+            return
+        }
         val next=if(code=="ru") emptyMap() else runCatching {
             val obj=JSONObject(context.assets.open("lang/"+code+".json").bufferedReader(Charsets.UTF_8).use{it.readText()})
             obj.keys().asSequence().associateWith{obj.getString(it)}
         }.getOrDefault(emptyMap())
-        table=if(code=="ru")next else StaticLabels.cached(context,code)+next+extra995.mapValues{it.value[choices.keys.indexOf(code)-1]}
+        var labels=if(code=="ru")next else next+extra995.mapValues{it.value[choices.keys.indexOf(code)-1]}
         if(code!="ru"){
             val index=choices.keys.indexOf(code)-1
             val patch=JSONObject(context.assets.open("lang/patch.json").bufferedReader().use{it.readText()})
-            table=table+patch.keys().asSequence().associateWith{patch.getJSONArray(it).getString(index)}
+            labels=labels+patch.keys().asSequence().associateWith{patch.getJSONArray(it).getString(index)}
         }
+        cachedCode111=code
+        cachedLabels111=labels
+        table=if(code=="ru")emptyMap() else StaticLabels.cached(context,code)+labels
         current=code
     }
     fun text(value: String): String = table[value] ?: value

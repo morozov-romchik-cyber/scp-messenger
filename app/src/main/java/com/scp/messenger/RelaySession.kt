@@ -90,7 +90,10 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
             worker?.cancel()
             worker=null
         } else if (worker?.isActive != true && scope.isActive) {
-            worker=scope.launch { runRelay() }
+            worker=scope.launch {
+                val linked=launch{monitor105(app,uid)}
+                try{runRelay()}finally{linked.cancel()}
+            }
         }
         wake.trySend(Unit)
     }

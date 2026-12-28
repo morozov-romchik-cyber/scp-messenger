@@ -110,7 +110,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
     val initialId=item.id
     val ctx=LocalContext.current
     val video=item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
-    val title=if(video)"Видео" else "Фото"
+    val title=tr(if(video)"Видео" else "Фото")
     val scope=rememberCoroutineScope()
     var full by remember(item.id){mutableStateOf(false)}
     val ready=item.state !in setOf("offered","download_unavailable","download_requested")
@@ -122,11 +122,19 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
         }
     }
     if(!ready){
-        if(item.state=="offered" && item.size in 1L..2_097_152L){
-            LaunchedEffect(item.id,item.state){delay(60);download()}
+        val pref=RelaySession.current()?.let{MessageAlerts.prefs(ctx,it.uid)}
+        val metered=ctx.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered!=false
+        val ceiling=when{
+            pref?.getBoolean("manual111",false)==true -> 0L
+            metered && pref?.getBoolean("save111",true)!=false -> 0L
+            !metered && pref?.getBoolean("fast111",false)==true -> 12_582_912L
+            else -> 2_097_152L
         }
-        if(item.state=="download_requested")Text("$title • Загрузка…",color=if(item.outgoing)androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
-        else Button(onClick=download){Text("Скачать • $title · "+android.text.format.Formatter.formatFileSize(ctx,item.size))}
+        if(item.state=="offered" && item.size in 1L..ceiling){
+            LaunchedEffect(item.id,item.state,ceiling){delay(100);download()}
+        }
+        if(item.state=="download_requested")Text("$title • "+tr("Загрузка…"),color=if(item.outgoing)androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
+        else Button(onClick=download){Text(tr("Скачать")+" • $title · "+android.text.format.Formatter.formatFileSize(ctx,item.size))}
         return
     }
     var thumb by remember(item.id){mutableStateOf<Bitmap?>(null)}

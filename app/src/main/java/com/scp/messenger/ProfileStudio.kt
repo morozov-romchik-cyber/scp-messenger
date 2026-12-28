@@ -36,11 +36,11 @@ private fun decodeCard(value:String):ImageBitmap? {
         BitmapFactory.decodeByteArray(b,0,b.size)?.asImageBitmap()
     }.getOrNull()
 }
-internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0,val portraitLoop:ImageBitmap?=null,val coverLoop:ImageBitmap?=null,val emoji:String="",val rgb996:Int=-1){
+internal data class Showcase(val status:String="",val rim:Int=0,val sample:String="",val track:String="",val joined:Long=0,val earned:Int=0,val banner:ImageBitmap?=null,val second:ImageBitmap?=null,val birthday:String="",val division:Int=0,val uniform:Int=0,val serial:Long=0,val portraitLoop:ImageBitmap?=null,val coverLoop:ImageBitmap?=null,val emoji:String="",val rgb996:Int=-1,val gradient108:Boolean=false){
     companion object{
         fun parse(j:JSONObject)=Showcase(j.optString("status").take(64).filterNot{it.isISOControl()},
             j.optInt("rim").coerceIn(0,7),j.optString("sample").take(32000),j.optString("track").take(512).takeIf{it.startsWith("https://")}.orEmpty(),j.optLong("joined").takeIf{it in 1L..System.currentTimeMillis()}?:0L,
-            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"),decodeCard(j.optString("portraitLoop")),decodeCard(j.optString("coverLoop")),j.optString("emoji").takeIf{it in statusIcons}.orEmpty(),j.optInt("rgb996",-1))
+            j.optInt("earned").coerceIn(0,4),decodeCard(j.optString("banner")),decodeCard(j.optString("second")),j.optString("birthday").takeIf{it.matches(Regex("[0-9]{2}[.][0-9]{2}"))}.orEmpty(),j.optInt("division").coerceIn(0,4),j.optInt("uniform").coerceIn(0,3),j.optLong("serial"),decodeCard(j.optString("portraitLoop")),decodeCard(j.optString("coverLoop")),j.optString("emoji").takeIf{it in statusIcons}.orEmpty(),j.optInt("rgb996",-1),j.optBoolean("gradient108"))
     }
 }
 @Composable internal fun Portrait(photo:ImageBitmap?,card:Showcase?,size:Int){
