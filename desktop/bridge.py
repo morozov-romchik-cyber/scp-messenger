@@ -35,6 +35,7 @@ class Call:
                     if not 0<size<80000:raise ValueError()
                     b=json.loads(self.rfile.read(size))
                     call.last=time.monotonic()
+                    if b.get('closed'):call.closed=True
                     if b.get('event'):
                         send(peer,dict(event=b['event'],call=token,sdp=b.get('sdp','')))
                         if b['event']=='end':call.closed=True

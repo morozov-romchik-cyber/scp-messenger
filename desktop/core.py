@@ -125,6 +125,9 @@ class Client:
         self.linked=False
         self.auto_files=True
         self.scan_due=0
+        self.last_phone=0
+        self.probe_id=uid()
+        self.was_online=False
         self.routes={}
         self.existing=set()
         for fp,r in self.peers.items():
@@ -178,6 +181,7 @@ class Client:
         phone=self.add(name)
         require(self.state.get('phone',phone)==phone,'changed')
         self.state.update(phone=phone,v3=True)
+        self.probe_id=uid()
         self.profile_due=0
         self.next_page=0
         self.save()
@@ -222,6 +226,7 @@ class Client:
         if abs(now()-p.get('time',0))>60000:return
         if p.get('event')=='desktop112':
             if fp!=self.state.get('phone'):return
+            self.last_phone=now()
             if p.get('op')=='approved':
                 if now()<p['until']<=now()+86500000:
                     self.state.setdefault('approvals',{})[p['peer']]=p['until']
@@ -246,6 +251,7 @@ class Client:
                         self.save()
                     else:self.downloads[key]=(buf,0)
             elif p.get('op')=='page' and p['after']==self.state.get('cursor',0):
+                self.probe_id=uid()
                 for row in p['rows']:
                     key='m:'+row['peer']
                     name='☎ '+str(row['name'])[:64]
@@ -265,6 +271,12 @@ class Client:
                     self.profile_due=0
                 self.save()
             elif p.get('op')=='sent':
+                for k in self.peers:
+                    if k.startswith('m:') and (k,p['id']) in self.existing:
+                        row=self.row(k,p['id'],True)
+                        if row and row.get('status')=='◷':row['status']='✓'
+                        break
+                self.save()
                 self.next_page=0
             elif p.get('op')=='signal':
                 self.receive_rtc('m:'+p['peer'],p['msg'])
@@ -280,7 +292,10 @@ class Client:
                 self.out[mid]=[fp[2:],self.mirror('text',dict(body=body))]
                 self.peers[fp]['rows'].append(dict(id=mid,body=body,time=now(),mine=True,status='◷'))
                 self.existing.add((fp,mid))
-            else:self.out[mid]=[self.state['phone'],self.bridge('text',peer=fp[2:],body=body)]
+            else:
+                self.out[mid]=[self.state['phone'],self.bridge('text',peer=fp[2:],body=body)]
+                self.peers[fp]['rows'].append(dict(id=mid,body=body,time=now(),mine=True,status='◷'))
+                self.existing.add((fp,mid))
             self.save()
             return
         if fp=='saved':
@@ -376,7 +391,14 @@ class Client:
                 self.relay('defer',item['sender'],item['id'])
                 break
             self.relay('ack',item['sender'],item['id'])
-        for mid,(fp,p) in list(self.out.items())[:5]:
+        phone=self.state.get('phone')
+        available=now()-self.last_phone<35000
+        if phone and phone in self.online and not self.was_online:
+            self.probe_id=uid()
+            self.next_page=0
+        self.was_online=phone in self.online
+        pending=[(mid,v) for mid,v in self.out.items() if v[1].get('event')!='desktop112' or available]
+        for mid,(fp,p) in pending[:5]:
             if p.get('event')=='desktop112':p['time']=now()
             try:self.send(fp,mid,p)
             except ValueError as exc:
@@ -391,7 +413,7 @@ class Client:
             else:row=self.row(fp,mid,True)
             if row and row.get('status')!='✓✓':row['status']='✓'
             self.save()
-        if self.auto_files and not self.downloads and now()>self.scan_due:
+        if available and self.auto_files and not self.downloads and now()>self.scan_due:
             self.scan_due=now()+5000
             for f,peer in self.peers.items():
                 if not f.startswith('m:'):continue
@@ -402,13 +424,20 @@ class Client:
         for key,(buf,last) in list(self.downloads.items())[:2]:
             if now()-last>15000:
                 if key[0].startswith('m:'):
+                    if not available:continue
                     self.send(self.state['phone'],uid(),self.bridge('attachment',peer=key[0][2:],id=key[1],offset=len(buf)))
                 else:self.send(key[0],uid(),dict(kind='pull',target=key[1],offset=len(buf)))
                 self.downloads[key]=(buf,now())
 
         if self.state.get('phone') and now()>=self.next_page:
             self.next_page=now()+16000
-            self.send(self.state['phone'],uid(),self.bridge('page',after=self.state.get('cursor',0)))
+            if now()-getattr(self,'probe_at',0)>1800000:
+                self.probe_id=uid()
+                self.probe_at=now()
+            if now()-self.last_phone>60000 and self.last_phone:
+                self.probe_id=uid()
+                self.last_phone=0
+            self.send(phone,self.probe_id,self.bridge('page',after=self.state.get('cursor',0)))
 
         if now()>self.profile_due:
             self.profile_due=now()+120000

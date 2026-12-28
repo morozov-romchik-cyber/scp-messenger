@@ -63,7 +63,7 @@ async function describe(answer){
  await send(answer?'answer':'offer',pc.localDescription.sdp);ready=true
 }
 async function handle(p){
- if(['end','busy','decline'].includes(p.event)){finish(false);return}
+ if(['end','busy','decline'].includes(p.event)){finish(false);await post({closed:true});return}
  if(p.event==='offer'||p.event==='answer'){
   await pc.setRemoteDescription({type:p.event,sdp:p.sdp})
   if(p.event==='offer'){

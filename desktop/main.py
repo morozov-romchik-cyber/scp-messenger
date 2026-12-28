@@ -1,10 +1,10 @@
-import time,webbrowser
+import sys,time,webbrowser
 from bridge import Call
 import subprocess
 WIN=sys.platform=='win32'
 if WIN:from native import CallWindow,startup,Updates
 from core import uid
-import os,sys,copy,queue,tempfile,traceback
+import os,copy,queue,tempfile,traceback
 from pathlib import Path
 from datetime import datetime
 import i18n
@@ -240,6 +240,7 @@ class App(QMainWindow):
         self.raise_()
         self.activateWindow()
     def login(self):
+        if self.popup:self.popup.close()
         if self.call:self.call.close();self.call=None
         self.approvals={}
         self.active=False
@@ -424,6 +425,7 @@ class App(QMainWindow):
             if not webbrowser.open(self.call.url):QMessageBox.information(self,'SCP',self.call.url)
     def clean_call(self):
         if self.call and (self.call.closed or time.monotonic()-self.call.last>90):
+            if self.popup:self.popup.close()
             self.call.close()
             self.call=None
             self.command('quiet')
@@ -595,6 +597,7 @@ class App(QMainWindow):
             event.ignore()
             self.hide()
             return
+        if self.popup:self.popup.close()
         if self.call:self.call.close();self.call=None
         self.worker.requestInterruption()
         if self.worker.isRunning():
@@ -623,5 +626,12 @@ if __name__=='__main__':
             win.call=Call('mock',uid(),lambda *args:None,dict(event='end'),0)
             win.launch_call(win.call.token)
             assert win.popup is not None
-        QTimer.singleShot(2300,win.exit_app)
+            def verify_window():
+                if not win.call or not win.call.closed:
+                    print('Call page did not complete local handshake',flush=True)
+                    os._exit(7)
+                win.exit_app()
+            win.timer.stop()
+            QTimer.singleShot(8500,verify_window)
+        else:QTimer.singleShot(350,win.exit_app)
     sys.exit(app.exec())
