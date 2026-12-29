@@ -496,13 +496,28 @@ internal class InternetTransport(
                     if(reply.optString("op")=="console114"){
                         val cmd=payload.optString("cmd")
                         val target=payload.optString("target").ifEmpty{identity.fingerprint}
-                        val regular=cmd in setOf("feeds","bots","ledger") || cmd.matches(Regex("feed:[a-f0-9-]{36}:[0-9]{1,16}"))
+                        val regular=cmd in setOf("feeds","bots","ledger") || cmd.matches(Regex("read:[a-f0-9-]{36}"))
                         val staff=cmd in setOf("roster","audit","reports","unblock","metrics") ||
                             cmd.matches(Regex("people:[0-9]{1,6}|ban:(-1|[1-9][0-9]{0,6})|(user|helper|moderator|admin):[1-5]"))
                         val allowed=regular || (staff && store.prefs113().getLong("deskAdmin114",0L)>System.currentTimeMillis())
                         if(allowed && target.matches(Regex("[a-f0-9]{64}"))){
                             val (status,data)=request("staff",target,data=cmd)
-                            if(status==200)reply.put("result",data)
+                            if(status==200){
+                                if(cmd=="feeds" || cmd.startsWith("read:")){
+                                    val input=data.optJSONArray("items") ?: org.json.JSONArray()
+                                    val output=org.json.JSONArray()
+                                    var left=22000
+                                    for(i in 0 until input.length()){
+                                        val item=input.optJSONObject(i) ?: continue
+                                        val lite=JSONObject()
+                                        for(field in listOf("id","title","byline","body"))if(item.has(field))lite.put(field,item.optString(field))
+                                        left-=lite.toString().toByteArray().size
+                                        if(left<0)break
+                                        output.put(lite)
+                                    }
+                                    reply.put("result",JSONObject().put("items",output))
+                                }else reply.put("result",data)
+                            }
                         }
                         reply.put("cmd",cmd)
                     }
