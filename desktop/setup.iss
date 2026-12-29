@@ -1,7 +1,7 @@
 [Setup]
 AppId=SCPMessengerDesktop
 AppName=SCP Messenger
-AppVersion=0.4.0
+AppVersion=0.5.0
 DefaultDirName={localappdata}\Programs\SCP Messenger
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

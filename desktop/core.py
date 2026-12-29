@@ -203,7 +203,7 @@ class Client:
     def mirror(self,op,msg):
         return dict(kind='rtc',event='fromPC113',owner=self.state['phone'],op=op,msg=msg,time=now())
     def signal(self,fp,p):
-        require(fp in self.peers and p.get('event') in ('offer','answer','ice','end','screen995'))
+        require(fp in self.peers and p.get('event') in ('offer','groupOffer','answer','ice','end','screen995'))
         p.update(kind='rtc',time=now(),video=True,share995=True,direct=False)
         if fp.startswith('m:'):
             if p['event']=='offer':self.routes[p['call']]=self.independent(fp)
@@ -298,7 +298,7 @@ class Client:
             elif p.get('op')=='signal':
                 self.receive_rtc('m:'+p['peer'],p['msg'])
             return
-        if fp in self.peers and p.get('event') in ('offer','answer','ice','screen995','end','busy','decline') and isinstance(p.get('sdp',''),str):
+        if fp in self.peers and p.get('event') in ('offer','groupOffer','answer','ice','screen995','end','busy','decline') and isinstance(p.get('sdp',''),str):
             self.events.append((fp,p))
     def queue(self,fp,body,path=None):
         require(bool(body.strip()) and len(body.encode())<=16384,'length')

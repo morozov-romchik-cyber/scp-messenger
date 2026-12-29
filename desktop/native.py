@@ -99,7 +99,7 @@ class Updates(QObject):
                     if not match or release['draft'] or release['prerelease']:continue
                     version=tuple(map(int,match.groups()))
                     for a in release['assets']:
-                        if version>(0,4,0) and a['name']=='SCP-Messenger-Setup.exe' and re.fullmatch('sha256:[0-9a-f]{64}',a.get('digest') or ''):
+                        if version>(0,5,0) and a['name']=='SCP-Messenger-Setup.exe' and re.fullmatch('sha256:[0-9a-f]{64}',a.get('digest') or ''):
                             options.append((version,a))
                 if not options:
                     if manual:self.ready.emit('')

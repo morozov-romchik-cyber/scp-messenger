@@ -4,7 +4,8 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 
 class Call:
-    def __init__(self,peer,token,send,offer,lang):
+    def __init__(self,peer,token,send,offer,lang,group=None):
+        self.members=list(group or {peer:peer})
         self.peer,self.token=peer,token
         self.inbox=queue.Queue(128)
         self.last=time.monotonic()
@@ -14,6 +15,9 @@ class Call:
         if offer:self.inbox.put(offer)
         route='/'+secrets.token_urlsafe(32)+'/'
         page=Path(__file__).with_name('call.html').read_bytes()
+        if group:
+            script=Path(__file__).with_name('room.js').read_bytes()
+            page=page.split(b'<script>')[0]+b'<script>'+script+b'</script>'
         call=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -37,12 +41,19 @@ class Call:
                     call.last=time.monotonic()
                     if b.get('closed'):call.closed=True
                     if b.get('event'):
-                        send(peer,dict(event=b['event'],call=token,sdp=b.get('sdp','')))
-                        if b['event']=='end':call.closed=True
+                        if group:
+                            slot=b.get('slot')
+                            if type(slot)!=int or slot not in range(len(call.members)):raise ValueError()
+                            dest=call.members[slot]
+                            event=b['event']
+                            if event not in ('groupOffer','answer','ice','screen995','end'):raise ValueError()
+                            send(dest,dict(event=event,call=token,sdp=b.get('sdp','')))
+                        else:send(peer,dict(event=b['event'],call=token,sdp=b.get('sdp','')))
+                        if not group and b['event']=='end':call.closed=True
                     events=[]
                     if b.get('poll'):
                         while not call.inbox.empty():events.append(call.inbox.get_nowait())
-                    self.reply(json.dumps(dict(events=events,answer=bool(offer),ice=call.ice,lang=lang)).encode())
+                    self.reply(json.dumps(dict(events=events,answer=bool(offer),ice=call.ice,lang=lang,members=list(group.values()) if group else [])).encode())
                 except (ValueError,TypeError,AttributeError):self.send_error(400)
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         host='127.0.0.1:'+str(self.server.server_port)

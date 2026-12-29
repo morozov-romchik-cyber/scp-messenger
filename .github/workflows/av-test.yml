@@ -6,6 +6,8 @@ on:
       - 'desktop/call.html'
       - 'desktop/call_check.py'
       - 'desktop/bridge.py'
+      - 'desktop/room.js'
+      - 'desktop/room_check.py'
       - '.github/workflows/av-test.yml'
 permissions:
   contents: read
@@ -20,3 +22,4 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install playwright
       - run: python desktop/call_check.py
+      - run: python desktop/room_check.py

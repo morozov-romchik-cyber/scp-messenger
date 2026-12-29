@@ -249,7 +249,7 @@ class App(QMainWindow):
     def __init__(self,root):
         super().__init__()
         self.root=root
-        self.setWindowTitle('SCP Messenger   /   Desktop 0.4')
+        self.setWindowTitle('SCP Messenger   /   Desktop 0.5')
         self.setWindowIcon(QIcon(logo(128)))
         self.resize(1060,730)
         self.setMinimumSize(850,640)
@@ -427,7 +427,10 @@ class App(QMainWindow):
         self.contacts.itemClicked.connect(lambda w:self.select(w.data(Qt.UserRole)))
         self.contacts.itemActivated.connect(lambda w:self.select(w.data(Qt.UserRole)))
         v.addWidget(self.contacts,1)
-        v.addWidget(button(t('link'),self.pair))
+        row=layout(h=True)
+        row.addWidget(button(t('link'),self.pair))
+        row.addWidget(button(t('room'),self.room))
+        v.addLayout(row)
         tools=layout(h=True)
         tools.addWidget(button(t('feeds'),lambda:self.command('console','feeds')))
         tools.addWidget(button('↑ .scp',self.archive))
@@ -562,7 +565,33 @@ class App(QMainWindow):
     def pair(self):
         name,ok=QInputDialog.getText(self,t('link'),f'@{self.me}   ·   {self.fp[:16]}\n'+t('steps'))
         if ok and name.strip():self.command('pair',name.strip())
-    def start_call(self,peer,offer=None):
+    def room(self):
+        if self.call:return self.start_call(self.call.peer)
+        dialog=QDialog(self)
+        dialog.setWindowTitle(t('room'))
+        dialog.resize(450,420)
+        v=layout(dialog,pad=18)
+        hint=QLabel(t('pick'))
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        peers=QListWidget()
+        v.addWidget(peers)
+        for fp,r in self.data.items():
+            if fp=='saved' or fp.startswith('m:'):continue
+            item=QListWidgetItem('@'+r['name'])
+            item.setData(Qt.UserRole,fp)
+            item.setCheckState(Qt.Unchecked)
+            peers.addItem(item)
+        go=button(t('call'),dialog.accept,'accent')
+        v.addWidget(go)
+        go.setEnabled(False)
+        def selected():
+            return {peers.item(i).data(Qt.UserRole):peers.item(i).text() for i in range(peers.count()) if peers.item(i).checkState()==Qt.Checked}
+        peers.itemChanged.connect(lambda *_:go.setEnabled(len(selected())==2))
+        if dialog.exec() and not self.call:
+            group=selected()
+            if len(group)==2:self.start_call(next(iter(group)),group=group)
+    def start_call(self,peer,offer=None,group=None):
         if self.call:
             if offer:self.command('signal',peer,dict(event='end',call=offer['call']))
             elif WIN:
@@ -570,7 +599,7 @@ class App(QMainWindow):
             else:webbrowser.open(self.call.url)
             return
         token=offer['call'] if offer else uid()
-        self.call=Call(peer,token,lambda fp,p:self.command('signal',fp,p),offer,i18n.index)
+        self.call=Call(peer,token,lambda fp,p:self.command('signal',fp,p),offer,i18n.index,group)
         self.command('ice',peer,token)
         QTimer.singleShot(1700,lambda:self.launch_call(token))
     def launch_call(self,token):
@@ -589,8 +618,14 @@ class App(QMainWindow):
             self.call=None
             self.command('quiet')
     def rtc(self,fp,p):
-        if self.call and self.call.peer==fp and self.call.token==p.get('call'):
+        if self.call and fp in self.call.members and self.call.token==p.get('call'):
+            p=dict(p,slot=self.call.members.index(fp))
             if not self.call.inbox.full():self.call.inbox.put(p)
+        elif p['event']=='groupOffer' and not fp.startswith('m:'):
+            name='@'+self.data.get(fp,{}).get('name',fp[:16])
+            if not self.call and QMessageBox.question(self,t('room'),name+'\n'+t('join3'),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+                self.start_call(fp,dict(p,slot=0),{fp:name})
+            else:self.command('signal',fp,dict(event='end',call=p['call']))
         elif p['event']=='offer' and not p.get('direct') and not fp.startswith('m:'):
             if not self.call and QMessageBox.question(self,t('call'),t('accept')+' @'+self.data.get(fp,{}).get('name',fp[:16]))==QMessageBox.Yes:
                 self.start_call(fp,p)

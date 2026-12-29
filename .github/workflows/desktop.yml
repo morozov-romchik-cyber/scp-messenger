@@ -27,7 +27,7 @@ jobs:
       - name: Embedded window handshake
         run: python desktop/main.py --smoke
       - name: Build Windows client
-        run: python -m PyInstaller --clean --noconfirm --windowed --onedir --add-data "desktop/call.html:." --name SCP-Messenger desktop/main.py
+        run: python -m PyInstaller --clean --noconfirm --windowed --onedir --add-data "desktop/call.html:." --add-data "desktop/room.js:." --name SCP-Messenger desktop/main.py
       - name: Compile setup
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -45,6 +45,6 @@ jobs:
           Get-FileHash ready\SCP-Messenger-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: SCP-Desktop-0.4-Windows-x64
+          name: SCP-Desktop-0.5-Windows-x64
           path: ready/SCP-Messenger-Setup.exe
           if-no-files-found: error
