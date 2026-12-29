@@ -2140,5 +2140,12 @@
   "Widerrufen",
   "Révoquer",
   "Revocar"
+ ],
+ "Разрешить копирование новых сообщений на ПК друга до отзыва": [
+  "Allow new messages to be copied to your friend’s PC until revoked",
+  "允许将新消息复制到好友电脑，直到撤销权限",
+  "Neue Nachrichten bis zum Widerruf auf den PC des Kontakts kopieren",
+  "Autoriser la copie des nouveaux messages sur le PC du contact jusqu’à révocation",
+  "Permitir copiar mensajes nuevos al PC del contacto hasta revocar el permiso"
  ]
 }

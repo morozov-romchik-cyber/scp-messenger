@@ -161,7 +161,7 @@ private fun queue114(p:android.content.SharedPreferences,peer:String,packet:JSON
                     prefs.edit().putString("allow113"+friend.id,if(accepted)"" else other).apply()
                     queue114(prefs,friend.id,JSONObject().put("kind","rtc").put("event","approved113").put("pc",other).put("until",until).put("grant",prefs.getLong("version113"+friend.id,0L)).put("stop",accepted).put("time",System.currentTimeMillis()))
                     rev++
-                }){Text(tr(if(accepted)"Отключить копирование" else "Разрешить копирование новых сообщений на ПК друга до конца сеанса"))}
+                }){Text(tr(if(accepted)"Отключить копирование" else if(until==continuous114)"Разрешить копирование новых сообщений на ПК друга до отзыва" else "Разрешить копирование новых сообщений на ПК друга до конца сеанса"))}
             }
         }
     }
@@ -170,6 +170,12 @@ private fun queue114(p:android.content.SharedPreferences,peer:String,packet:JSON
         Text("@"+prefs.getString("desktopName112","")+" · "+bound.take(16))
         var list by remember{mutableStateOf(false)}
         var admin by remember(bound){mutableStateOf(prefs.getLong("deskAdmin114",0L)>System.currentTimeMillis())}
+        LaunchedEffect(admin,bound){
+            if(admin){
+                delay((prefs.getLong("deskAdmin114",0L)-System.currentTimeMillis()).coerceAtLeast(0L))
+                admin=false
+            }
+        }
         TextButton(onClick={
             admin=!admin
             prefs.edit().putLong("deskAdmin114",if(admin)System.currentTimeMillis()+600000L else 0L).apply()
