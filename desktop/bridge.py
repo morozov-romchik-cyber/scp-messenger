@@ -39,7 +39,11 @@ class Call:
                     if not 0<size<80000:raise ValueError()
                     b=json.loads(self.rfile.read(size))
                     call.last=time.monotonic()
-                    if b.get('closed'):call.closed=True
+                    if b.get('closed'):
+                        call.closed=True
+                        if group:
+                            for slot,dest in enumerate(call.members):
+                                if slot in b.get('leave',[]):send(dest,dict(event='end',call=token,sdp=''))
                     if b.get('event'):
                         if group:
                             slot=b.get('slot')

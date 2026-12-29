@@ -1,10 +1,12 @@
 const $=id=>document.getElementById(id),big=$('big'),state=$('state')
 const words=['Микрофон|Mic|麦克风|Mikrofon|Micro|Micrófono','Камера|Camera|摄像头|Kamera|Caméra|Cámara','Показать экран|Share screen|共享屏幕|Bildschirm teilen|Partager l’écran|Compartir pantalla','Остановить показ|Stop sharing|停止共享|Freigabe beenden|Arrêter le partage|Dejar de compartir','Завершить|Hang up|挂断|Auflegen|Raccrocher|Colgar','Звонок завершён|Call ended|通话结束|Anruf beendet|Appel terminé|Llamada finalizada','Вызов…|Calling…|呼叫中…|Anruf…|Appel…|Llamando…','Соединено|Connected|已连接|Verbunden|Connecté|Conectado','Нажмите для звука|Click for sound|点击开启声音|Ton aktivieren|Activer le son|Activar sonido']
 const t=i=>words[i].split('|')[lang]
-async function post(data){const r=await fetch('./',{method:'POST',body:JSON.stringify(data),keepalive:data.event==='end'});if(!r.ok)throw Error('SCP');return r.json()}
+async function post(data){const r=await fetch('./',{method:'POST',body:JSON.stringify(data),keepalive:!!data.closed||data.event==='end'});if(!r.ok)throw Error('SCP');return r.json()}
 let lang=0,host,ctx,mic,cam,screen,selected,stopped=false
 const links=[],tiles=[$('remote'),$('display')],live=()=>links.filter(l=>!l.closed)
 const warn=e=>state.textContent=e.message
+const controls=disabled=>{for(const id of ['mic','cam','share'])$(id).disabled=disabled}
+controls(true)
 function pick(v){selected=v;big.srcObject=v.srcObject}
 function show(v,x){
  v.hidden=!x
@@ -35,14 +37,13 @@ function finish(){
  if(stopped)return
  stopped=true
  for(const l of live()){
-  l.send('end').catch(()=>{})
   l.pc.close()
  }
  for(const x of [mic,cam,screen])x?.stop()
  ctx?.close()
  state.textContent=t(5)
  document.querySelector('footer').style.display='none'
- post({closed:true}).catch(()=>{})
+ post({closed:true,leave:live().map(l=>l.i)}).catch(()=>{})
 }
 window.addEventListener('pagehide',finish)
 $('end').onclick=finish
@@ -161,7 +162,7 @@ async function handle(p){
   if(!host){
    const tr=l.pc.getTransceivers()
    tr[0].direction=tr[1].direction='sendrecv'
-   await describe(l)
+   await describe(l);controls(false)
   }
  }
 }
@@ -177,7 +178,7 @@ async function start(){
  }
  batch.members.forEach((name,i)=>connect(i,name,batch.ice))
  status()
- if(host)await Promise.all(links.map(describe))
+ if(host){await Promise.all(links.map(describe));controls(false)}
  while(!stopped){
   for(const p of batch.events){await handle(p).catch(warn);if(stopped)return}
   await new Promise(r=>setTimeout(r,200))

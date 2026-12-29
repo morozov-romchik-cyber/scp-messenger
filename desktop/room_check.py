@@ -26,35 +26,41 @@ with sync_playwright() as pw:
     def pump():
         for i,q in enumerate(offers):
             while not q.empty():guests[i].inbox.put(q.get())
+    def wait(page,expr):
+        for _ in range(140):
+            pump()
+            if page.evaluate(expr):return
+            page.wait_for_timeout(120)
+        raise AssertionError((expr,page.inner_text('header'),page.inner_text('#info')))
     for _ in range(40):
         pump()
         h.wait_for_timeout(250)
         if h.evaluate("links.length===2 && links.every(l=>l.pc.connectionState==='connected')"):break
     for p in pages:
         print(p.inner_text('header'),flush=True)
-        p.wait_for_function("links.every(l=>l.pc.connectionState==='connected')")
+        wait(p,"links.every(l=>l.pc.connectionState==='connected')")
         p.click('#mic')
         p.click('#cam')
-        p.wait_for_function('mic && cam')
+        wait(p,'mic && cam')
     for p in pages:
-        p.wait_for_function("tiles.every(v=>v.videoWidth>0)")
-        p.wait_for_function("async()=>{for(const l of live()){const stats=await l.pc.getStats();if(![...stats.values()].some(r=>r.type==='inbound-rtp'&&r.kind==='audio'&&r.totalAudioEnergy>0))return false}return true}")
+        wait(p,"tiles.every(v=>v.videoWidth>0)")
+        wait(p,"async()=>{for(const l of live()){const stats=await l.pc.getStats();if(![...stats.values()].some(r=>r.type==='inbound-rtp'&&r.kind==='audio'&&r.totalAudioEnergy>0))return false}return true}")
     h.click('#share')
-    h.wait_for_function("!!screen && !$('share').disabled")
+    wait(h,"!!screen && !$('share').disabled")
     pump()
     for p in pages[1:]:
-        p.wait_for_function("$('mine').videoWidth>0 && selected===$('mine')")
+        wait(p,"$('mine').videoWidth>0 && selected===$('mine')")
         print(p.inner_text('#info'),flush=True)
     h.click('#share')
-    h.wait_for_function("!screen && !$('share').disabled")
+    wait(h,"!screen && !$('share').disabled")
     pump()
-    for p in pages[1:]:p.wait_for_function("$('mine').hidden")
+    for p in pages[1:]:wait(p,"$('mine').hidden")
     pages[1].click('#end')
-    h.wait_for_function('live().length===1')
+    wait(h,'live().length===1')
     h.click('#end')
     h.wait_for_timeout(400)
     pump()
-    pages[2].wait_for_function('stopped')
+    wait(pages[2],'stopped')
     browser.close()
 for call in [host]+guests:call.close()
 print('PASS three-way call, audio, camera relay, screen share, leave and end')
