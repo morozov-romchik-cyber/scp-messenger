@@ -41,7 +41,7 @@ with sync_playwright() as pw:
         wait(p,"links.every(l=>l.pc.connectionState==='connected')")
         p.click('#mic')
         p.click('#cam')
-        wait(p,'mic && cam')
+        wait(p,'!!mic && !!cam')
     for p in pages:
         wait(p,"tiles.every(v=>v.videoWidth>0)")
         wait(p,"async()=>{for(const l of live()){const stats=await l.pc.getStats();if(![...stats.values()].some(r=>r.type==='inbound-rtp'&&r.kind==='audio'&&r.totalAudioEnergy>0))return false}return true}")
