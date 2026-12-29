@@ -30,14 +30,27 @@ class CallWindow(QMainWindow):
         page.permissionRequested.connect(self.permission)
         page.desktopMediaRequested.connect(self.sources)
         page.fullScreenRequested.connect(self.full)
+        self.strip=self.addToolBar('SCP')
+        self.strip.setMovable(False)
+        small=self.strip.addAction('◲   '+t('mini'))
+        small.setCheckable(True)
+        small.toggled.connect(self.mini)
         self.view.load(page.allowed)
+    def mini(self,on):
+        if on:self.previous=self.saveGeometry()
+        self.setWindowFlag(Qt.WindowStaysOnTopHint,on)
+        if on:self.resize(460,320)
+        else:self.restoreGeometry(self.previous)
+        self.view.page().runJavaScript('document.body.classList.toggle("compact",'+str(on).lower()+')')
+        self.show()
     def full(self,r):
+        self.strip.setVisible(not r.toggleOn())
         r.accept()
         if r.toggleOn():self.showFullScreen()
         else:self.showNormal()
     def permission(self,r):
         kind=r.permissionType().name
-        if self.view.url()!=QUrl(self.call.url) or kind not in ('MediaAudioCapture','MediaVideoCapture','MediaAudioVideoCapture','DesktopVideoCapture'):
+        if self.view.url()!=QUrl(self.call.url) or kind not in ('MediaAudioCapture','MediaVideoCapture','MediaAudioVideoCapture','DesktopVideoCapture','DesktopAudioVideoCapture'):
             r.deny()
         elif kind=='DesktopVideoCapture' or QMessageBox.question(self,'SCP',t('allow')+' '+kind+'?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:r.grant()
         else:r.deny()
@@ -86,7 +99,7 @@ class Updates(QObject):
                     if not match or release['draft'] or release['prerelease']:continue
                     version=tuple(map(int,match.groups()))
                     for a in release['assets']:
-                        if version>(0,3,0) and a['name']=='SCP-Messenger-Setup.exe' and re.fullmatch('sha256:[0-9a-f]{64}',a.get('digest') or ''):
+                        if version>(0,4,0) and a['name']=='SCP-Messenger-Setup.exe' and re.fullmatch('sha256:[0-9a-f]{64}',a.get('digest') or ''):
                             options.append((version,a))
                 if not options:
                     if manual:self.ready.emit('')

@@ -66,6 +66,13 @@ with tempfile.TemporaryDirectory() as d:
     assert decode(a.v.get('received/'+key+m['id']))==b'test'
     a.state['approvals'].clear()
     assert not a.independent(key)
+    updated=b.bridge('page',changes=True,after=8,next=9,more=False,grants={note['peer']:253402214400000},rows=[dict(note,body="edited",revision=1)])
+    a.receive_rtc(b.fp,updated)
+    a.receive_rtc(b.fp,updated)
+    assert a.row(key,note['id'],False)['body']=='edited' and a.independent(key)
+    assert sum(r['id']==note['id'] for r in a.peers[key]['rows'])==1
+    a.receive_rtc(b.fp,b.bridge('page',changes=True,after=9,next=10,more=False,grants={},rows=[dict(peer=note['peer'],id=note['id'],removed=True)]))
+    assert not a.independent(key) and not a.row(key,note['id'],False)
     salt=os.urandom(32)
     aes=AESGCM(hashlib.pbkdf2_hmac('sha256',pwd.encode(),salt,600000,32))
     with path.open('wb') as f:

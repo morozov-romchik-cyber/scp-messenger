@@ -12,7 +12,7 @@ from i18n import t
 from core import Client,decode,now,username
 from PySide6.QtWidgets import *
 from PySide6.QtGui import QIcon,QPainter,QColor,QPixmap,QPen,QFont,QShortcut,QKeySequence
-from PySide6.QtCore import Qt,QThread,Signal,QStandardPaths,QLockFile,QTimer,QSettings
+from PySide6.QtCore import Qt,QSize,QThread,Signal,QStandardPaths,QLockFile,QTimer,QSettings
 
 CSS="""
 QWidget{background:#0d1014;color:#edf3f7;font-size:14px}
@@ -134,6 +134,12 @@ class Worker(QThread):
                         client.stats=None
                     self.event.emit('status','online')
                     while client.events:self.event.emit('rtc',client.events.pop(0))
+                elif op=='revise':
+                    client.revise(*args)
+                    poll=0
+                elif op=='console':
+                    client.console(*args)
+                    poll=0
                 elif op=='auto':auto=args[0]
                 elif op=='panel':
                     client.admin()
@@ -172,6 +178,7 @@ class Worker(QThread):
                     Path(path).write_bytes(data)
                 if op=='sync':poll=now()+(450 if fast or client.downloads or (client.state.get("phone") and not client.next_page) else 2300)
                 elif op in ('login','send','download'):poll=0
+                while client.results:self.event.emit("response",client.results.pop(0))
                 peers={f:dict(name=r['name'],unread=r['unread'],rows=r['rows'],chat=r.get('chat',True)) for f,r in client.peers.items()}
                 peers['saved']=dict(name='',unread=0,rows=client.saved)
                 self.event.emit('snapshot',copy.deepcopy((peers,client.online,{k:len(v[0]) for k,v in client.downloads.items()})))
@@ -182,19 +189,71 @@ class Worker(QThread):
                     client=None
                     self.event.emit('failed',reason)
                 elif op=='sync':
-                    poll=now()+12000
+                    poll=now()+4500
                     self.event.emit('status',reason)
                 else:self.event.emit('error',reason)
         if client:client.v.db.close()
+
+class Weather(QWidget):
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.setStyleSheet('background:transparent')
+        self.timer=QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.change(QSettings().value('weather','off'))
+    def change(self,kind):
+        self.kind=kind
+        QSettings().setValue('weather',kind)
+        if kind in ('snow','rain'):self.timer.start(50)
+        else:
+            self.timer.stop()
+            self.hide()
+    def tick(self):
+        if self.parent().isMinimized() or not self.parent().isVisible():return
+        self.setGeometry(self.parent().rect())
+        self.show()
+        self.raise_()
+        self.update()
+    def paintEvent(self,event):
+        rain=self.kind=='rain'
+        painter=QPainter(self)
+        try:
+            z=time.monotonic()
+            for i in range(60):
+                x=int((i*379+z*(90 if rain else 9))%max(1,self.width()))
+                y=int((i*277+z*(475 if rain else 40)*(1+i%4*.2))%max(1,self.height()))
+                painter.setPen(QPen(QColor(208,233,255,72),1 if rain else 1+i%3))
+                if rain:painter.drawLine(x,y,x+3,y+14)
+                else:painter.drawPoint(x,y)
+        finally:painter.end()
+
+def avatar(name):
+    pix=QPixmap(36,36)
+    pix.fill(Qt.transparent)
+    p=QPainter(pix)
+    try:
+        p.setRenderHint(QPainter.Antialiasing)
+        hue=sum(map(ord,name))*59%360
+        p.setBrush(QColor.fromHsv(hue,115,83))
+        p.setPen(QPen(QColor.fromHsv(hue,95,201),2))
+        p.drawEllipse(2,2,32,32)
+        p.setPen(Qt.white)
+        p.setFont(QFont('Segoe UI',10,QFont.Bold))
+        p.drawText(pix.rect(),Qt.AlignCenter,name.lstrip('☎ @')[:2].upper())
+    finally:p.end()
+    return QIcon(pix)
 
 class App(QMainWindow):
     def __init__(self,root):
         super().__init__()
         self.root=root
-        self.setWindowTitle('SCP Messenger   /   Desktop 0.3')
+        self.setWindowTitle('SCP Messenger   /   Desktop 0.4')
         self.setWindowIcon(QIcon(logo(128)))
         self.resize(1060,730)
-        self.setMinimumSize(780,570)
+        self.setMinimumSize(850,640)
+        self.setAcceptDrops(True)
         self.worker=Worker(root)
         self.worker.event.connect(self.receive)
         self.worker.start()
@@ -205,7 +264,11 @@ class App(QMainWindow):
         self.quitting=False
         self.popup=None
         self.approvals={}
+        self.weather=Weather(self)
         self.menu=QMenu(self)
+        look=self.menu.addMenu(t('look'))
+        for style in ('off','rain','snow'):
+            look.addAction(t(style),lambda checked=False,k=style:self.weather.change(k))
         self.menu.addAction(t('open'),self.raise_window)
         if WIN:
             self.updater=Updates(self)
@@ -279,7 +342,13 @@ class App(QMainWindow):
         names=QComboBox()
         names.addItems(profiles)
         v.addWidget(names)
+        device=QCheckBox(t('device'))
+        v.addWidget(device)
         name=field(t('name'))
+        def mode():
+            name.setVisible(self.creating and not device.isChecked())
+            info.setText(t('alias' if device.isChecked() else 'info'))
+        device.toggled.connect(mode)
         pwd=field(t('pass'),True)
         repeat=field(t('repeat'),True)
         for w in [name,pwd,repeat]:v.addWidget(w)
@@ -289,6 +358,8 @@ class App(QMainWindow):
         def change():
             self.creating=not self.creating
             for w in [name,repeat,info]:w.setVisible(self.creating)
+            device.setVisible(self.creating)
+            mode()
             names.setVisible(not self.creating)
             self.submit.setText(t('new' if self.creating else 'login'))
             self.toggle.setText(t('login' if self.creating else 'new'))
@@ -304,7 +375,9 @@ class App(QMainWindow):
             self.toggle.setEnabled(False)
             self.language.setEnabled(False)
             self.error.setText(t('busy'))
-            self.command('login',name.text() if self.creating else names.currentText(),pwd.text(),self.creating)
+            self.auto_pair=self.creating and device.isChecked()
+            new_name='pc_'+uid().replace('-','')[:16] if self.auto_pair else name.text()
+            self.command('login',new_name if self.creating else names.currentText(),pwd.text(),self.creating)
         self.language=lang
         self.submit=button('',submit,'accent')
         self.toggle=button('',change)
@@ -350,16 +423,20 @@ class App(QMainWindow):
         line.addWidget(button('+',self.add,'accent'))
         v.addLayout(line)
         self.contacts=QListWidget()
+        self.contacts.setIconSize(QSize(36,36))
         self.contacts.itemClicked.connect(lambda w:self.select(w.data(Qt.UserRole)))
         self.contacts.itemActivated.connect(lambda w:self.select(w.data(Qt.UserRole)))
         v.addWidget(self.contacts,1)
         v.addWidget(button(t('link'),self.pair))
-        v.addWidget(button(t('import'),self.archive))
+        tools=layout(h=True)
+        tools.addWidget(button(t('feeds'),lambda:self.command('console','feeds')))
+        tools.addWidget(button('↑ .scp',self.archive))
+        v.addLayout(tools)
         self.state=label(t('busy'),'note')
         v.addWidget(self.state)
         self.userbtn=button('@'+name,lambda:self.fingerprint(fp))
         v.addWidget(self.userbtn)
-        self.panel=button(t('panel'),lambda:self.command('panel'))
+        self.panel=button(t('panel'),self.admin_menu)
         self.panel.hide()
         v.addWidget(self.panel)
         auto=QCheckBox(t('auto'))
@@ -400,6 +477,88 @@ class App(QMainWindow):
         QShortcut(QKeySequence.Find,page,activated=self.find.setFocus)
         QShortcut(QKeySequence('Ctrl+N'),page,activated=self.search.setFocus)
         self.input.setFocus()
+        QShortcut(QKeySequence('Ctrl+O'),page,activated=lambda:self.file() if self.attach.isVisible() else None)
+        QShortcut(QKeySequence('Ctrl+Shift+C'),page,activated=lambda:self.start_call(self.peer) if self.callbtn.isVisible() else None)
+        if getattr(self,'auto_pair',False):
+            self.auto_pair=False
+            QTimer.singleShot(100,self.pair)
+    def actions(self,fp,r,at):
+        menu=QMenu(self)
+        menu.addAction(t('copy'),lambda:QApplication.clipboard().setText(r['body']))
+        if fp!='saved' and not r.get('file') and r.get('type','text')=='text' and 'id' in r and r.get('status')!='◷':
+            def revise(op):
+                text=''
+                if op=='edit':
+                    text,ok=QInputDialog.getMultiLineText(self,'SCP',t(op),r['body'])
+                    if not ok or not text.strip():return
+                elif QMessageBox.question(self,'SCP',t(op)+'?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+                self.command('revise',fp,r['id'],op,text)
+            for op in (['edit','delete','hide'] if r['mine'] else ['hide']):
+                if fp=='m:local-favorites' and op=='delete':continue
+                menu.addAction(t(op),lambda checked=False,op=op:revise(op))
+        menu.exec(at)
+    def admin_menu(self):
+        menu=QMenu(self)
+        menu.addAction(t('stats'),lambda:self.command('panel'))
+        for op in ('people','roster','reports','audit'):
+            menu.addAction(t(op),lambda checked=False,op=op:self.command('console','people:0' if op=='people' else op))
+        menu.exec(self.panel.mapToGlobal(self.panel.rect().bottomLeft()))
+    def response(self,cmd,result):
+        if result is None:return QMessageBox.warning(self,'SCP',t('permit' if cmd!='revise' else 'denied'))
+        op=cmd.split(':')[0]
+        if 'items' not in result:return QMessageBox.information(self,'SCP',t('done'))
+        dialog=QDialog(self)
+        dialog.setWindowTitle('SCP  /  '+t('feeds' if op=='read' else op))
+        dialog.resize(560,540)
+        v=layout(dialog,pad=20)
+        widget=QListWidget()
+        widget.setWordWrap(True)
+        v.addWidget(widget)
+        items=result['items']
+        for item in items:
+            fields={'feeds':['title'],'read':['byline','body'],'people':['username'],'reports':['username','subject','detail'],'audit':['actor','target','change'],'roster':['username','role','badge']}.get(op,[])
+            widget.addItem('  ·  '.join(str(item[k]) for k in fields if item.get(k)))
+        if not items:widget.addItem('—')
+        if op=='feeds' and items:
+            def show_feed():
+                i=widget.currentRow()
+                if i>=0:
+                    self.command('console','read:'+items[i]['id'])
+                    dialog.accept()
+            widget.itemDoubleClicked.connect(lambda *_:show_feed())
+            v.addWidget(button(t('open'),show_feed))
+        if op=='people' and items:
+            def apply(mode):
+                i=widget.currentRow()
+                if i<0:return
+                person=items[i]
+                name='@'+person['username']
+                action=mode
+                if mode=='ban':
+                    minutes,ok=QInputDialog.getInt(dialog,name,t('ban'),60,1,525600)
+                    if not ok:return
+                    action='ban:'+str(minutes)
+                if mode=='role':
+                    role,ok=QInputDialog.getItem(dialog,name,t('role'),['user','helper','moderator','admin'],0,False)
+                    if not ok:return
+                    level,ok=QInputDialog.getInt(dialog,name,'L',1,1,5)
+                    if not ok:return
+                    action=role+':'+str(level)
+                if QMessageBox.question(dialog,t(mode),name+' · '+action+'?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+                    self.command('console',action,person['fingerprint'])
+                    dialog.accept()
+            for mode in ('role','ban','unblock'):v.addWidget(button(t(mode),lambda mode=mode:apply(mode)))
+            if result.get('more'):
+                v.addWidget(button(t('next'),lambda:(self.command('console','people:'+str(int(cmd.split(':')[1])+50)),dialog.accept())))
+        dialog.exec()
+    def dragEnterEvent(self,event):
+        if self.active and self.peer!='saved' and not self.peer.startswith('m:') and event.mimeData().hasUrls():event.acceptProposedAction()
+    def dropEvent(self,event):
+        if not self.active or self.peer=='saved' or self.peer.startswith('m:'):return
+        paths=[Path(x.toLocalFile()) for x in event.mimeData().urls() if x.isLocalFile() and Path(x.toLocalFile()).is_file()]
+        if paths and QMessageBox.question(self,t('send'),'@'+self.data[self.peer]['name']+'\n'+'\n'.join(p.name for p in paths))==QMessageBox.Yes:
+            for p in paths:self.command('send',self.peer,p.name,str(p))
+            event.acceptProposedAction()
     def pair(self):
         name,ok=QInputDialog.getText(self,t('link'),f'@{self.me}   ·   {self.fp[:16]}\n'+t('steps'))
         if ok and name.strip():self.command('pair',name.strip())
@@ -478,6 +637,7 @@ class App(QMainWindow):
             self.language.setEnabled(True)
             self.error.setText(t(value))
         elif not self.active:return
+        elif event=='response':self.response(*value)
         elif event=='profile':
             profile,self.approvals=value
             role=profile.get('role','user')
@@ -530,7 +690,7 @@ class App(QMainWindow):
         writable=rows.get('chat',True)
         if mirror:
             until=self.approvals.get(self.peer[2:],0)
-            self.sub.setText(t('direct')+' '+datetime.fromtimestamp(until/1000).strftime('%d.%m %H:%M') if until>now() else t('mirror' if writable else 'view'))
+            self.sub.setText(t('access') if until==253402214400000 else t('direct')+' '+datetime.fromtimestamp(until/1000).strftime('%d.%m %H:%M') if until>now() else t('mirror' if writable else 'view'))
         self.input.setEnabled(writable)
         self.callbtn.setVisible(not saved and writable and self.peer!='m:local-favorites')
         self.attach.setVisible(not saved and not mirror)
@@ -541,6 +701,7 @@ class App(QMainWindow):
             for f,count,on in listing:
                 text='★   '+t('saved') if f=='saved' else ('●   ' if on else '○   ')+'@'+self.data[f]['name']
                 item=QListWidgetItem(text+(f'   • {count}' if count else ''))
+                if f!='saved':item.setIcon(avatar(self.data[f]['name']))
                 item.setData(Qt.UserRole,f)
                 self.contacts.addItem(item)
                 if f==self.peer:self.contacts.setCurrentItem(item)
@@ -573,6 +734,8 @@ class App(QMainWindow):
             bubble.setMinimumWidth(min(360,max(142,self.fontMetrics().horizontalAdvance(r["body"][:72])+38)))
             body=label(r['body']+('\n'+r['caption'] if r.get('caption') else ''),'body')
             body.setWordWrap(True)
+            body.setContextMenuPolicy(Qt.CustomContextMenu)
+            body.customContextMenuRequested.connect(lambda pos,body=body,r=r,fp=self.peer:self.actions(fp,r,body.mapToGlobal(pos)))
             body.setTextInteractionFlags(Qt.TextSelectableByMouse)
             if r.get('hidden'):
                 body.hide()

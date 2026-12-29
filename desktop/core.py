@@ -24,7 +24,7 @@ def username(s):
     require(re.fullmatch('[a-z0-9_]{3,32}',s),'name')
     return s
 def request(path,obj=None):
-    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.3'})
+    req=urllib.request.Request(ORIGIN+path, None if obj is None else pack(obj),{'Content-Type':'application/json','User-Agent':'SCP-Desktop/0.4'})
     try:
         with urllib.request.urlopen(req,timeout=10) as r:
             return json.loads(r.read(262145))
@@ -122,6 +122,7 @@ class Client:
         self.profile={}
         self.profile_due=0
         self.stats=None
+        self.results=[]
         self.linked=False
         self.auto_files=True
         self.scan_due=0
@@ -135,6 +136,8 @@ class Client:
                 self.existing.update((fp,m['id']) for m in r['rows'])
         if self.state.get('phone') and not self.state.get('v3'):
             self.state.update(v3=True,cursor=0,caught=False)
+        if self.state.get('phone') and not self.state.get('v4'):
+            self.state.update(v4=True,cursor=0,caught=False)
         self.next_page=0
         self.saved=self.v.saved()
     def save(self):
@@ -180,7 +183,7 @@ class Client:
     def pair(self,name):
         phone=self.add(name)
         require(self.state.get('phone',phone)==phone,'changed')
-        self.state.update(phone=phone,v3=True)
+        self.state.update(phone=phone,v3=True,v4=True)
         self.probe_id=uid()
         self.profile_due=0
         self.next_page=0
@@ -227,8 +230,14 @@ class Client:
         if p.get('event')=='desktop112':
             if fp!=self.state.get('phone'):return
             self.last_phone=now()
-            if p.get('op')=='approved':
-                if now()<p['until']<=now()+86500000:
+            if p.get('op')=='console114':
+                self.results.append((p['cmd'],p.get('result')))
+            elif p.get('op')=='revise114':
+                self.next_page=0
+                if not p.get('ok'):self.results.append(('revise',None))
+            elif p.get('op')=='approved':
+                if p['until']==0:self.state.setdefault('approvals',{}).pop(p['peer'],None);self.save()
+                elif p['until']==253402214400000 or now()<p['until']<=now()+86500000:
                     self.state.setdefault('approvals',{})[p['peer']]=p['until']
                     self.save()
             elif p.get('op')=='stats113':self.stats=p.get('stats',{})
@@ -252,14 +261,22 @@ class Client:
                     else:self.downloads[key]=(buf,0)
             elif p.get('op')=='page' and p['after']==self.state.get('cursor',0):
                 self.probe_id=uid()
+                if p.get('changes'):
+                    self.state['approvals']=p.get('grants',{})
+                    self.state['changes']=True
+                elif self.state.get('changes'):return
                 for row in p['rows']:
                     key='m:'+row['peer']
+                    if row.get('removed'):
+                        self.erase(key,row['id'])
+                        continue
                     name='☎ '+str(row['name'])[:64]
                     r=self.peers.setdefault(key,dict(name=name,unread=0,rows=[]))
                     r.update(chat=row['chat'],name=name)
-                    fileinfo={k:row[k] for k in ('file','size','caption','body') if k in row}
+                    fileinfo={k:row[k] for k in ('file','size','caption','body','type','revision') if k in row}
                     if (key,row['id']) in self.existing:
-                        if row.get('file'):self.row(key,row['id'],row['mine']).update(fileinfo)
+                        old=self.row(key,row['id'],row['mine'])
+                        if old and row.get('revision',0)>=old.get('revision',0):old.update(fileinfo)
                         continue
                     self.existing.add((key,row['id']))
                     r['rows'].append(dict(fileinfo,id=row['id'],mine=row['mine'],time=row['time']))
@@ -316,6 +333,38 @@ class Client:
         self.save()
     def row(self,fp,mid,mine):
         return next((r for r in reversed(self.peers[fp]['rows']) if r['id']==mid and r['mine']==mine),None)
+    def erase(self,fp,mid):
+        if fp not in self.peers:return
+        peer=self.peers[fp]
+        peer['rows']=[r for r in peer['rows'] if r['id']!=mid]
+        self.downloads.pop((fp,mid),None)
+        self.existing.discard((fp,mid))
+        self.v.db.execute('DELETE FROM vault WHERE k=?',('received/'+fp+mid,))
+    def console(self,cmd,target=''):
+        if self.linked:
+            require(now()-self.last_phone<40000,'network')
+            self.send(self.state['phone'],uid(),self.bridge('console114',cmd=cmd,target=target))
+        else:self.results.append((cmd,self.relay('staff',target or self.fp,data=cmd)))
+    def revise(self,fp,mid,action,text):
+        row=self.row(fp,mid,True) or self.row(fp,mid,False)
+        require(row and not row.get('file') and (row['mine'] or action=='hide'))
+        require(action in ('edit','hide','delete') and (action!='edit' or (text.strip() and len(text.encode())<=16384)))
+        if fp.startswith('m:'):
+            require(now()-self.last_phone<40000,'network')
+            self.send(self.state['phone'],uid(),self.bridge('revise114',id=mid,action=action,text=text,peer=fp[2:]))
+            self.next_page=0
+            return
+        if action!='hide':
+            rev=row.get('revision',0)+1
+            if mid in self.out:
+                if action=='delete':self.out.pop(mid)
+                else:self.out[mid][1].update(body=text,revision=rev)
+            else:
+                control=dict(op=action,target=mid,edit=text,revision=rev,emoji='')
+                self.out[uid()]=[fp,dict(kind='control',time=now(),body=json.dumps(control,ensure_ascii=False))]
+            if action=='edit':row.update(body=text,revision=rev)
+        if action!='edit':self.erase(fp,mid)
+        self.save()
     def download(self,fp,mid):
         r=self.row(fp,mid,False) or (fp.startswith('m:') and self.row(fp,mid,True))
         require(r and r.get('file') and 0<r['size']<=MAX_FILE,'size')
@@ -329,7 +378,15 @@ class Client:
             self.add(item['username'],fp)
         peer=self.peers[fp]
         if kind=='rtc':return self.receive_rtc(fp,p)
-        if kind=='receipt':
+        if kind=='control':
+            c=json.loads(p['body'])
+            row=self.row(fp,c['target'],False)
+            if row and c['op']=='delete':self.erase(fp,c['target'])
+            elif row and c['op']=='edit' and c['revision']>row.get('revision',0):
+                row.update(revision=c['revision'])
+                row['caption' if row.get('file') else 'body']=str(c['edit'])
+            self.out[uid()]=[fp,dict(kind='receipt',target=mid)]
+        elif kind=='receipt':
             row=self.row(fp,p['target'],True)
             if row:row['status']='✓✓'
         elif kind=='pull':
@@ -362,7 +419,7 @@ class Client:
             if not self.row(fp,mid,False):
                 body=str(p['body'])
                 require(len(body.encode())<=16384)
-                row=dict(id=mid,body=body,time=int(p['time']),mine=False)
+                row=dict(id=mid,body=body,time=int(p['time']),mine=False,revision=int(p.get('revision',0)))
                 if kind=='offer':
                     row.update(file=True,size=int(p['size']),hash=p['hash'],caption=p.get('caption',''))
                 elif kind=='voice':
@@ -437,7 +494,7 @@ class Client:
             if now()-self.last_phone>60000 and self.last_phone:
                 self.probe_id=uid()
                 self.last_phone=0
-            self.send(phone,self.probe_id,self.bridge('page',after=self.state.get('cursor',0)))
+            self.send(phone,self.probe_id,self.bridge('page',after=self.state.get('cursor',0),changes=True))
 
         if now()>self.profile_due:
             self.profile_due=now()+120000

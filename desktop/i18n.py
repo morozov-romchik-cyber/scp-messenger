@@ -1,7 +1,30 @@
 from PySide6.QtCore import QLocale
 languages=['Русский','English','简体中文','Deutsch','Français','Español']
 index={'ru':0,'zh':2,'de':3,'fr':4,'es':5}.get(QLocale.system().name()[:2],1)
-rows="""start|Запускать с Windows|Start with Windows|开机启动|Mit Windows starten|Lancer avec Windows|Iniciar con Windows
+rows="""device|Подключить телефон без выбора нового ника|Link phone without choosing a new username|关联手机，无需另选昵称|Handy ohne neuen Wunschnamen koppeln|Associer le téléphone sans choisir de pseudo|Vincular el móvil sin elegir otro nombre
+alias|ПК получит техническое имя автоматически. Задайте локальный пароль и подтвердите подключение на телефоне.|The PC gets an automatic device name. Set a local password and confirm on your phone.|电脑会自动获得设备名。设置本机密码后在手机确认。|Der PC erhält einen Gerätenamen. Lokales Passwort festlegen und am Handy bestätigen.|Le nom du PC est automatique. Définissez un mot de passe local et confirmez sur le téléphone.|El PC recibe un nombre automático. Elige una contraseña local y confirma en el móvil.
+edit|Изменить|Edit|编辑|Bearbeiten|Modifier|Editar
+hide|Удалить у меня|Delete for me|仅为自己删除|Für mich löschen|Supprimer pour moi|Eliminar para mí
+delete|Удалить у всех|Delete for everyone|为所有人删除|Für alle löschen|Supprimer pour tous|Eliminar para todos
+copy|Копировать|Copy|复制|Kopieren|Copier|Copiar
+access|Автономно до отзыва|Independent until revoked|独立使用直到撤销|Unabhängig bis Widerruf|Autonome jusqu’à révocation|Independiente hasta revocación
+people|Пользователи|Users|用户|Benutzer|Utilisateurs|Usuarios
+audit|Журнал действий|Audit log|操作记录|Protokoll|Journal|Historial
+roster|Сотрудники|Staff|工作人员|Personal|Équipe|Personal
+reports|Жалобы|Reports|投诉|Meldungen|Signalements|Denuncias
+ban|Блокировка в минутах|Ban duration in minutes|封禁分钟数|Sperre in Minuten|Blocage en minutes|Bloqueo en minutos
+unblock|Разблокировать|Unblock|解除封禁|Entsperren|Débloquer|Desbloquear
+role|Роль|Role|角色|Rolle|Rôle|Rol
+done|Выполнено|Done|完成|Erledigt|Terminé|Listo
+permit|Нет доступа. Для управления с ПК разрешите его на телефоне в SCP Desktop.|Access denied. Enable management under SCP Desktop on your phone.|无权访问。在手机 SCP Desktop 中授权。|Kein Zugriff. Verwaltung auf dem Handy unter SCP Desktop erlauben.|Accès refusé. Activez la gestion dans SCP Desktop sur le téléphone.|Acceso denegado. Activa la gestión en SCP Desktop en tu móvil.
+feeds|Каналы|Channels|频道|Kanäle|Chaînes|Canales
+next|Далее|Next|下一页|Weiter|Suivant|Siguiente
+mini|Поверх окон|Always on top|置顶小窗|Immer im Vordergrund|Toujours au premier plan|Siempre visible
+look|Оформление|Appearance|外观|Darstellung|Apparence|Aspecto
+snow|Снег|Snow|雪|Schnee|Neige|Nieve
+rain|Дождь|Rain|雨|Regen|Pluie|Lluvia
+off|Выключить|Off|关|Aus|Désactiver|Desactivar
+start|Запускать с Windows|Start with Windows|开机启动|Mit Windows starten|Lancer avec Windows|Iniciar con Windows
 quit|Выйти из приложения|Quit|退出程序|Beenden|Quitter|Salir
 open|Открыть|Open|打开|Öffnen|Ouvrir|Abrir
 update|Проверить обновления|Check for updates|检查更新|Updates suchen|Vérifier les mises à jour|Buscar actualizaciones
