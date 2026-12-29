@@ -2091,5 +2091,54 @@
   "Unabhängiger Zugriff für 24 Stunden",
   "Accès autonome pendant 24 h",
   "Acceso independiente durante 24 horas"
+ ],
+ "Устройства и история": [
+  "Devices and history",
+  "设备和历史记录",
+  "Geräte und Verlauf",
+  "Appareils et historique",
+  "Dispositivos e historial"
+ ],
+ "Для ПК доступны правки и удаления, отзыв доступа и отдельное разрешение на управление пользователями.": [
+  "PC edits, deletions, access revocation and separate permission for user management.",
+  "电脑可编辑和删除消息，支持撤销访问和单独授权用户管理。",
+  "Bearbeiten, Löschen, Zugriffsverwaltung und gesonderte Freigabe der Benutzerverwaltung am PC.",
+  "Modifications, suppressions, révocation et autorisation distincte pour gérer les utilisateurs sur PC.",
+  "Edición, eliminación, revocación y permiso específico para gestionar usuarios desde PC."
+ ],
+ "Разрешить управление пользователями с ПК на 10 минут": [
+  "Allow user management from PC for 10 minutes",
+  "允许电脑管理用户 10 分钟",
+  "Benutzerverwaltung am PC 10 Minuten erlauben",
+  "Autoriser la gestion des utilisateurs sur PC pendant 10 min",
+  "Permitir gestionar usuarios desde el PC durante 10 minutos"
+ ],
+ "Закрыть управление с ПК": [
+  "Disable PC management",
+  "关闭电脑管理",
+  "PC-Verwaltung beenden",
+  "Désactiver la gestion PC",
+  "Desactivar gestión desde el PC"
+ ],
+ "До отзыва доступа": [
+  "Until revoked",
+  "直到撤销",
+  "Bis zum Widerruf",
+  "Jusqu’à révocation",
+  "Hasta su revocación"
+ ],
+ "Автономный доступ до отзыва": [
+  "Independent access until revoked",
+  "独立访问直到撤销",
+  "Unabhängiger Zugriff bis zum Widerruf",
+  "Accès autonome jusqu’à révocation",
+  "Acceso independiente hasta revocación"
+ ],
+ "Отозвать": [
+  "Revoke",
+  "撤销",
+  "Widerrufen",
+  "Révoquer",
+  "Revocar"
  ]
 }

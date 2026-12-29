@@ -130,6 +130,11 @@ internal object Sync258{
         }){Text(tr("Передать"))}})
 }
 
+internal const val continuous114=253402214400000L
+private fun queue114(p:android.content.SharedPreferences,peer:String,packet:JSONObject){
+    p.edit().putString("send114"+packet.getString("event")+peer,packet.toString()).apply()
+    RelaySession.current()?.wake?.trySend(Unit)
+}
 @Composable private fun DesktopPanel112(uid:String){
     val ctx=LocalContext.current
     val prefs=access(ctx,uid)
@@ -151,9 +156,10 @@ internal object Sync258{
             if(other.isNotEmpty() && until>System.currentTimeMillis() && !pinSet(ctx,uid,"d-"+friend.id)){
                 val accepted=prefs.getString("allow113"+friend.id,"")==other
                 Text("@"+friend.username+" · PC "+other.take(16))
+                if(until==continuous114)Text(tr("До отзыва доступа"))
                 TextButton(onClick={
                     prefs.edit().putString("allow113"+friend.id,if(accepted)"" else other).apply()
-                    if(!accepted)LiveCall.enqueue999(CallPacket(friend.id,JSONObject().put("kind","rtc").put("event","approved113").put("pc",other).put("until",until).put("time",System.currentTimeMillis())))
+                    queue114(prefs,friend.id,JSONObject().put("kind","rtc").put("event","approved113").put("pc",other).put("until",until).put("grant",prefs.getLong("version113"+friend.id,0L)).put("stop",accepted).put("time",System.currentTimeMillis()))
                     rev++
                 }){Text(tr(if(accepted)"Отключить копирование" else "Разрешить копирование новых сообщений на ПК друга до конца сеанса"))}
             }
@@ -163,21 +169,27 @@ internal object Sync258{
     if(bound.isNotEmpty()){
         Text("@"+prefs.getString("desktopName112","")+" · "+bound.take(16))
         var list by remember{mutableStateOf(false)}
-        TextButton(onClick={list=!list}){Text(tr("Автономный доступ на 24 часа"))}
+        var admin by remember(bound){mutableStateOf(prefs.getLong("deskAdmin114",0L)>System.currentTimeMillis())}
+        TextButton(onClick={
+            admin=!admin
+            prefs.edit().putLong("deskAdmin114",if(admin)System.currentTimeMillis()+600000L else 0L).apply()
+        }){Text(tr(if(admin)"Закрыть управление с ПК" else "Разрешить управление пользователями с ПК на 10 минут"))}
+        TextButton(onClick={list=!list}){Text(tr("Автономный доступ до отзыва"))}
         if(list)contacts.filter{it.id!=bound && !pinSet(ctx,uid,"d-"+it.id)}.forEach{friend->
+            val active=prefs.getLong("invite113"+friend.id,0L)>System.currentTimeMillis()
             TextButton(onClick={
                 val stamp=System.currentTimeMillis()
-                prefs.edit().putLong("invite113"+friend.id,stamp+86400000L).apply()
-                LiveCall.enqueue999(CallPacket(friend.id,JSONObject().put("kind","rtc").put("event","device113").put("pc",bound).put("time",stamp)))
+                prefs.edit().putLong("invite113"+friend.id,if(active)0L else continuous114).putLong("stamp114"+friend.id,stamp).remove("ok114"+friend.id).apply()
+                queue114(prefs,friend.id,JSONObject().put("kind","rtc").put("event","device113").put("pc",if(active)"" else bound).put("continuous",true).put("time",stamp))
                 list=false
-            }){Text("→ @"+friend.username)}
+            }){Text((if(active)tr("Отозвать") else "→")+" @"+friend.username)}
         }
         TextButton(onClick={
             contacts.filter{prefs.getLong("invite113"+it.id,0L)>System.currentTimeMillis()}.forEach{
-                LiveCall.enqueue999(CallPacket(it.id,JSONObject().put("kind","rtc").put("event","device113").put("pc","").put("time",System.currentTimeMillis())))
-                prefs.edit().remove("invite113"+it.id).apply()
+                queue114(prefs,it.id,JSONObject().put("kind","rtc").put("event","device113").put("pc","").put("time",System.currentTimeMillis()))
+                prefs.edit().remove("invite113"+it.id).remove("ok114"+it.id).apply()
             }
-            prefs.edit().remove("desktop112").remove("desktopName112").apply();bound="";code=""}){Text(tr("Отключить ПК"))}
+            prefs.edit().remove("deskAdmin114").remove("desktop112").remove("desktopName112").apply();bound="";code=""}){Text(tr("Отключить ПК"))}
     }else{
         OutlinedTextField(name,{name=it.trim()},enabled=!busy,label={Text("@ Desktop")},singleLine=true)
         OutlinedTextField(code,{code=it.trim().lowercase()},enabled=!busy,label={Text(tr("Отпечаток ПК (16 знаков)"))},singleLine=true)

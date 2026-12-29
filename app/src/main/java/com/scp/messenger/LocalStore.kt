@@ -142,16 +142,42 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             }.getOrNull()?:return reply
             return reply.put("bytes",Base64.encodeToString(bytes,Base64.NO_WRAP))
         }
+        if(op=="console114")return pcPacket(op)
+        if(op=="revise114"){
+            val peer=b.getString("peer")
+            val m=message(peer,b.getString("id"))
+            val result=runCatching {
+                require(m!=null && m.kind=="text" && unlocked113(peer) && !m.style6().hidden && m.style6().until==0L && !trust.isBlocked(peer))
+                when(b.getString("action")){
+                    "edit" -> editMessage(m,b.getString("text"))
+                    "hide" -> deleteMessage(m,false)
+                    "delete" -> if(m.state!="revoked")deleteMessage(m,true)
+                    else -> error("invalid")
+                }
+            }
+            return pcPacket(op).put("ok",result.isSuccess)
+        }
         if(op=="page"){
             val after=b.getLong("after")
             val rows=org.json.JSONArray()
             val roomsById=rooms().associate{it.id to it.display}
+            val v4=b.optBoolean("changes")
             val keys=mutableListOf<Long>()
-            readableDatabase.rawQuery("SELECT rowid FROM messages WHERE rowid>? AND kind IN ('text','group','file','call') AND state NOT IN ('hidden','revoked','file_deleted') ORDER BY rowid LIMIT 81",arrayOf(after.toString())).use{c->while(c.moveToNext())keys.add(c.getLong(0))}
+            val map=mutableMapOf<Long,Pair<String,String>>()
+            val sql=if(v4)"SELECT seq,peer,mid FROM desktop114 WHERE seq>? ORDER BY seq LIMIT 81" else
+                "SELECT rowid,peer,id FROM messages WHERE rowid>? AND kind IN ('text','group','file','call') AND state NOT IN ('hidden','revoked','file_deleted') ORDER BY rowid LIMIT 81"
+            readableDatabase.rawQuery(sql,arrayOf(after.toString())).use{c->while(c.moveToNext()){
+                val k=c.getLong(0)
+                keys.add(k)
+                map[k]=c.getString(1) to c.getString(2)
+            }}
             var cursor=after
             var bytes=0
             for(k in keys.take(80)){
-                val m=read("rowid=? AND state NOT IN ('hidden','revoked','file_deleted')",arrayOf(k.toString())).firstOrNull()
+                val (peer,mid)=map.getValue(k)
+                val m=read("peer=? AND id=? AND state NOT IN ('hidden','revoked','file_deleted','file_delete_pending')",arrayOf(peer,mid)).firstOrNull()
+                if(v4 && m==null && peer!=sender && unlocked113(peer) && !pinSet(app,uid,"g-"+peer))
+                    rows.put(JSONObject().put("peer",peer).put("id",mid).put("removed",true))
                 if(m!=null && m.peer!=sender && !pinSet(app,uid,(if(m.kind=="group")"g-" else "d-")+m.peer)){
                     val group=if(m.kind=="group")JSONObject(m.body) else null
                     val style=if(group==null)m.style6() else noteStyle(group.optString("text"))
@@ -161,7 +187,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                             (if(m.kind=="file")"📎 "+m.body+" " else "")+style.text
                         val row=JSONObject().put("id",m.id).put("peer",m.peer).put("name",roomsById[m.peer]?:names[m.peer]?:m.peer.take(16))
                             .put("chat",group==null && (m.peer=="local-favorites" || (m.peer in names && !trust.isBlocked(m.peer))))
-                            .put("mine",m.outgoing).put("body",body).put("time",m.createdAt)
+                            .put("type",m.kind).put("revision",m.revision).put("mine",m.outgoing).put("body",body).put("time",m.createdAt)
                         if(m.kind=="file" && m.size in 1L..33554432L)
                             row.put("file",true).put("size",m.size).put("body",m.body).put("caption",style.text)
                         bytes+=row.toString().toByteArray().size
@@ -172,7 +198,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
                 cursor=k
             }
             if(sender!=privacy?.getString("desktop112",""))return null
-            return pcPacket(op).put("after",after).put("next",cursor).put("more",keys.isNotEmpty() && keys.last()!=cursor).put("rows",rows)
+            val grants=JSONObject()
+            for(peer in names.keys)if(unlocked113(peer) && !trust.isBlocked(peer)){
+                val end=prefs113().getLong("ok114"+peer,0L)
+                if(end>now)grants.put(peer,end)
+            }
+            return pcPacket(op).put("changes",v4).put("grants",grants).put("after",after).put("next",cursor).put("more",keys.isNotEmpty() && keys.last()!=cursor).put("rows",rows)
         }
         val target=b.getString("peer")
         require(target!=sender && (target in names || target=="local-favorites") && !trust.isBlocked(target) && !pinSet(app,uid,"d-"+target))
@@ -231,6 +262,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     override fun onOpen(db:SQLiteDatabase){
         super.onOpen(db)
         if(!db.isReadOnly){
+            db.execSQL("CREATE TABLE IF NOT EXISTS desktop114(seq INTEGER PRIMARY KEY AUTOINCREMENT,mid TEXT UNIQUE NOT NULL,peer TEXT NOT NULL)")
+            db.execSQL("INSERT OR IGNORE INTO desktop114(mid,peer) SELECT id,peer FROM messages WHERE kind IN ('text','file','group','call') AND NOT EXISTS(SELECT 1 FROM desktop114) ORDER BY rowid")
+            for((event,ref) in listOf("INSERT" to "NEW","UPDATE" to "NEW","DELETE" to "OLD")){
+                db.execSQL("CREATE TRIGGER IF NOT EXISTS desktop114_$event AFTER $event ON messages WHEN $ref.kind IN ('text','file','group','call') BEGIN DELETE FROM desktop114 WHERE mid=$ref.id; INSERT INTO desktop114(mid,peer) VALUES($ref.id,$ref.peer); END")
+            }
             db.execSQL("CREATE TABLE IF NOT EXISTS gift_shelf(id TEXT PRIMARY KEY,design INTEGER NOT NULL)")
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_gift AFTER DELETE ON messages BEGIN DELETE FROM gift_shelf WHERE id=OLD.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,deadline INTEGER NOT NULL)")

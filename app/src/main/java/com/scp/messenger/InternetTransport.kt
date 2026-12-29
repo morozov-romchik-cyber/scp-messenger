@@ -193,6 +193,7 @@ internal class InternetTransport(
         require(Signature.getInstance("SHA256withECDSA").apply{initVerify(public);update(canonical(b))}
             .verify(decoder.decode(b.getString("signature"))))
     }
+    private var nextDevice114=0L
     private val pcCalls113=mutableMapOf<String,String>()
     private fun linked113(owner:String):String?{
         if(!store.unlocked113(owner) || trust.isBlocked(owner) || trust.list().none{it.id==owner})return null
@@ -212,15 +213,21 @@ internal class InternetTransport(
         val pc=b.optString("pc")
         val stamp=b.optLong("time")
         val now=System.currentTimeMillis()
-        if(stamp !in (now-86400000L)..(now+30000L))return
+        if(stamp<=0 || stamp>now+30000L || (stamp<now-86400000L && pc.isNotEmpty() && !b.optBoolean("continuous") && !b.has("grant")))return
         if(b.optString("event")=="device113"){
             if(stamp<=prefs.getLong("version113"+sender,0L) || (pc!="" && !pc.matches(Regex("[a-f0-9]{64}"))))return
-            prefs.edit().putLong("version113"+sender,stamp).putLong("expires113"+sender,stamp+86400000L)
+            prefs.edit().putLong("version113"+sender,stamp).putLong("expires113"+sender,if(b.optBoolean("continuous"))continuous114 else stamp+86400000L)
                 .putString("pending113"+sender,pc).remove("allow113"+sender).apply()
         }else if(pc.isNotEmpty() && pc==prefs.getString("desktop112","") && store.unlocked113(sender)){
             val until=prefs.getLong("invite113"+sender,0L)
-            if(until>now && until==b.optLong("until"))sendEnvelope(pc,UUID.randomUUID().toString(),JSONObject()
-                .put("kind","rtc").put("event","desktop112").put("op","approved").put("peer",sender).put("until",until).put("time",now))
+            if(until==continuous114 && b.optLong("grant")!=prefs.getLong("stamp114"+sender,0L))return
+            if(stamp<=prefs.getLong("decision114"+sender,0L))return
+            if(until>now && until==b.optLong("until")){
+                val end=if(b.optBoolean("stop"))0L else until
+                prefs.edit().putLong("decision114"+sender,stamp).putLong("ok114"+sender,end).apply()
+                runCatching{sendEnvelope(pc,UUID.randomUUID().toString(),JSONObject()
+                    .put("kind","rtc").put("event","desktop112").put("op","approved").put("peer",sender).put("until",end).put("time",now))}
+            }
         }
     }
     private fun recipientKey(peer:String,owner:String?=null):java.security.PublicKey{
@@ -486,13 +493,26 @@ internal class InternetTransport(
                 device113(sender,payload)
             }else if(payload.optString("event")=="desktop112"){
                 store.desktop112(sender,payload,id)?.let{reply->
+                    if(reply.optString("op")=="console114"){
+                        val cmd=payload.optString("cmd")
+                        val target=payload.optString("target").ifEmpty{identity.fingerprint}
+                        val regular=cmd in setOf("feeds","bots","ledger") || cmd.matches(Regex("feed:[a-f0-9-]{36}:[0-9]{1,16}"))
+                        val staff=cmd in setOf("roster","audit","reports","unblock","metrics") ||
+                            cmd.matches(Regex("people:[0-9]{1,6}|ban:(-1|[1-9][0-9]{0,6})|(user|helper|moderator|admin):[1-5]"))
+                        val allowed=regular || (staff && store.prefs113().getLong("deskAdmin114",0L)>System.currentTimeMillis())
+                        if(allowed && target.matches(Regex("[a-f0-9]{64}"))){
+                            val (status,data)=request("staff",target,data=cmd)
+                            if(status==200)reply.put("result",data)
+                        }
+                        reply.put("cmd",cmd)
+                    }
                     if(reply.optString("op")=="stats113"){
                         val (code,stats)=request("staff",identity.fingerprint,data="stats")
                         if(code==200)reply.put("stats",stats)
                     }
                     sendEnvelope(sender,UUID.randomUUID().toString(),reply)
                 }
-                historyChanged=payload.optString("op")=="text"
+                historyChanged=payload.optString("op") in setOf("text","copy","revise114")
             }else store.incomingCall(sender,payload)
             "fanout" -> {
                 val data=JSONObject(payload.getString("body"))
@@ -709,6 +729,21 @@ internal class InternetTransport(
                     .onFailure { if(packet.payload.optString("event") !in setOf("radio257","sync258"))LiveCall.retry(packet) }
                 activeUntil=clock()+15000L
                 nextPoll=clock()
+            }
+        }
+        if(!secondary105 && clock()>nextDevice114){
+            nextDevice114=clock()+3000L
+            val prefs=store.prefs113()
+            val item=prefs.all.entries.firstOrNull{it.key.startsWith("send114") && it.value is String}
+            if(item!=null){
+                val peer=item.key.takeLast(64)
+                val packet=JSONObject(item.value as String)
+                val success=runCatching{
+                    if(packet.optString("pc").isNotEmpty() && (trust.isBlocked(peer) || trust.list().none{it.id==peer}))true
+                    else sendEnvelope(peer,UUID.randomUUID().toString(),packet)
+                }.getOrDefault(false)
+                if(success && prefs.getString(item.key,null)==item.value)prefs.edit().remove(item.key).apply()
+                if(!success)nextDevice114=clock()+30000L
             }
         }
         var sent = 0
