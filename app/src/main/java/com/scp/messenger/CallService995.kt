@@ -36,7 +36,7 @@ class CallService995:Service(){
         }
         val builder=Notification.Builder(this,"video995").setOngoing(true)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle(if(screen)tr("Вы показываете экран") else tr(if(LiveCall.video)"Видеозвонок" else "Голосовой звонок"))
+            .setContentTitle(if(screen)tr("Вы показываете экран") else tr(if(LiveCall.video && (!LiveCall.voice115 || LiveCall.cameraOn))"Видеозвонок" else "Голосовой звонок"))
             .setContentIntent(PendingIntent.getActivity(this,995,Intent(this,MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE))
         if(screen)builder.addAction(action("stop","Остановить показ"))

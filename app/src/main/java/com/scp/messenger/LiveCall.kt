@@ -50,10 +50,35 @@ internal object LiveCall {
     private var sentBytes993=0L
     fun draw993(v:Long){if(fastPeer)videoPipe?.screen(v)}
     private var previousTime999=0L
+    val contact115 get()=peer
+    var voice115 by mutableStateOf(false)
+    var remoteCamera115 by mutableStateOf(true)
+    var remoteMuted115 by mutableStateOf(false)
+    var deaf115 by mutableStateOf(false)
+    var reaction115 by mutableStateOf("")
+    val reactions115=listOf("👍","❤️","😂","👏","🔥","🎉")
+    private var reactionSeq=0
+    fun react115(name:String,emoji:String,local:Boolean=false){
+        if(emoji !in reactions115)return
+        if(local)room999?.reaction115(emoji)?:signal("react115",emoji)
+        reaction115=name.take(32)+"   "+emoji
+        val seq=++reactionSeq
+        main.postDelayed({if(seq==reactionSeq)reaction115=""},2600)
+    }
+    fun state115()=(if(cameraOn)"1" else "0")+(if(muted)"1" else "0")
+    private fun notify115(){
+        if(room999!=null)room999?.state115() else if(localSent)signal("av115",state115())
+    }
+    fun silence115(on:Boolean){
+        deaf115=on
+        if(on && !muted)mute()
+        level999(volume999)
+        room999?.let{room->room.windows().filter{it%2==0}.forEach{n->room.at(n)?.let{it.level(it.volume)}}}
+    }
     fun level999(value:Float){
         volume999=value
-        remoteVoice999?.setVolume(value.toDouble())
-        sound999?.volume=value
+        remoteVoice999?.setVolume(if(deaf115)0.0 else value.toDouble())
+        sound999?.volume=if(deaf115)0f else value
     }
     fun checkRoom999(uid:String,storage:LocalStore,trust:TrustedPeers){
         val r=room999?:return
@@ -155,11 +180,11 @@ internal object LiveCall {
     private var seq=0L
     private var receivedSeq=0L
     fun stream(n:Int)=when(n){
-        0->incomingVideo
+        0->if(remoteCamera115)incomingVideo else null
         1->if(cameraOn)cameraTrack else null
         2->if(watching)remoteScreen else null
         3->if(sharing)screenTrack else null
-        else->room999?.at(n)?.let{if(n%2==0)it.camera else it.display}
+        else->room999?.at(n)?.let{if(n%2==0)it.camera.takeIf{_->it.hasCamera115} else it.display}
     }
     private val sinks=mutableMapOf<SurfaceViewRenderer,Pair<VideoTrack,VideoSink>>()
     var zoom by mutableFloatStateOf(1f)
@@ -293,11 +318,47 @@ internal object LiveCall {
             override fun onCameraSwitchError(errorDescription:String){}
         })
     }
-    fun toggleCamera() {
-        if(capture==null)return
-        cameraOn=!cameraOn
-        cameraTrack?.setEnabled(cameraOn)
-        if(cameraOn) capture?.startCapture(1280,720,24) else capture?.stopCapture()
+    private fun startCamera115(app:Context,src:VideoSource){
+        val cameras:CameraEnumerator=if(Camera2Enumerator.isSupported(app)) Camera2Enumerator(app) else Camera1Enumerator(true)
+        val chosen=cameras.deviceNames.firstOrNull{cameras.isFrontFacing(it)}?:cameras.deviceNames.first()
+        val cap=checkNotNull(cameras.createCapturer(chosen,null))
+        front=cameras.isFrontFacing(chosen)
+        capture=cap
+        val helper=checkNotNull(SurfaceTextureHelper.create("SCP-Camera",requireNotNull(egl).eglBaseContext))
+        textures=helper
+        cap.initialize(helper,app,src.capturerObserver)
+        if(room999==null)cap.startCapture(1280,720,24) else cap.startCapture(480,360,15)
+        cameraOn=true
+    }
+    fun toggleCamera():Boolean {
+        val app=appContext?:return false
+        val src=cameraSource?:return false
+        return runCatching{
+            if(cameraOn){
+                cameraOn=false
+                cameraTrack?.setEnabled(false)
+                capture?.stopCapture()
+            }else{
+                withCamera999=true
+                CallService995.active?.show(sharing)
+                if(capture==null)startCamera115(app,src)
+                else{
+                    if(room999==null)capture?.startCapture(1280,720,24) else capture?.startCapture(480,360,15)
+                    cameraOn=true
+                }
+                cameraTrack?.setEnabled(true)
+            }
+            notify115()
+            true
+        }.getOrElse{
+            cameraOn=false
+            cameraTrack?.setEnabled(false)
+            runCatching{capture?.stopCapture()}
+            runCatching{capture?.dispose()};capture=null
+            runCatching{textures?.dispose()};textures=null
+            notify115()
+            false
+        }
     }
     private var connection:PeerConnection?=null
     var reception by mutableStateOf("")
@@ -384,7 +445,7 @@ internal object LiveCall {
             val receivers=connection?.transceivers.orEmpty()
             for(t in receivers){
                 when(val media=t.receiver.track()){
-                    is AudioTrack->{remoteVoice999=media;media.setEnabled(true);media.setVolume(volume999.toDouble())}
+                    is AudioTrack->{remoteVoice999=media;media.setEnabled(true);media.setVolume(if(deaf115)0.0 else volume999.toDouble())}
                     is VideoTrack->if(video){
                         media.setEnabled(true)
                         val mid=t.mid
@@ -418,7 +479,7 @@ internal object LiveCall {
         room999?.let{if(event=="screen995")it.share(sharing);return}
         if(event=="screen995" && fastPeer)runCatching{videoPipe?.screen(sdp.toLong())}
         queue.add(CallPacket(peer,JSONObject().put("kind","rtc").put("event",event)
-            .put("sound999",sound999!=null).put("pipe997",video && videoPipe!=null).put("share995",video).put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
+            .put("voice115",voice115).put("av115",state115()).put("sound999",sound999!=null).put("pipe997",video && videoPipe!=null).put("share995",video).put("direct",direct).put("video",video).put("call",id).put("time",System.currentTimeMillis()).put("sdp",sdp)))
         RelaySession.current()?.wake?.trySend(Unit)
     }
     fun receive(context:Context,uid:String,sender:String,body:JSONObject) {
@@ -435,7 +496,7 @@ internal object LiveCall {
         if(sdp.length>50000 || stamp>System.currentTimeMillis()+60000L)return
         if(System.currentTimeMillis()-stamp>60000L){
             if(event=="offer" && !body.optBoolean("direct") && RelaySession.current()?.uid==uid)
-                history(context.applicationContext,sender,token,true,body.optBoolean("video"),null,stamp)
+                history(context.applicationContext,sender,token,true,body.optBoolean("video") && !body.optBoolean("voice115"),null,stamp)
             return
         }
         if(event=="offer" || event=="answer"){
@@ -449,6 +510,10 @@ internal object LiveCall {
                 direct=body.optBoolean("direct")
                 if(direct && (body.optBoolean("video") || !sdp.contains("m=application"))) { direct=false;return@post }
                 peer=sender;label=name;id=token;remote=sdp;video=body.optBoolean("video");stage="Входящий звонок"
+                voice115=!video || body.optBoolean("voice115")
+                withCamera999=video && !voice115
+                remoteCamera115=video && body.optString("av115","10").startsWith("1")
+                remoteMuted115=body.optString("av115").endsWith("1")
                 capable=video && body.optBoolean("share995")
                 fastPeer=capable && body.optBoolean("pipe997");soundCap999=fastPeer && body.optBoolean("sound999")
                 incoming=true;appContext=context.applicationContext
@@ -456,6 +521,14 @@ internal object LiveCall {
                 if (!MessageAlerts.resumed) MessageAlerts.post(context,uid,sender,call=true)
                 timeout(token)
             } else if (token==id && peer==sender) {
+                if(event=="react115")react115("@"+label,sdp)
+                if(event=="av115" || event=="answer"){
+                    val av=if(event=="answer")body.optString("av115","10") else sdp
+                    if(av in listOf("00","01","10","11")){
+                        remoteCamera115=video && av[0]=='1'
+                        remoteMuted115=av[1]=='1'
+                    }
+                }
                 if(event=="screen995" && video && capable){
                     val v=sdp.toLongOrNull()?:return@post
                     screenState997(v)
@@ -488,7 +561,7 @@ internal object LiveCall {
     fun dial(contact:String,name:String,withVideo:Boolean=false,dataOnly:Boolean=false) {
         if(stage=="Соединено" && direct && !dataOnly)end()
         if(stage.isNotEmpty())return
-        incoming=false;direct=dataOnly;peer=contact;label=name;video=withVideo;remote=null;id=UUID.randomUUID().toString()
+        incoming=false;direct=dataOnly;peer=contact;label=name;video=!dataOnly;voice115=!withVideo && !dataOnly;withCamera999=withVideo;remoteCamera115=withVideo;remote=null;id=UUID.randomUUID().toString()
         stage="Начать звонок?"
     }
     private fun observer(token:String,after:()->Unit={}):SdpObserver=object:SdpObserver {
@@ -593,7 +666,7 @@ internal object LiveCall {
                 .build()
             audioFocus998?.let{manager?.requestAudioFocus(it)}
             manager?.let { oldMode=it.mode;oldSpeaker=it.isSpeakerphoneOn;it.mode=android.media.AudioManager.MODE_IN_COMMUNICATION }
-            if(video && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
+            if(video && !voice115 && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
                 manager?.isSpeakerphoneOn=true;loud=true
             }
             val constraints=MediaConstraints().apply{
@@ -615,16 +688,7 @@ internal object LiveCall {
                 cameraSender997=pc?.addTrack(vt,listOf("scp"))
                 vt.setEnabled(withCamera999)
                 if(withCamera999){
-                    val cameras:CameraEnumerator=if(Camera2Enumerator.isSupported(app)) Camera2Enumerator(app) else Camera1Enumerator(true)
-                    val chosen=cameras.deviceNames.firstOrNull{cameras.isFrontFacing(it)}?:cameras.deviceNames.first()
-                    val cap=checkNotNull(cameras.createCapturer(chosen,null))
-                    front=cameras.isFrontFacing(chosen)
-                    capture=cap
-                    val helper=checkNotNull(SurfaceTextureHelper.create("SCP-Camera",requireNotNull(egl).eglBaseContext))
-                    textures=helper
-                    cap.initialize(helper,app,src.capturerObserver)
-                    if(room999==null)cap.startCapture(1280,720,24) else cap.startCapture(480,360,15)
-                    cameraOn=true
+                    startCamera115(app,src)
                 }
                 if(!incoming || capable){
                     val screen=engine.createVideoSource(true)
@@ -687,7 +751,7 @@ internal object LiveCall {
         signal(if(sdp.type==SessionDescription.Type.OFFER)"offer" else "answer",sdp.description)
         if(stage!="Соединено" && sdp.type==SessionDescription.Type.OFFER)stage="Вызов…"
     }
-    fun mute() { muted=!muted;track?.setEnabled(!muted) }
+    fun mute() { if(deaf115 && muted)silence115(false);muted=!muted;track?.setEnabled(!muted);notify115() }
     fun speaker() {
         val audio=manager?:return
         if(routed999 && android.os.Build.VERSION.SDK_INT>=31){audio.clearCommunicationDevice();routed999=false}
@@ -698,7 +762,7 @@ internal object LiveCall {
         silence()
         if(room999==null && !direct && id.isNotEmpty() && (incoming || localSent)) {
             val duration=if(started==0L)null else (android.os.SystemClock.elapsedRealtime()-started)/1000
-            appContext?.let { history(it,peer,id,incoming,video,duration,System.currentTimeMillis()) }
+            appContext?.let { history(it,peer,id,incoming,video && !voice115,duration,System.currentTimeMillis()) }
         }
         if(media998){
             if(video)stopShare()
@@ -710,7 +774,7 @@ internal object LiveCall {
         sound999?.close();sound999=null;soundCap999=false
         quality996=quality996.copy(sound=false)
         Ink993.reset(0);Ink993.reset(1);sentBytes993=0;previousTime999=0;previousBytes999=0;network999="";talking999=false
-        remoteVoice999=null;volume999=1f;withCamera999=true
+        remoteVoice999=null;volume999=1f;withCamera999=true;deaf115=false;remoteMuted115=false;remoteCamera115=true;voice115=false;reaction115=""
         pendingIce.clear();ready=false
         id="";stage="";localSent=false;remote=null;muted=false;loud=false
         sinks.keys.toList().forEach{release(it)}
@@ -745,7 +809,7 @@ internal object LiveCall {
 }
 
 @Composable
-internal fun CallWindow(context:Context) {
+internal fun CallWindow(context:Context,store:LocalStore,session:RelaySession,profiles:Map<String,PublicProfile>) {
     var requested by remember { mutableStateOf("") }
     var approved by remember { mutableStateOf("") }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -765,13 +829,13 @@ internal fun CallWindow(context:Context) {
     if(LiveCall.stage.isEmpty() || LiveCall.minimized)return
     if(LiveCall.direct && LiveCall.stage=="Соединено")return
     val asking=LiveCall.stage=="Входящий звонок" || LiveCall.stage=="Начать звонок?"
-    if(LiveCall.video && !asking){Panel995(context);return}
+    if(!LiveCall.direct && !asking){Panel995(context,store,session,profiles);return}
     AlertDialog(onDismissRequest={if(!asking && !LiveCall.direct)LiveCall.minimized=true},title={Text((if(LiveCall.direct)"P2P • @" else "@")+LiveCall.label)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text(tr(if(LiveCall.direct)"Без камеры и микрофона" else if(LiveCall.video) "Видеозвонок" else "Голосовой звонок")+" • "+tr(LiveCall.stage))
+            Text(tr(if(LiveCall.direct)"Без камеры и микрофона" else if(LiveCall.video && !LiveCall.voice115) "Видеозвонок" else "Голосовой звонок")+" • "+tr(LiveCall.stage))
             if(LiveCall.reception.isNotEmpty())Text(LiveCall.reception)
             if(!asking && !LiveCall.direct)AudioPanel999()
-            if(asking && LiveCall.video && LiveCall.room999==null){
+            if(asking && LiveCall.video && !LiveCall.voice115 && LiveCall.room999==null){
                 Text(tr("Предпочтительный кодек"))
                 Row(Modifier.horizontalScroll(rememberScrollState())){
                     listOf("Auto","H264","VP9","AV1").forEach{v->

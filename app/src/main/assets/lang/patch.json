@@ -1799,7 +1799,7 @@
   "Sonido propio en los ajustes de Android"
  ],
  "Шумоподавление со следующего звонка": [
-  "Noise suppression from the next call",
+  "Noise suppression from next call",
   "下次通话起启用降噪",
   "Rauschunterdrückung ab dem nächsten Anruf",
   "Réduction du bruit dès le prochain appel",
@@ -2147,5 +2147,96 @@
   "Neue Nachrichten bis zum Widerruf auf den PC des Kontakts kopieren",
   "Autoriser la copie des nouveaux messages sur le PC du contact jusqu’à révocation",
   "Permitir copiar mensajes nuevos al PC del contacto hasta revocar el permiso"
+ ],
+ "Звонки и активности": [
+  "Calls and activities",
+  "通话与活动",
+  "Anrufe und Aktivitäten",
+  "Appels et activités",
+  "Llamadas y actividades"
+ ],
+ "Коснитесь карточки, чтобы скрыть кнопки. Потяните панель вверх для настроек звука, видео и реакций.": [
+  "Tap a tile to hide controls. Swipe up on the bar for audio, video and reactions.",
+  "点按卡片隐藏按钮。上滑控制栏设置音视频或发送回应。",
+  "Auf eine Kachel tippen, um Tasten auszublenden. Für Ton, Video und Reaktionen die Leiste nach oben ziehen.",
+  "Touchez une vignette pour masquer les commandes. Faites glisser la barre vers le haut pour accéder au son, à la vidéo et aux réactions.",
+  "Toca una tarjeta para ocultar los controles. Desliza la barra hacia arriba para acceder al audio, vídeo y reacciones."
+ ],
+ "Не удалось включить камеру": [
+  "Could not enable camera",
+  "无法开启摄像头",
+  "Kamera konnte nicht aktiviert werden",
+  "Impossible d’activer la caméra",
+  "No se pudo activar la cámara"
+ ],
+ "Выход звука": [
+  "Audio output",
+  "音频输出",
+  "Audioausgabe",
+  "Sortie audio",
+  "Salida de audio"
+ ],
+ "Нет видимых участников": [
+  "No visible participants",
+  "没有可见的参与者",
+  "Keine sichtbaren Teilnehmer",
+  "Aucun participant visible",
+  "No hay participantes visibles"
+ ],
+ "Активности": [
+  "Activities",
+  "活动",
+  "Aktivitäten",
+  "Activités",
+  "Actividades"
+ ],
+ "Показать чат": [
+  "Show chat",
+  "显示聊天",
+  "Chat anzeigen",
+  "Afficher le chat",
+  "Mostrar chat"
+ ],
+ "Голос и видео": [
+  "Voice and video",
+  "语音和视频",
+  "Sprache und Video",
+  "Voix et vidéo",
+  "Voz y vídeo"
+ ],
+ "Отключить звук и микрофон": [
+  "Mute audio and microphone",
+  "关闭声音和麦克风",
+  "Ton und Mikrofon stummschalten",
+  "Couper le son et le micro",
+  "Silenciar sonido y micrófono"
+ ],
+ "Показывать только видео": [
+  "Show video only",
+  "只显示视频",
+  "Nur Video anzeigen",
+  "Afficher uniquement la vidéo",
+  "Mostrar solo vídeo"
+ ],
+ "Показывать мою карточку": [
+  "Show my tile",
+  "显示我的卡片",
+  "Meine Kachel anzeigen",
+  "Afficher ma vignette",
+  "Mostrar mi tarjeta"
+ ],
+ "Показывать статистику": [
+  "Show statistics",
+  "显示统计信息",
+  "Statistik anzeigen",
+  "Afficher les statistiques",
+  "Mostrar estadísticas"
+ ],
+ "Сменить": [
+  "Switch camera",
+  "切换摄像头",
+  "Kamera wechseln",
+  "Changer de caméra",
+  "Cambiar cámara"
  ]
 }

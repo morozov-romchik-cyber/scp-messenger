@@ -60,6 +60,8 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
         val sdp=b.optString("sdp")
         when(type){
             "leave"->{retired+=from;sessions.remove(sender);drop(sender)}
+            "react115"->links[sender]?.takeIf{it.online}?.let{LiveCall.react115(it.name,sdp)}
+            "av115"->if(sdp in listOf("00","01","10","11"))links[sender]?.let{it.hasCamera115=sdp[0]=='1';it.muted115=sdp[1]=='1'}
             "screen"->links[sender]?.show(sdp=="1")
             "offer","answer"->{
                 if(sdp.length !in 20..50000 || !sdp.startsWith("v=0") || sdp.contains(" typ relay"))return
@@ -90,6 +92,8 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
         if(LiveCall.focus in l.index..l.index+1)LiveCall.choose(1)
         l.close()
     }
+    fun state115(){links.values.filter{it.online}.forEach{send(it.peer,"av115",LiveCall.state115())}}
+    fun reaction115(emoji:String){links.values.filter{it.online}.forEach{send(it.peer,"react115",emoji)}}
     fun share(on:Boolean){links.values.filter{it.online}.forEach{send(it.peer,"screen",if(on)"1" else "0")}}
     fun close(){
         sessions.keys.toList().forEach{send(it,"leave")}
@@ -99,6 +103,8 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
     inner class Link(val peer:String,val index:Int){
         val name="@"+names[peer]
         var online by mutableStateOf(false)
+        var hasCamera115 by mutableStateOf(true)
+        var muted115 by mutableStateOf(false)
         var showing by mutableStateOf(false)
         var camera by mutableStateOf<VideoTrack?>(null)
         var display by mutableStateOf<VideoTrack?>(null)
@@ -108,7 +114,7 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
         private var pc:PeerConnection?=null
         private var sent=false
         private var answered=false
-        fun level(v:Float){volume=v;voice?.setVolume(v.toDouble())}
+        fun level(v:Float){volume=v;voice?.setVolume(if(LiveCall.deaf115)0.0 else v.toDouble())}
         fun show(on:Boolean){
             showing=on
             if(!on && LiveCall.focus==index+1)LiveCall.choose(index)
@@ -132,6 +138,7 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
         private fun bind(){
             val tracks=pc?.transceivers.orEmpty().mapNotNull{it.receiver.track()}
             voice=tracks.filterIsInstance<AudioTrack>().firstOrNull()
+            level(volume)
             val videos=tracks.filterIsInstance<VideoTrack>()
             camera=videos.firstOrNull{it.id()=="scp-camera"}?:videos.firstOrNull()
             display=videos.firstOrNull{it!==camera}
@@ -168,6 +175,7 @@ internal class Room999(val uid:String,val room:Room,val me:String,val names:Map<
                     later{
                         if(s==PeerConnection.PeerConnectionState.CONNECTED && !online){
                             online=true
+                            send(peer,"av115",LiveCall.state115())
                             retries.remove(peer)
                             if(LiveCall.focus==1 && count==2)LiveCall.choose(index)
                             if(LiveCall.sharing)send(peer,"screen","1")

@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
             Slider(user.volume,{user.level(it)})
         }
     }
+    Text(tr("Выход звука"),style=MaterialTheme.typography.titleMedium)
+    if(Build.VERSION.SDK_INT<31)TextButton(onClick={c.speaker()}){Text(tr(if(c.loud)"Телефон" else "Динамик"))}
     if(Build.VERSION.SDK_INT>=31){
         val am=context.getSystemService(AudioManager::class.java)?:return
         var chosen by remember{mutableStateOf(am.communicationDevice?.id)}

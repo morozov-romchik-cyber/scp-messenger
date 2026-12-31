@@ -300,7 +300,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     var filesError by remember { mutableStateOf("") }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val context = LocalContext.current
-    CallWindow(context)
+    CallWindow(context,store,session,publicProfiles)
     val recoveryPrefs=remember(session.uid){access(context,session.uid)}
     var recovered259 by remember(session.uid){mutableStateOf(recoveryPrefs.getBoolean("recovered259",false))}
     if(recovered259)AlertDialog(onDismissRequest={},title={Text(tr("Доступ восстановлен"))},text={
@@ -575,6 +575,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     LaunchedEffect(tapped,store) {
         if (tapped != null) {
             MessageAlerts.tapped.value = null
+            if(tapped==LiveCall.contact115 && LiveCall.minimized && selectedChat?.id!=tapped){
+                editingItem=null;replyItem=null;actionItem=null;selectionIds=emptySet();profileTarget=null
+            }
             if(tapped.startsWith("room-")) {
                 selectedChat=null
                 selected=0
