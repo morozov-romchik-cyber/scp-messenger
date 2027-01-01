@@ -41,6 +41,7 @@ internal object LiveCall {
     @Volatile private var sound999:SoundLink999?=null
     private var playback999:Playback999?=null
     private var remoteVoice999:AudioTrack?=null
+    var sco117=false
     var routed999=false
     var volume999 by mutableFloatStateOf(1f)
     var talking999 by mutableStateOf(false)
@@ -634,7 +635,7 @@ internal object LiveCall {
                                 connection?.setAudioPlayout(true)
                                 connection?.setAudioRecording(true)
                                 track?.setEnabled(!muted)
-                                manager?.let{ if(!it.isBluetoothScoOn && !it.isWiredHeadsetOn)it.isSpeakerphoneOn=loud }
+                                manager?.let{ if(!routed999 && !sco117 && !it.isBluetoothScoOn && !it.isWiredHeadsetOn)it.isSpeakerphoneOn=loud }
                             }
                             if(video && started>0L && focus==1 && stage!="Восстанавливаем связь…")choose(0)
                             stage="Соединено"
@@ -666,7 +667,7 @@ internal object LiveCall {
                 .build()
             audioFocus998?.let{manager?.requestAudioFocus(it)}
             manager?.let { oldMode=it.mode;oldSpeaker=it.isSpeakerphoneOn;it.mode=android.media.AudioManager.MODE_IN_COMMUNICATION }
-            if(video && !voice115 && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
+            if(!routed999 && !sco117 && video && !voice115 && manager?.isBluetoothScoOn!=true && manager?.isWiredHeadsetOn!=true){
                 manager?.isSpeakerphoneOn=true;loud=true
             }
             val constraints=MediaConstraints().apply{
@@ -798,7 +799,9 @@ internal object LiveCall {
         textures?.dispose();textures=null
         track?.dispose();track=null
         source?.dispose();source=null
-        if(routed999 && android.os.Build.VERSION.SDK_INT>=31)manager?.clearCommunicationDevice()
+        if(sco117)runCatching{manager?.stopBluetoothSco();manager?.isBluetoothScoOn=false}
+        sco117=false
+        if(routed999 && android.os.Build.VERSION.SDK_INT>=31)runCatching{manager?.clearCommunicationDevice()}
         routed999=false
         audioFocus998?.let{manager?.abandonAudioFocusRequest(it)}
         audioFocus998=null

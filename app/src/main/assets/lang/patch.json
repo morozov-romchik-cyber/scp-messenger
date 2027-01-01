@@ -2280,5 +2280,40 @@
   "Keine Nachrichten",
   "Aucun message",
   "Sin mensajes"
+ ],
+ "Звонки и оформление SCP": [
+  "Calls and SCP theme",
+  "通话与 SCP 主题",
+  "Anrufe und SCP-Design",
+  "Appels et thème SCP",
+  "Llamadas y tema SCP"
+ ],
+ "Нажмите значок звука вверху, чтобы выбрать телефон, динамик или подключённую гарнитуру. Панель звонка учитывает видимую область экрана.": [
+  "Tap the audio icon at the top to choose the earpiece, speaker or connected headset. Call controls adapt to the visible screen area.",
+  "点按顶部音频图标可选择听筒、扬声器或已连接的耳机。通话面板会适应屏幕可见区域。",
+  "Tippe oben auf das Tonsymbol für Hörer, Lautsprecher oder Headset. Die Anrufleiste passt sich dem sichtbaren Bereich an.",
+  "Touchez l’icône audio en haut pour choisir l’écouteur, le haut-parleur ou le casque connecté. Les commandes s’adaptent à la zone visible.",
+  "Toca el icono de audio superior para elegir el auricular, el altavoz o los cascos conectados. Los controles se adaptan al área visible."
+ ],
+ "Гарнитура": [
+  "Headset",
+  "耳机",
+  "Headset",
+  "Casque",
+  "Auriculares"
+ ],
+ "Не удалось переключить звук": [
+  "Could not switch audio output",
+  "无法切换音频输出",
+  "Audioausgabe konnte nicht gewechselt werden",
+  "Impossible de changer la sortie audio",
+  "No se pudo cambiar la salida de audio"
+ ],
+ "Нет доступных устройств": [
+  "No devices available",
+  "暂无可用设备",
+  "Keine Geräte verfügbar",
+  "Aucun appareil disponible",
+  "No hay dispositivos disponibles"
  ]
 }

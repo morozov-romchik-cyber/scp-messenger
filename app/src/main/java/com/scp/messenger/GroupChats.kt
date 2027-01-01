@@ -418,7 +418,7 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
 
 @Composable internal fun Rail116(icon:androidx.compose.ui.graphics.vector.ImageVector,title:String,selected:Boolean=false,click:()->Unit){
     FilledIconButton(onClick=click,modifier=Modifier.size(44.dp),shape=RoundedCornerShape(13.dp),
-        colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(selected)Color(0xff5865ed) else Color(0xff404147),contentColor=Color.White)){
+        colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(selected)Color(0xffecf3f1) else Color(0xff101113),contentColor=if(selected)Color.Black else Color.White)){
         Icon(icon,title,Modifier.size(23.dp))
     }
 }

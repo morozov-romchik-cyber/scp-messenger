@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -63,9 +64,9 @@ private fun name995(n:Int)=when(n){
     }
 }
 
-private val slate115=Color(0xff2a2b31)
-private val ink115=Color(0xff1b1c22)
-private val accent115=Color(0xff5765e8)
+private val slate115=Color(0xff000000)
+private val ink115=Color(0xff0d0e10)
+private val accent115=Color(0xff144e41)
 private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
 
 @Composable private fun Face115(n:Int,size:Int,store:LocalStore,session:RelaySession,profiles:Map<String,PublicProfile>){
@@ -91,7 +92,7 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
     val speaking=if(n==0)c.talking999 else link?.speaking==true
     val quiet=when(n){0->c.remoteMuted115;1->c.muted;else->link?.muted115==true}
     val shape=RoundedCornerShape(if(expanded)0.dp else 12.dp)
-    val bg=when(n){0->Color(0xff21091f);1->Color(0xff5b6039);else->if(n%4==0)Color(0xff183544) else Color(0xff39305a)}
+    val bg=when(n){0->Color(0xff130d19);1->Color(0xff0a1917);else->if(n%4==0)Color(0xff183544) else Color(0xff39305a)}
     BoxWithConstraints(modifier.clip(shape).background(bg).border(if(speaking && !quiet)2.dp else 0.dp,if(speaking && !quiet)mint995 else Color.Transparent,shape)
         .clickable(onClick=tap),contentAlignment=Alignment.Center){
         val size=(minOf(maxWidth.value,maxHeight.value)*0.34f).toInt().coerceIn(34,94)
@@ -100,6 +101,12 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
         else if(screen115(n))CircularProgressIndicator(color=mint995)
         else Face115(n,size,store,session,profiles)
         if(expanded && n in 2..3 && c.zoom==1f && c.pipe!=null)Ink993.overlay(n-2)
+        if(chrome && !expanded && c.stream(n)==null && !screen115(n) && maxHeight>135.dp){
+            Row(Modifier.align(Alignment.TopStart).padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.scp_logo),null,Modifier.size(19.dp),tint=Color(0xbbe9eef1))
+                Text("  SCP  //  "+(n+1).toString().padStart(2,'0'),color=Color(0xbbe9eef1),fontSize=10.sp,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+        }
         if(chrome){
             Row(Modifier.align(Alignment.BottomCenter).padding(8.dp).background(Color(0xb0000000),RoundedCornerShape(10.dp)).padding(horizontal=10.dp,vertical=5.dp),
                 verticalAlignment=Alignment.CenterVertically){
@@ -116,7 +123,7 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
     }
 }
 
-@Composable private fun Compact116(icon:ImageVector,title:String,color:Color,click:()->Unit){
+@Composable internal fun Compact116(icon:ImageVector,title:String,color:Color,click:()->Unit){
     IconButton(onClick=click,modifier=Modifier.size(44.dp)){
         Box(Modifier.size(33.dp).background(color,RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){
             Icon(icon,tr(title),Modifier.size(19.dp),tint=if(color==Color.White)Color.Black else Color.White)
@@ -158,12 +165,15 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
         if(c.focus !in items){full=false;chrome=true;items.firstOrNull()?.let{c.choose(it)}}
     }
     LaunchedEffect(c.watching,c.sharing){if(c.watching || c.sharing)chrome=true}
+    val routes117=rememberRoutes117()
+    val host117=androidx.compose.ui.platform.LocalView.current
     Dialog(onDismissRequest={when{sheet->sheet=false;full-> {full=false;chrome=true;c.resize(1f)};!chrome->chrome=true;else->c.minimized=true}},
         properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         val view=androidx.compose.ui.platform.LocalView.current
         DisposableEffect(full,view){
             val window=(view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             window?.setLayout(-1,-1)
+            window?.setGravity(android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL)
             val bars=androidx.core.view.WindowInsetsCompat.Type.systemBars()
             val system=window?.let{androidx.core.view.WindowCompat.getInsetsController(it,view)}
             if(full){
@@ -178,8 +188,23 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
             if(c.sharing)c.change999(q) else {c.quality996=q;(context as? MainActivity)?.ask995()}
         }
         MaterialTheme(colorScheme=darkColorScheme(primary=mint995,surface=ink115,background=slate115)){
-        BoxWithConstraints(Modifier.fillMaxSize().background(if(full)Color.Black else slate115)
-            .then(if(full)Modifier else Modifier.safeDrawingPadding().padding(horizontal=12.dp).padding(bottom=16.dp)).clipToBounds()){
+        // A floating window can be taller than the visible activity on cutout phones.
+        // Measure the outer window before applying padding so the correction is stable.
+        var overflow117 by remember(view,full){mutableIntStateOf(0)}
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .onGloballyPositioned { layout ->
+                if(!full && host117.isAttachedToWindow){
+                    val bounds=android.graphics.Rect()
+                    host117.getWindowVisibleDisplayFrame(bounds)
+                    val origin=layout.localToScreen(androidx.compose.ui.geometry.Offset.Zero).y
+                    if(origin.isFinite() && bounds.height()>0){
+                        val extra=(origin.toInt()+layout.size.height-bounds.bottom).coerceAtLeast(0)
+                        overflow117=extra.coerceAtMost(layout.size.height/2)
+                    }
+                }
+            }
+        ){
+        BoxWithConstraints(Modifier.fillMaxSize().then(if(full)Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom=overflow117))).padding(horizontal=12.dp).padding(bottom=14.dp)).clipToBounds()){
             val progress by androidx.compose.animation.core.animateFloatAsState(
                 targetValue=if(sheet)1f else 0f,
                 animationSpec=androidx.compose.animation.core.tween(if(LocalLite500.current || !LocalChatLook.current.motion)0 else 280),
@@ -195,7 +220,7 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                             Icon(Icons.Default.ChevronRight,null,Modifier.size(16.dp),tint=Color.White)
                         }
                     }
-                    Compact116(if(c.deaf115)Icons.Default.VolumeOff else if(c.loud)Icons.Default.VolumeUp else Icons.Default.PhoneAndroid,"Выход звука",Color.White){sheet=true}
+                    Output117(routes117)
                     Compact116(Icons.Default.ChatBubble,"Показать чат",ink115){chat()}
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)){
@@ -227,7 +252,7 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
             if(chrome && !full){
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dock+(maxHeight-dock)*progress)
                     .clip(RoundedCornerShape(topStart=18.dp,topEnd=18.dp)).background(slate115).clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},indication=null){}){
-                    Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(18.dp)).padding(bottom=8.dp)){
+                    Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(18.dp)).border(1.dp,Color(0xff292d30),RoundedCornerShape(18.dp)).padding(bottom=8.dp)){
                         var dy by remember{mutableFloatStateOf(0f)}
                         Box(Modifier.fillMaxWidth().height(24.dp).clickable{sheet=!sheet}.pointerInput(sheet){
                             detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(kotlin.math.abs(dy)>12.dp.toPx())sheet=dy<0}){change,d->change.consume();dy+=d}
@@ -258,15 +283,15 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                             if(c.sharing)TextButton(onClick={configuring=true}){Text(tr("Разрешение")+" · "+c.quality996.label)}
                         }
                         Text(tr("Голос и видео"),color=Color.LightGray)
-                        Column(Modifier.fillMaxWidth().background(Color(0xff393a40),RoundedCornerShape(16.dp))){
+                        Column(Modifier.fillMaxWidth().background(Color(0xff101114),RoundedCornerShape(16.dp))){
                             Toggle115(Icons.Default.VolumeOff,"Отключить звук и микрофон",c.deaf115){c.silence115(it)}
                             Toggle115(Icons.Default.Videocam,"Показывать только видео",onlyVideo){onlyVideo=it;prefs.edit().putBoolean("onlyVideo115",it).apply()}
                             Toggle115(Icons.Default.AccountBox,"Показывать мою карточку",own){own=it;prefs.edit().putBoolean("self115",it).apply()}
                             Toggle115(Icons.Default.Mic,"Шумоподавление со следующего звонка",noise){noise=it;prefs.edit().putBoolean("noise106",it).apply()}
                             Toggle115(Icons.Default.BarChart,"Показывать статистику",debug){debug=it}
                         }
-                        Column(Modifier.fillMaxWidth().background(Color(0xff393a40),RoundedCornerShape(16.dp)).padding(14.dp)){
-                            CompositionLocalProvider(LocalContentColor provides Color.White){AudioPanel999()}
+                        Column(Modifier.fillMaxWidth().background(Color(0xff101114),RoundedCornerShape(16.dp)).padding(14.dp)){
+                            CompositionLocalProvider(LocalContentColor provides Color.White){AudioPanel999(routes117)}
                         }
                         TextButton(onClick={sheet=false}){Text(tr("Вернуться к звонку"))}
                     }
@@ -275,4 +300,5 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
         }
         }
     }
+}
 }
