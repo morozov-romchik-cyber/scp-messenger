@@ -1,4 +1,5 @@
 package com.scp.messenger
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -82,7 +83,7 @@ import com.google.mlkit.nl.translate.*
 
 @Composable internal fun Story994(store:LocalStore,peers:List<TrustedPeer>,changed:()->Unit){
     var open by remember{mutableStateOf(false)}
-    TextButton(onClick={open=true}){Text("＋ "+tr("История на 24 часа"))}
+    Rail116(androidx.compose.material.icons.Icons.Default.Add,tr("История на 24 часа"),true){open=true}
     if(!open)return
     var body by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf(setOf<String>())}

@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,11 +90,11 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
     val link=if(n>=4)c.room999?.at(n) else null
     val speaking=if(n==0)c.talking999 else link?.speaking==true
     val quiet=when(n){0->c.remoteMuted115;1->c.muted;else->link?.muted115==true}
-    val shape=RoundedCornerShape(if(expanded)0.dp else 16.dp)
-    val bg=when(n){0->Color(0xff311832);1->Color(0xff4a5034);else->if(n%4==0)Color(0xff183544) else Color(0xff39305a)}
+    val shape=RoundedCornerShape(if(expanded)0.dp else 12.dp)
+    val bg=when(n){0->Color(0xff21091f);1->Color(0xff5b6039);else->if(n%4==0)Color(0xff183544) else Color(0xff39305a)}
     BoxWithConstraints(modifier.clip(shape).background(bg).border(if(speaking && !quiet)2.dp else 0.dp,if(speaking && !quiet)mint995 else Color.Transparent,shape)
         .clickable(onClick=tap),contentAlignment=Alignment.Center){
-        val size=(minOf(maxWidth.value,maxHeight.value)*0.34f).toInt().coerceIn(34,108)
+        val size=(minOf(maxWidth.value,maxHeight.value)*0.34f).toInt().coerceIn(34,94)
         if(c.stream(n)!=null)Video995(n,Modifier.fillMaxSize().padding(if(speaking)2.dp else 0.dp)
             .then(if(expanded)Modifier.pointerInput(n){detectTransformGestures{_,_,zoom,_->c.resize(c.zoom*zoom)}} else Modifier),expanded)
         else if(screen115(n))CircularProgressIndicator(color=mint995)
@@ -105,8 +106,8 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                 if(quiet || screen115(n))Icon(if(screen115(n))Icons.Default.ScreenShare else Icons.Default.MicOff,null,Modifier.size(16.dp),tint=Color.White)
                 Text(" "+name995(n),maxLines=1,color=Color.White,fontSize=12.sp)
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(5.dp)){
-                Tool995(if(expanded)Icons.Default.FullscreenExit else Icons.Default.Fullscreen,if(expanded)"Вернуться к звонку" else "На весь экран",Color(0x66000000),expand)
+            Box(Modifier.align(Alignment.TopEnd).padding(3.dp)){
+                Compact116(if(expanded)Icons.Default.FullscreenExit else Icons.Default.Fullscreen,if(expanded)"Вернуться к звонку" else "На весь экран",Color(0x66000000),expand)
             }
             if(n==1 && c.cameraOn)Box(Modifier.align(Alignment.TopStart).padding(5.dp)){
                 Tool995(Icons.Default.FlipCameraAndroid,"Сменить",Color(0x66000000)){c.flip()}
@@ -115,8 +116,17 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
     }
 }
 
-@Composable private fun Toggle115(title:String,checked:Boolean,change:(Boolean)->Unit){
+@Composable private fun Compact116(icon:ImageVector,title:String,color:Color,click:()->Unit){
+    IconButton(onClick=click,modifier=Modifier.size(44.dp)){
+        Box(Modifier.size(33.dp).background(color,RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){
+            Icon(icon,tr(title),Modifier.size(19.dp),tint=if(color==Color.White)Color.Black else Color.White)
+        }
+    }
+}
+
+@Composable private fun Toggle115(icon:ImageVector,title:String,checked:Boolean,change:(Boolean)->Unit){
     Row(Modifier.fillMaxWidth().clickable{change(!checked)}.padding(horizontal=14.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+        Icon(icon,null,Modifier.padding(end=12.dp).size(21.dp),tint=Color.White)
         Text(tr(title),Modifier.weight(1f).padding(end=8.dp),color=Color.White,fontSize=15.sp)
         Switch(checked,change,colors=SwitchDefaults.colors(checkedTrackColor=accent115,checkedThumbColor=Color.White))
     }
@@ -153,6 +163,7 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
         val view=androidx.compose.ui.platform.LocalView.current
         DisposableEffect(full,view){
             val window=(view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            window?.setLayout(-1,-1)
             val bars=androidx.core.view.WindowInsetsCompat.Type.systemBars()
             val system=window?.let{androidx.core.view.WindowCompat.getInsetsController(it,view)}
             if(full){
@@ -167,18 +178,27 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
             if(c.sharing)c.change999(q) else {c.quality996=q;(context as? MainActivity)?.ask995()}
         }
         MaterialTheme(colorScheme=darkColorScheme(primary=mint995,surface=ink115,background=slate115)){
-        Box(Modifier.fillMaxSize().background(if(full)Color.Black else slate115).then(if(full)Modifier else Modifier.safeDrawingPadding().padding(10.dp))){
-            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                if(chrome && !full && !sheet)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    Tool995(Icons.Default.KeyboardArrowDown,"Свернуть в меню",ink115){c.minimized=true}
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(ink115).clickable{sheet=true}.padding(horizontal=10.dp,vertical=5.dp)){
-                        Text(room?.let{it.room.display+" · "+it.count+"/10"}?:"@"+c.label,maxLines=1,color=Color.White)
-                        Text(if(c.sharing)tr("Вы показываете экран") else tr(c.stage),fontSize=11.sp,color=mint995,maxLines=1)
+        BoxWithConstraints(Modifier.fillMaxSize().background(if(full)Color.Black else slate115)
+            .then(if(full)Modifier else Modifier.safeDrawingPadding().padding(horizontal=12.dp).padding(bottom=16.dp)).clipToBounds()){
+            val progress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue=if(sheet)1f else 0f,
+                animationSpec=androidx.compose.animation.core.tween(if(LocalLite500.current || !LocalChatLook.current.motion)0 else 280),
+                label="call-panel")
+            val dock=78.dp
+            Column(Modifier.fillMaxSize().padding(bottom=if(chrome && !full)dock+10.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                if(chrome && !full)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Compact116(Icons.Default.KeyboardArrowDown,"Свернуть в меню",ink115){c.minimized=true}
+                    Box(Modifier.weight(1f).padding(horizontal=5.dp)){
+                        Row(Modifier.clip(RoundedCornerShape(9.dp)).background(ink115).clickable{sheet=true}.heightIn(min=34.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+                            Box(Modifier.size(7.dp).background(if(c.stage=="Соединено")mint995 else Color(0xffffc867),RoundedCornerShape(50)))
+                            Text(room?.let{it.room.display+" · "+it.count+"/10"}?:"@"+c.label,Modifier.weight(1f,false).padding(horizontal=6.dp),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,color=Color.White,fontSize=14.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Icon(Icons.Default.ChevronRight,null,Modifier.size(16.dp),tint=Color.White)
+                        }
                     }
-                    Tool995(if(c.deaf115)Icons.Default.VolumeOff else if(c.loud)Icons.Default.VolumeUp else Icons.Default.Headset,"Выход звука",ink115){sheet=true}
-                    Tool995(Icons.Default.ChatBubble,"Показать чат",ink115){chat()}
+                    Compact116(if(c.deaf115)Icons.Default.VolumeOff else if(c.loud)Icons.Default.VolumeUp else Icons.Default.PhoneAndroid,"Выход звука",Color.White){sheet=true}
+                    Compact116(Icons.Default.ChatBubble,"Показать чат",ink115){chat()}
                 }
-                if(!sheet)BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)){
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)){
                     val land=maxWidth>maxHeight
                     val visible=if(full)listOf(c.focus).filter{it in items} else items
                     if(visible.isEmpty())Box(Modifier.fillMaxSize().clickable{chrome=true;sheet=true},contentAlignment=Alignment.Center){
@@ -203,8 +223,11 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                         if(debug)Text(listOf(c.network999,c.receivedSize998,c.sent996,c.reception).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{tr(c.stage)},color=mint995,fontSize=12.sp)
                     }
                 }
-                if(chrome && !full){
-                    Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(22.dp)).padding(bottom=8.dp)){
+            }
+            if(chrome && !full){
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dock+(maxHeight-dock)*progress)
+                    .clip(RoundedCornerShape(topStart=18.dp,topEnd=18.dp)).background(slate115).clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},indication=null){}){
+                    Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(18.dp)).padding(bottom=8.dp)){
                         var dy by remember{mutableFloatStateOf(0f)}
                         Box(Modifier.fillMaxWidth().height(24.dp).clickable{sheet=!sheet}.pointerInput(sheet){
                             detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(kotlin.math.abs(dy)>12.dp.toPx())sheet=dy<0}){change,d->change.consume();dy+=d}
@@ -223,7 +246,8 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                             Tool995(Icons.Default.CallEnd,"Завершить",Color(0xffcf283e)){c.end()}
                         }
                     }
-                    if(sheet)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    if(progress>0f)Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text(if(c.sharing)tr("Вы показываете экран") else tr(c.stage),Modifier.padding(top=10.dp),color=mint995,fontSize=13.sp)
                         Text(tr("Активности"),color=Color.LightGray)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                             for(emoji in c.reactions115)Text(emoji,Modifier.clickable{c.react115(tr("Вы"),emoji,true);sheet=false}.padding(6.dp),fontSize=22.sp)
@@ -234,15 +258,15 @@ private fun screen115(n:Int)=n==2 || n==3 || n>=5 && n%2==1
                             if(c.sharing)TextButton(onClick={configuring=true}){Text(tr("Разрешение")+" · "+c.quality996.label)}
                         }
                         Text(tr("Голос и видео"),color=Color.LightGray)
-                        Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(18.dp))){
-                            Toggle115("Отключить звук и микрофон",c.deaf115){c.silence115(it)}
-                            Toggle115("Показывать только видео",onlyVideo){onlyVideo=it;prefs.edit().putBoolean("onlyVideo115",it).apply()}
-                            Toggle115("Показывать мою карточку",own){own=it;prefs.edit().putBoolean("self115",it).apply()}
-                            Toggle115("Шумоподавление со следующего звонка",noise){noise=it;prefs.edit().putBoolean("noise106",it).apply()}
-                            Toggle115("Показывать статистику",debug){debug=it}
+                        Column(Modifier.fillMaxWidth().background(Color(0xff393a40),RoundedCornerShape(16.dp))){
+                            Toggle115(Icons.Default.VolumeOff,"Отключить звук и микрофон",c.deaf115){c.silence115(it)}
+                            Toggle115(Icons.Default.Videocam,"Показывать только видео",onlyVideo){onlyVideo=it;prefs.edit().putBoolean("onlyVideo115",it).apply()}
+                            Toggle115(Icons.Default.AccountBox,"Показывать мою карточку",own){own=it;prefs.edit().putBoolean("self115",it).apply()}
+                            Toggle115(Icons.Default.Mic,"Шумоподавление со следующего звонка",noise){noise=it;prefs.edit().putBoolean("noise106",it).apply()}
+                            Toggle115(Icons.Default.BarChart,"Показывать статистику",debug){debug=it}
                         }
-                        Column(Modifier.fillMaxWidth().background(ink115,RoundedCornerShape(18.dp)).padding(14.dp)){
-                            AudioPanel999()
+                        Column(Modifier.fillMaxWidth().background(Color(0xff393a40),RoundedCornerShape(16.dp)).padding(14.dp)){
+                            CompositionLocalProvider(LocalContentColor provides Color.White){AudioPanel999()}
                         }
                         TextButton(onClick={sheet=false}){Text(tr("Вернуться к звонку"))}
                     }

@@ -11,7 +11,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 
 import android.os.Bundle
@@ -905,14 +908,14 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             if(LiveCall.direct && LiveCall.stage=="Соединено") {
                 TextButton(onClick={LiveCall.end()}) { Text("Данные P2P с @"+LiveCall.label+" • Отключить",color=White) }
             }
-            if (screenChat == null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (screenChat == null) Row(Modifier.fillMaxWidth().background(if(selected==0)Color(0xff2b2c31) else MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = if(selected==0)4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick={scope.launch{drawer.open()}},modifier=Modifier.size(48.dp).press239().background(Bg,RoundedCornerShape(12.dp))) {
                     Icon(painterResource(R.drawable.scp_logo), contentDescription = "Открыть меню", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SCP   /   MESSENGER",fontFamily=FontFamily.Monospace,fontSize=10.sp,letterSpacing=1.6.sp,color=MaterialTheme.colorScheme.primary)
-                    Text(listOf(tr("Чаты"),tr("Контакты"),tr("Файлы"),tr("Мой профиль"))[selected],fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                    if(selected!=0)Text("SCP   /   MESSENGER",fontFamily=FontFamily.Monospace,fontSize=10.sp,letterSpacing=1.6.sp,color=MaterialTheme.colorScheme.primary)
+                    Text(listOf(tr("Сообщения"),tr("Контакты"),tr("Файлы"),tr("Мой профиль"))[selected],fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
                 }
                 IconButton(onClick={options=6}){Icon(Icons.Default.Star,"Фонд SCP")}
                 PersonnelPanel(session.uid,localStaff=hasLocalPost(user))
@@ -928,12 +931,24 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     },
                     label = "main-tab-slide"
                 ) { tab ->
-                val search = if (tab == 1) query.trim().removePrefix("@") else ""
-                val matches = nearby.filter { search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
+                var filter116 by remember{mutableStateOf("")}
+                var searching116 by remember{mutableStateOf(false)}
+                var bots300 by remember{mutableStateOf(false)}
+                val search = if (tab == 1) query.trim().removePrefix("@") else filter116.trim().removePrefix("@")
+                val matches = nearby.filter { tab==1 && search.isNotBlank() && it.username.contains(search, ignoreCase = true) }
                 val folders=remember(trusted,layoutRevision){trusted.associate{it.id to shelves.getString("folder-"+it.id,"").orEmpty()}}
                 val archiveIds=remember(trusted,layoutRevision){trusted.filter{shelves.getBoolean("archive-"+it.id,false)}.map{it.id}.toSet()}
-                val shownTrusted = trusted.filter { (tab!=0 || (hiddenChats[it.id]!=true && (it.id in archiveIds)==archived)) && (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
-                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                val shownTrusted = trusted.filter { (tab!=0 || (hiddenChats[it.id]!=true && (it.id in archiveIds)==archived)) && (tab!=0 || folder.isEmpty() || folders[it.id]==folder) && (search.isBlank() || it.username.contains(search, ignoreCase = true) || shelves.getString("alias-"+it.id,null).orEmpty().contains(search,true)) }.sortedByDescending{tab==0 && shelves.getBoolean("pin-"+it.id,false)}
+                Row(Modifier.fillMaxSize().background(if(tab==0)Color(0xff2b2c31) else Bg)){
+                if(tab==0)Column(Modifier.width(64.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Rail116(Icons.Default.ChatBubble,tr("Чаты"),true){archived=false;folder="";filter116="";searching116=false;bots300=false;scope.launch{chatsScroll.animateScrollToItem(0)}}
+                    Box(Modifier.size(34.dp,1.dp).background(Color(0xff44454b)))
+                    GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
+                    Rail116(Icons.Default.Star,tr("Избранное")){selectedChat=favorite;sent=emptyList();message=""}
+                    Rail116(Icons.Default.SmartToy,tr("Боты"),bots300){bots300=!bots300}
+                    Rail116(Icons.Default.Person,tr("Мой профиль")){selected=3}
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().then(if(tab==0)Modifier.clip(RoundedCornerShape(topStart=21.dp)).background(Color(0xff323339)).padding(horizontal=10.dp) else Modifier.padding(horizontal=16.dp))) {
                     Spacer(Modifier.height(10.dp))
                     if(tab==3)Row(verticalAlignment=Alignment.CenterVertically){
                         Text("L$earnedLevel   /   "+(points?:0L)+" XP   /   "+(balance992?.toString()?:"—")+" SC",Modifier.weight(1f),fontFamily=FontFamily.Monospace,color=Muted)
@@ -945,14 +960,25 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     }
                     if (tab in 0..1) {
                         if (tab == 0) {
-                            GroupChats(store,session,trusted,historyRevision,customWallpaper,weather,::openOrExport,earnedLevel,publicProfiles)
-                            if(trusted.isNotEmpty())Story994(store,trusted){wakeRelay.trySend(Unit);historyRevision++}
-                            var bots300 by remember{mutableStateOf(false)}
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                FilledTonalButton(onClick={selectedChat=favorite;sent=emptyList();message=""},modifier=Modifier.weight(1f)){
-                                    Icon(Icons.Default.Star,null,Modifier.size(16.dp));Spacer(Modifier.width(6.dp));Text(tr("Избранное"),maxLines=1)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
+                                Rail116(Icons.Default.Search,tr("Поиск"),searching116){searching116=!searching116;filter116=""}
+                                Row(Modifier.weight(1f).heightIn(min=44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xff404147)).clickable{query="";selected=1},horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                                    Icon(Icons.Default.PersonAdd,null,Modifier.size(18.dp),tint=Color.White)
+                                    Text(tr("Добавить друзей"),Modifier.padding(start=5.dp),fontSize=13.sp,maxLines=2,color=Color.White)
                                 }
-                                OutlinedButton(onClick={bots300=!bots300},modifier=Modifier.weight(1f)){Text(if(bots300)tr("Скрыть ботов") else tr("Боты")+"  ＋")}
+                                if(trusted.isNotEmpty())Story994(store,trusted){wakeRelay.trySend(Unit);historyRevision++}
+                            }
+                            if(searching116)OutlinedTextField(filter116,{filter116=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(tr("Поиск"))})
+                            if(!searching116 && !bots300 && shownTrusted.isNotEmpty() && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp>500){
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    for(p in shownTrusted.take(8))key(p.id){
+                                        Box(Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xff3d3e44)).clickable{
+                                            message="";selectedChat=Chat(name=p.username,id=p.id,message="",time="",online=nearby.any{it.id==p.id} || p.id in globalOnline,unread=0,symbol=p.username.take(2).uppercase());sent=emptyList()
+                                        }.semantics{contentDescription="@"+p.username},contentAlignment=Alignment.Center){
+                                            ChatAvatar(store,session,p,publicProfiles[p.id],48,fetch=false)
+                                        }
+                                    }
+                                }
                             }
                             if(bots300){
                                 HelperChat(session.uid,user,points?:0L,profileLevel(points?:0L,user))
@@ -1002,7 +1028,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             Text(globalTransportStatus,color=Muted,fontSize=12.sp)
                             if(network300)Text(networkStatus+ " · "+tr("Рядом")+" "+nearby.size,color=Muted,fontSize=11.sp)
                         }
-                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text(tr("В локальной сети пользователи не найдены"), color = Muted, fontSize = 12.sp)
+                        if (search.isNotBlank() && matches.isEmpty() && shownTrusted.isEmpty()) Text(if(tab==0)tr("Чаты не найдены") else tr("В локальной сети пользователи не найдены"), color = Muted, fontSize = 12.sp)
                         else if (search.isBlank() && shownTrusted.isEmpty()) Text(if (tab == 1) tr("Введите никнейм для поиска в интернете или в сети Wi-Fi") else if(archived)tr("В архиве пока нет чатов") else tr("Нет переписок. Добавьте собеседника в разделе «Контакты»."), color = Muted, fontSize = 12.sp)
                         if (trustError.isNotBlank()) Text(trustError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if(tab==0 && (archived || archiveIds.isNotEmpty() || folder.isNotEmpty() || folders.values.any{it.isNotBlank()})){
@@ -1019,7 +1045,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     selectedChat = Chat(name = peer.username, id = peer.id, message = "", time = "", online = online, unread = 0, symbol = peer.username.take(2).uppercase())
                                     sent = emptyList()
                                 }
-                                Row(Modifier.fillMaxWidth().press239().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).border(1.dp, Line, RoundedCornerShape(14.dp)).pointerInput(peer.id,tab,revisionLook){
+                                val member116=if(tab==0)rememberMemberCard(session.uid,peer.username,peer.id) else null
+                                val active116=online || member116?.online==true
+                                Row(Modifier.fillMaxWidth().press239().clip(RoundedCornerShape(12.dp)).background(if(tab==0){if((unread600[peer.id]?:0)>0)Color(0xff414249) else Color.Transparent}else MaterialTheme.colorScheme.surface).pointerInput(peer.id,tab,revisionLook){
                                     if(tab==0){
                                         var dx=0f
                                         detectHorizontalDragGestures(onDragStart={dx=0f},onDragEnd={
@@ -1030,19 +1058,32 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                             }
                                         }){change,amount->change.consume();dx+=amount}
                                     }
-                                }.clickable { openChannel() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    ChatAvatar(store,session,peer,publicProfiles[peer.id],48)
-                                    Spacer(Modifier.width(12.dp))
+                                }.clickable { openChannel() }.padding(if(tab==0)5.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box{
+                                        ChatAvatar(store,session,peer,publicProfiles[peer.id],if(tab==0)38 else 48)
+                                        if(member116!=null && !member116.concealed && (active116 || member116.online!=null))
+                                            Box(Modifier.align(Alignment.BottomEnd).size(13.dp).background(if(active116)Color(0xff32bb84) else Color(0xff888b96),CircleShape).border(2.dp,Color(0xff323339),CircleShape))
+                                    }
+                                    Spacer(Modifier.width(9.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username, color = inkChoices[look.name], fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Row(verticalAlignment=Alignment.CenterVertically){
+                                            Text(shelves.getString("alias-"+peer.id,null)?:"@"+peer.username,Modifier.weight(1f,false), color = inkChoices[look.name], fontWeight = FontWeight.SemiBold, maxLines = 1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            if(member116!=null){
+                                                if(member116.premiumEnd>System.currentTimeMillis())Text(" ✦",color=Color(0xffffd587))
+                                                val badge=member116.badge.ifBlank{member116.role.takeUnless{it.equals("user",true)}.orEmpty()}
+                                                if(badge.isNotBlank())Text(badge,Modifier.padding(start=4.dp).widthIn(max=76.dp).background(Color(0xff4a4b55),RoundedCornerShape(5.dp)).padding(horizontal=4.dp),color=Color.White,fontSize=10.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            }
+                                        }
                                         if(pinSet(context,session.uid,"d-"+peer.id))Text(tr("Чат защищён PIN"),color=Muted,fontSize=12.sp) else if(tab==0 && (drafts[peer.id]?.isNotBlank() ?: (peer.id in savedDrafts)))Text(tr("Черновик"),color=Color(0xffffb577),fontSize=13.sp)
                                         else if(tab==0 && presencePrefs.getInt("lines",0)==1){
                                             val last by produceState("",peer.id,historyRevision){
                                                 value=withContext(Dispatchers.IO){runCatching{store.latestPreview(peer.id)}.getOrDefault("")}
                                             }
-                                            Text(last.ifBlank{"Нет сообщений"},color=Muted,maxLines=1,fontSize=13.sp)
+                                            Text(last.ifBlank{tr("Нет сообщений")},color=Muted,maxLines=1,fontSize=13.sp)
                                         }
-                                        MemberStatus(session.uid,peer.username,peer.id,online,
+                                        else if(tab==0 && member116?.concealed!=true && bans[peer.id]==null)Text(when{active116->tr("В сети");member116?.online==false->tr("Не в сети");else->tr("Статус неизвестен")},color=Muted,maxLines=1,fontSize=13.sp)
+                                        if(tab==0)bans[peer.id]?.let{Text(banLabel(it),color=Muted,fontSize=12.sp)}
+                                        if(tab==1)MemberStatus(session.uid,peer.username,peer.id,online,
                                             bans[peer.id]?.let{banLabel(it)}?:if(peer.id in typingPeers)"Печатает…" else null,compact=true)
                                     }
                                     val count600=unread600[peer.id]?:0
@@ -1055,7 +1096,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     if (tab == 1) IconButton(onClick = { removing = peer }) {
                                         Icon(Icons.Default.DeleteOutline, contentDescription = tr("Удалить доверие"), tint = Muted)
                                     }
-                                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                                    if(tab==1)Icon(Icons.Default.ChevronRight, null, tint = Muted)
                                 }
                             }
                             items(matches.filter { it.id !in trustedIds }, key = { "found-" + it.id }) { peer ->
@@ -1088,6 +1129,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 })
                         }
                     }
+                }
                 }
                 }
             } else {

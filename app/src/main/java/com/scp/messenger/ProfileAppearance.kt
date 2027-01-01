@@ -142,10 +142,10 @@ internal data class MemberCard(val role:String,val badge:String,val clearance:In
 private val premiumFrames=mutableStateMapOf<String,Long>()
 private val cards=android.util.LruCache<String,MemberCard>(128)
 
-@Composable internal fun ChatAvatar(store:LocalStore,session:RelaySession,peer:TrustedPeer,live:PublicProfile?,size:Int){
+@Composable internal fun ChatAvatar(store:LocalStore,session:RelaySession,peer:TrustedPeer,live:PublicProfile?,size:Int,fetch:Boolean=true){
     val cached by produceState<PublicProfile?>(null,session.uid,peer.id){
         value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){store.cachedProfile(peer)}
-        if(live==null)session.avatar(peer.id)
+        if(fetch && live==null)session.avatar(peer.id)
     }
     val photo=(live?:cached)?.bitmap
     val member246=premiumFrames[peer.id]

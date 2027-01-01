@@ -2238,5 +2238,47 @@
   "Kamera wechseln",
   "Changer de caméra",
   "Cambiar cámara"
+ ],
+ "Компактные чаты и звонки": [
+  "Compact chats and calls",
+  "紧凑的聊天和通话界面",
+  "Kompakte Chats und Anrufe",
+  "Discussions et appels compacts",
+  "Chats y llamadas compactos"
+ ],
+ "Потяните за ручку вверх для настроек звонка и вниз для возврата. Нажмите аватар над списком, чтобы открыть переписку.": [
+  "Swipe the handle up for call settings and down to return. Tap an avatar above the list to open a chat.",
+  "向上拖动横条可打开通话设置，向下拖动可返回。点击列表上方的头像打开聊天。",
+  "Ziehe den Griff nach oben für die Anrufeinstellungen und nach unten, um zurückzukehren. Tippe auf ein Profilbild über der Liste, um den Chat zu öffnen.",
+  "Faites glisser la poignée vers le haut pour les réglages et vers le bas pour revenir. Touchez un avatar au-dessus de la liste pour ouvrir une discussion.",
+  "Desliza la barra hacia arriba para ver los ajustes de llamada y hacia abajo para volver. Toca un avatar sobre la lista para abrir el chat."
+ ],
+ "Добавить друзей": [
+  "Add friends",
+  "添加好友",
+  "Freunde hinzufügen",
+  "Ajouter des amis",
+  "Añadir amigos"
+ ],
+ "Чаты не найдены": [
+  "No chats found",
+  "未找到聊天",
+  "Keine Chats gefunden",
+  "Aucune discussion trouvée",
+  "No se encontraron chats"
+ ],
+ "Поиск": [
+  "Search",
+  "搜索",
+  "Suche",
+  "Rechercher",
+  "Buscar"
+ ],
+ "Нет сообщений": [
+  "No messages",
+  "暂无消息",
+  "Keine Nachrichten",
+  "Aucun message",
+  "Sin mensajes"
  ]
 }

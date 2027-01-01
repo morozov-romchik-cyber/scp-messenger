@@ -84,10 +84,10 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             MessageAlerts.groupTap.value=null;room=it;creating=false;open=true
         }
     }
-    Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        ChannelButton(session.uid,Modifier.weight(1f),false)
-        TerminalKey("01  //  COMMS",tr("Группы")+" · "+rooms.size,Modifier.weight(1f)){open=true}
-    }
+    var channels116 by remember{mutableStateOf(false)}
+    Rail116(Icons.Default.Campaign,tr("Каналы")){channels116=true}
+    if(channels116)ChannelBrowser(session.uid,false){channels116=false}
+    Rail116(Icons.Default.Groups,tr("Группы")+" · "+rooms.size,open){open=true}
     if(!open)return
     var topic by remember(room?.id){mutableStateOf(general242)}
     val current=room?.copy(topic=topic)
@@ -413,5 +413,12 @@ internal fun GroupChats(store:LocalStore,session:RelaySession,contacts:List<Trus
             TerminalCode(code)
             Text(label,color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp)
         }
+    }
+}
+
+@Composable internal fun Rail116(icon:androidx.compose.ui.graphics.vector.ImageVector,title:String,selected:Boolean=false,click:()->Unit){
+    FilledIconButton(onClick=click,modifier=Modifier.size(44.dp),shape=RoundedCornerShape(13.dp),
+        colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(selected)Color(0xff5865ed) else Color(0xff404147),contentColor=Color.White)){
+        Icon(icon,title,Modifier.size(23.dp))
     }
 }
