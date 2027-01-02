@@ -108,30 +108,26 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
         val stableAt=java.util.concurrent.atomic.AtomicLong(0L)
         var failures=0
         val callback=object: android.net.ConnectivityManager.NetworkCallback() {
+            private var current:android.net.Network?=null
             private var vpn:Boolean?=null
+            private fun changed(next:android.net.Network?,force:Boolean=false){
+                if(current==next && !force)return
+                if(current!=next)vpn=null
+                current=next
+                DirectoryRoute.update(next,force=force)
+                stableAt.set(android.os.SystemClock.elapsedRealtime()+350L)
+                reconnect.set(true)
+                wake.trySend(Unit)
+            }
             override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities){
+                if(current!=network)return
                 val next=caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
-                val previous=vpn
+                if(vpn!=null && vpn!=next)changed(network,true)
                 vpn=next
-                if(previous!=null && previous!=next && networks?.activeNetwork==network){
-                    DirectoryRoute.update(network,force=true)
-                    stableAt.set(android.os.SystemClock.elapsedRealtime()+650L)
-                    reconnect.set(true)
-                    wake.trySend(Unit)
-                }
             }
-            override fun onAvailable(network:android.net.Network) {
-                stableAt.set(android.os.SystemClock.elapsedRealtime()+650L)
-                DirectoryRoute.update(network)
-                reconnect.set(true)
-                wake.trySend(Unit)
-            }
+            override fun onAvailable(network:android.net.Network){changed(network)}
             override fun onLost(network:android.net.Network){
-                DirectoryRoute.update(null,network)
-                val next=networks?.activeNetwork
-                if(next!=null && next!=network)DirectoryRoute.update(next)
-                reconnect.set(true)
-                wake.trySend(Unit)
+                if(network==current)changed(networks?.activeNetwork?.takeUnless{it==network})
             }
         }
         val watching=runCatching {
@@ -145,6 +141,12 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     view.value=view.value.copy(revision=revision)
                 }
                 if(watching && DirectoryRoute.offline){
+                    val restored=runCatching{networks?.activeNetwork}.getOrNull()
+                    if(restored!=null){
+                        DirectoryRoute.update(restored)
+                        reconnect.set(true)
+                        continue
+                    }
                     view.value=view.value.copy(status="Нет сети. Ожидаем подключения.",online=emptySet())
                     withTimeoutOrNull(if(!MessageAlerts.visible && storage.economic())30000L else 5000L){wake.receive()}
                     continue
@@ -174,7 +176,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                 catch (e: Exception) {
                     view.value=view.value.copy(status="Интернет-канал: "+(e.message ?: "нет ответа").take(130),online=emptySet())
                     failures=(failures+1).coerceAtMost(5)
-                    1500L shl (failures-1)
+                    if(!MessageAlerts.visible)1500L shl (failures-1) else (750L shl (failures-1)).coerceAtMost(6000L)
                 }
                 withTimeoutOrNull(pause.coerceAtLeast(20L)) { wake.receive() }
             }

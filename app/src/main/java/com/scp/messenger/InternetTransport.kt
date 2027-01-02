@@ -13,6 +13,8 @@ import java.security.spec.MGF1ParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.OAEPParameterSpec
@@ -159,11 +161,17 @@ internal class InternetTransport(
         return identity.signRelay(canonical(b))
     }
     private fun request(action:String,recipient:String="",id:String="",data:String=""):Pair<Int,JSONObject>{
+        val b=signed118(action,recipient,id,data)
+        check(clock() >= blockedUntil) { "Сервер занят, повторим автоматически" }
+        return checked118(action,directory.request("/v1/relay",b,262144))
+    }
+    private fun signed118(action:String,recipient:String,id:String,data:String):JSONObject{
         val b=JSONObject().put("action",action).put("sender",identity.fingerprint).put("recipient",recipient)
             .put("id",id).put("data",data).put("nonce",UUID.randomUUID().toString()).put("issuedAt",System.currentTimeMillis())
         b.put("signature",sign(b))
-        check(clock() >= blockedUntil) { "Сервер занят, повторим автоматически" }
-        val result = directory.request("/v1/relay",b,262144)
+        return b
+    }
+    private fun checked118(action:String,result:Pair<Int,JSONObject>):Pair<Int,JSONObject>{
         if(result.first==403) {
             val reply=result.second
             val subject=reply.optString("subject")
@@ -324,6 +332,9 @@ internal class InternetTransport(
         directPending.clear()
         retryAfter.clear()
         receiptRetry.clear()
+        pulls.clear()
+        cacheRetry=0L
+        nextDevice114=0L
     }
 
     // Persist delivery work before removing the inbox item. Even a full
@@ -761,6 +772,7 @@ internal class InternetTransport(
                 if(!success)nextDevice114=clock()+30000L
             }
         }
+        clipBurst118=false
         var sent = 0
         if (flushOne()) sent++
         if (!background) runCatching { sendSignals() }.onFailure {
@@ -790,7 +802,7 @@ internal class InternetTransport(
             }
             idlePolls=if(received || sent>0 || clock()<activeUntil)0 else (idlePolls+1).coerceAtMost(12)
             nextPoll = clock() + when {
-                pollFailures>0 -> (1500L shl (pollFailures-1))
+                pollFailures>0 -> if(background)(1500L shl (pollFailures-1)) else (750L shl (pollFailures-1)).coerceAtMost(6000L)
                 warning != null -> 4000L
                 received -> 25L
                 Radio257.active?.startsWith(accountId+"/")==true -> 1100L
@@ -817,7 +829,7 @@ internal class InternetTransport(
             runCatching{pushCache998()}.onFailure{cacheRetry=clock()+15000L}
         
         if (sent > 0 && prefetched == null) {
-            while (sent < 3 && flushOne()) sent++
+            while (sent < 3 && !clipBurst118 && flushOne()) sent++
         }
         sleepMs = when {
             clock() < blockedUntil -> blockedUntil - clock()
@@ -827,7 +839,8 @@ internal class InternetTransport(
             directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
             cacheProgress -> 120L
-            sent == 3 -> 33L
+            retryAfter.isNotEmpty() -> minOf(nextPoll,retryAfter.values.minOrNull()?:nextPoll).minus(clock()).coerceIn(30L,3000L)
+            clipBurst118 || sent == 3 -> 33L
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
@@ -908,6 +921,40 @@ internal class InternetTransport(
         }
     }
 
+    private var clipBurst118=false
+    private var nextClip118=0L
+    // Sign and advance the durable cursor only on the serial relay worker.
+    // Only the HTTP exchanges overlap. Retries reuse stable block IDs.
+    private fun burst118(item:LocalMessage,index:Int,count:Int,part:(Int)->JSONObject):Int{
+        val route=DirectoryRoute.client
+        val packets=(index until minOf(index+3,count)).map{ i->
+            val id=clipId(item.id,i)
+            signed118("send",item.peer,id,encrypt(item.peer,id,part(i)))
+        }
+        check(route===DirectoryRoute.client && clock()>=blockedUntil)
+        val replies=kotlinx.coroutines.runBlocking{
+            packets.map{packet->async(kotlinx.coroutines.Dispatchers.IO){
+                runCatching{
+                    check(route===DirectoryRoute.client)
+                    directory.request("/v1/relay",packet,262144)
+                }
+            }}.awaitAll()
+        }
+        var cursor=index
+        var failure:Throwable?=null
+        for(reply in replies){
+            try{
+                val (code,json)=checked118("send",reply.getOrThrow())
+                require(code==201){"Ретранслятор: "+json.optString("error",code.toString())}
+                if(failure==null)cursor++
+            }catch(e:Exception){if(failure==null)failure=e}
+        }
+        if(failure!=null){
+            if(cursor>index)store.clipProgress.edit().putInt(item.id,cursor).apply()
+            throw failure
+        }
+        return cursor
+    }
     private fun flushOne():Boolean {
         if (clock() < blockedUntil) return false
         val now=android.os.SystemClock.elapsedRealtime()
@@ -928,6 +975,7 @@ internal class InternetTransport(
             if (peerStatuses[peer.id] == "Контакт ограничил общение") peerStatuses = peerStatuses - peer.id
             if(peer.id !in pending700)continue
             val item = store.relayPending(peer.id).asSequence()
+                .filter { !it.isRoundClip() || now>=nextClip118 }
                 .filter { it.id !in retryAfter && it.kind in setOf("text","control","file","fanout") }
                 .filter { LiveCall.pipe==null || now - (directPending[it.id] ?: -300000L) > 3000L }
                 .filter { submitted[it.id]?.let { stamp -> now-stamp > (if(peer.id in onlinePeers)60000L else 900000L) } ?: true }
@@ -943,22 +991,32 @@ internal class InternetTransport(
                 if (item.isRoundClip()) {
                     val count = (item.size.toInt()+VIDEO_BLOCK-1)/VIDEO_BLOCK
                     val index = store.clipProgress.getInt(item.id,0).coerceIn(0,count-1)
-                    val block = store.videoBlock(item,index)
-                    val part = JSONObject().put("kind","clip").put("target",item.id).put("body",item.body)
-                        .put("index",index).put("size",item.size).put("time",item.createdAt)
-                        .put("block",Base64.getUrlEncoder().encodeToString(block)).put("username",networkName)
+                    fun part(i:Int)=JSONObject().put("kind","clip").put("target",item.id).put("body",item.body)
+                        .put("index",i).put("size",item.size).put("time",item.createdAt)
+                        .put("block",Base64.getUrlEncoder().encodeToString(store.videoBlock(item,i))).put("username",networkName)
                     val viaPipe="pipe:"+item.id
                     var directClip=store.clipProgress.getBoolean(viaPipe,false)
-                    sendEnvelope(peer.id,clipId(item.id,index),part){directClip=true}
-                    complete = index+1 == count
+                    while(recent.isNotEmpty() && now-recent.first>=60000L)recent.removeFirst()
+                    if(recent.size>=94 && !LiveCall.direct){
+                        nextClip118=recent.first+60050L
+                        return false
+                    }
+                    val next=if(index+1<count && LiveCall.stage.isEmpty() && LiveCall.pipe==null && recent.size<90){
+                        clipBurst118=true
+                        burst118(item,index,count,::part)
+                    }else{
+                        sendEnvelope(peer.id,clipId(item.id,index),part(index)){directClip=true}
+                        index+1
+                    }
+                    complete = next == count
                     val progress=store.clipProgress.edit()
                     if(complete && directClip){
                         // The relay did not receive every block. Wait for the peer, then retry from block zero.
                         directPending[item.id]=now
                         progress.remove(item.id).remove(viaPipe)
-                    }else progress.putInt(item.id,index+1).putBoolean(viaPipe,directClip)
+                    }else progress.putInt(item.id,next).putBoolean(viaPipe,directClip)
                     progress.apply()
-                    peerStatuses = peerStatuses + (peer.id to "Видео: "+((index+1)*100/count)+"%")
+                    peerStatuses = peerStatuses + (peer.id to "Видео: "+(next*100/count)+"%")
                     return@runCatching true
                 }
                 if (item.kind == "file" && (item.linked || item.size !in 1L..MAX_VOICE || !item.body.matches(Regex("voice-[0-9]+[.]m4a")))) {

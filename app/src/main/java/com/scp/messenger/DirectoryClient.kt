@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal object DirectoryRoute {
     private fun fresh()=OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .connectTimeout(5,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(3,TimeUnit.SECONDS).readTimeout(8,TimeUnit.SECONDS)
         .writeTimeout(10,TimeUnit.SECONDS).callTimeout(16,TimeUnit.SECONDS).build()
     @Volatile var client=fresh()
         private set
@@ -73,7 +73,16 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
             request.header("Authorization","Bearer "+BuildConfig.SUPABASE_ANON_KEY)
             request.header("apikey",BuildConfig.SUPABASE_ANON_KEY)
         }
-        if(body!=null)request.post(body.toString().toRequestBody("application/json".toMediaType()))
+        if(body!=null){
+            // Allow fallback to another resolved address before transmission only.
+            val payload=body.toString().toRequestBody("application/json".toMediaType())
+            request.post(object:okhttp3.RequestBody(){
+                override fun isOneShot()=true
+                override fun contentType()=payload.contentType()
+                override fun contentLength()=payload.contentLength()
+                override fun writeTo(sink:okio.BufferedSink)=payload.writeTo(sink)
+            })
+        }
         val call=route.newCall(request.build())
         val op=if(body?.optString("action")=="staff")body.optString("data").substringBefore(":") else ""
         if(body==null || (body.optString("action")=="staff" && op in setOf("feeds","read","inspect","mybadge","badges")))

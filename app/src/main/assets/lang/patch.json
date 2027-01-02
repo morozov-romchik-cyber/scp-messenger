@@ -2315,5 +2315,19 @@
   "Keine Geräte verfügbar",
   "Aucun appareil disponible",
   "No hay dispositivos disponibles"
+ ],
+ "Кружки и смена сети": [
+  "Video notes and network changes",
+  "视频留言与网络切换",
+  "Videonachrichten und Netzwechsel",
+  "Messages vidéo et changement de réseau",
+  "Mensajes de vídeo y cambios de red"
+ ],
+ "Кружки читаются по частям. При смене сети или VPN приложение повторяет подключение и продолжает отправку с подтверждённой позиции.": [
+  "Video notes are read in chunks. When the network or VPN changes, the app reconnects and resumes uploads from the last confirmed position.",
+  "视频留言分段读取。网络或 VPN 发生变化时，应用会重新连接并从上次确认的位置继续上传。",
+  "Videonachrichten werden abschnittsweise gelesen. Bei einem Netz- oder VPN-Wechsel verbindet sich die App erneut und setzt den Upload ab der letzten bestätigten Position fort.",
+  "Les messages vidéo sont lus par blocs. Si le réseau ou le VPN change, l’application se reconnecte et reprend l’envoi à la dernière position confirmée.",
+  "Los mensajes de vídeo se leen por partes. Al cambiar de red o VPN, la aplicación se reconecta y reanuda el envío desde la última posición confirmada."
  ]
 }

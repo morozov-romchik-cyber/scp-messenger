@@ -66,7 +66,8 @@ internal fun preview(ctx:android.content.Context,store:LocalStore,item:LocalMess
     if(video){
         val r=MediaMetadataRetriever()
         try{
-            if(item.size in 1..16777216L)r.setDataSource(MemoryClip(bytes(store,item)))
+            if(item.isRoundClip())r.setDataSource(store.roundSource118(item))
+            else if(item.size in 1..16777216L)r.setDataSource(MemoryClip(bytes(store,item)))
             else largeFile(ctx,store,item){r.setDataSource(it)}
             if(android.os.Build.VERSION.SDK_INT>=27)return r.getScaledFrameAtTime(-1,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,edge,edge)
             return r.frameAtTime

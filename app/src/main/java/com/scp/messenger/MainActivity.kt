@@ -462,11 +462,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             result.onSuccess { android.widget.Toast.makeText(context, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show() }.onFailure { storageError = "Не удалось экспортировать файл" }
         }
     }
-    var roundBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var roundSource by remember { mutableStateOf<android.media.MediaDataSource?>(null) }
     var roundItem by remember { mutableStateOf<LocalMessage?>(null) }
     var roundAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var roundScroll by remember { mutableStateOf<androidx.compose.foundation.lazy.LazyListState?>(null) }
-    LaunchedEffect(videoPeer){if(videoPeer!=null){roundBytes=null;roundItem=null;roundAnchor=null}}
+    LaunchedEffect(videoPeer){if(videoPeer!=null){roundSource=null;roundItem=null;roundAnchor=null}}
     fun openOrExport(item: LocalMessage) {
         if (item.state in setOf("offered","download_unavailable")) {
             scope.launch {
@@ -479,12 +479,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         if (item.body.matches(Regex("round-[0-9]+[.]mp4")) && !item.linked) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching {
-                    require(item.size in 1..32_000_000L)
-                    val output = java.io.ByteArrayOutputStream()
-                    store.writeAttachment(item, output)
-                    output.toByteArray()
+                    store.roundSource118(item)
                 } }
-                result.onSuccess { player.stop(); playingVoice = null; roundAnchor=null;roundItem=item;roundBytes = it }.onFailure { storageError = "Видео недоступно" }
+                result.onSuccess { player.stop(); playingVoice = null; roundAnchor=null;roundItem=item;roundSource = it }.onFailure { storageError = "Видео недоступно" }
             }
             return
         }
@@ -828,7 +825,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     if(options==6)FoundationHub(session.uid,user.optString("username"),store,presencePrefs,historyRevision,{revisionLook++},{options=0})
     if(options==4 || options==5)ChatOptions(session.uid,revisionLook,options,presencePrefs,look,{it.apply();revisionLook++;if(options==4)wakeRelay.trySend(Unit)},{wallpaperPicker.launch(arrayOf("image/*"))},{options=0})
     val focus=((voicePeer!=null || videoPeer!=null) && presencePrefs.getBoolean("recordFocus",true)) ||
-        ((playingVoice!=null && !voicePaused || roundBytes!=null) && presencePrefs.getBoolean("playFocus",false))
+        ((playingVoice!=null && !voicePaused || roundSource!=null) && presencePrefs.getBoolean("playFocus",false))
     DisposableEffect(focus){
         val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         val listener=android.media.AudioManager.OnAudioFocusChangeListener{}
@@ -1212,8 +1209,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         if (changed) { wakeRelay.trySend(Unit); historyRevision++ }
                     }
                 }
-                LaunchedEffect(roundBytes){
-                    if(roundBytes!=null && roundItem?.peer==chat.id){
+                LaunchedEffect(roundSource){
+                    if(roundSource!=null && roundItem?.peer==chat.id){
                         kotlinx.coroutines.delay(310)
                         val idx=timeline.indexOfFirst{it is LocalMessage && it.id==roundItem?.id}
                         if(idx>=0 && !listState.isScrollInProgress && roundAnchor==null)listState.animateScrollToItem(idx+1)
@@ -1251,7 +1248,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                         QuickReply(item.id,selectionIds.isEmpty() && editingItem==null && item.kind!="call",{replyItem=item}){
                         if(item.kind=="call") Text(item.body+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),Modifier.fillMaxWidth().padding(vertical=6.dp).background(Panel,RoundedCornerShape(12.dp)).padding(12.dp),color=White,fontSize=13.sp)
                         else if(item.kind=="file" && !item.linked && item.body.matches(Regex("round-[0-9]+[.]mp4"))){
-                            RoundTile(store,item,item.id in onRelay,roundItem?.id==item.id && roundItem?.peer==chat.id && roundBytes!=null && selectedChat?.id==chat.id,
+                            RoundTile(store,item,item.id in onRelay,roundItem?.id==item.id && roundItem?.peer==chat.id && roundSource!=null && selectedChat?.id==chat.id,
                                 item.id in selectionIds,{rect->if(roundItem?.id==item.id){roundAnchor=rect;roundScroll=listState}},
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else if(item.state !in setOf("file_deleted","file_delete_pending","revoked","download_requested"))openOrExport(item)},
                                 {if(selectionIds.isNotEmpty())toggleSelection(item) else actionItem=item})
@@ -1401,9 +1398,9 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
         if(selectedChat == null && !LocalLite500.current) WeatherLayer(Modifier.matchParentSize(),weather, opacity = 0.48f)
         if(LiveCall.video && LiveCall.minimized) Mini995(Modifier.align(Alignment.TopEnd).padding(top=62.dp,end=10.dp))
-        roundBytes?.let{ bytes-> androidx.compose.runtime.key(bytes){
-            RoundPlayback(bytes,if(roundItem?.peer==selectedChat?.id)roundAnchor else null,roundScroll){
-                roundBytes=null;roundItem=null;roundAnchor=null;roundScroll=null
+        roundSource?.let{ source-> androidx.compose.runtime.key(source){
+            RoundPlayback(source,if(roundItem?.peer==selectedChat?.id)roundAnchor else null,roundScroll){
+                roundSource=null;roundItem=null;roundAnchor=null;roundScroll=null
             }
         }}
         }

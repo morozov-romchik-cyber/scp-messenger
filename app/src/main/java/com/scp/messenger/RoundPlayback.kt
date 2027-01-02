@@ -86,7 +86,7 @@ import kotlin.math.*
     }
 }
 
-@Composable internal fun RoundPlayback(bytes:ByteArray,anchor:Rect?,scroll:androidx.compose.foundation.lazy.LazyListState?,onClose:()->Unit){
+@Composable internal fun RoundPlayback(source:android.media.MediaDataSource,anchor:Rect?,scroll:androidx.compose.foundation.lazy.LazyListState?,onClose:()->Unit){
     val player=remember{MediaPlayer()}
     var ready by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
@@ -132,7 +132,7 @@ import kotlin.math.*
             player.setOnPreparedListener{if(alive){ready=true;crop();it.start();playing=true}}
             player.setOnCompletionListener{if(alive)close()}
             player.setOnErrorListener{_,_,_->failed();true}
-            player.setDataSource(MemoryClip(bytes))
+            player.setDataSource(source)
             player.prepareAsync()
         }.onFailure{failed()}
         val lifecycle=(ctx as? androidx.lifecycle.LifecycleOwner)?.lifecycle
@@ -143,7 +143,7 @@ import kotlin.math.*
             lifecycle?.removeObserver(observer)
             texture.surfaceTextureListener=null
             player.release()
-            bytes.fill(0)
+            source.close()
         }
     }
     LaunchedEffect(playing){

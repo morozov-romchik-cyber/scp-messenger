@@ -35,7 +35,7 @@ internal fun RoundCameraDialog(onCancel:()->Unit,onVideo:(File)->Unit){
         scaleType=PreviewView.ScaleType.FILL_CENTER
     }}
     val preview=remember{Preview.Builder().build().also{it.setSurfaceProvider(view.surfaceProvider)}}
-    val capture=remember{VideoCapture.withOutput(Recorder.Builder().setQualitySelector(
+    val capture=remember{VideoCapture.withOutput(Recorder.Builder().setTargetVideoEncodingBitRate(800_000).setQualitySelector(
         QualitySelector.from(Quality.SD,FallbackStrategy.higherQualityOrLowerThan(Quality.SD))).build())}
     var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}
     var camera by remember{mutableStateOf<androidx.camera.core.Camera?>(null)}

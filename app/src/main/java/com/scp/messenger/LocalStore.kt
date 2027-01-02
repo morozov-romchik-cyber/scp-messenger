@@ -721,6 +721,40 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         } finally { input.close(); f.delete() }
     }
 
+    // Keep only one decrypted window per reader. MP4 metadata may be at either end.
+    internal fun roundSource118(item:LocalMessage):android.media.MediaDataSource {
+        require(item.isRoundClip())
+        val state=messageState(item)
+        check(state!=null && state !in setOf("file_deleted","file_delete_pending","offered","download_requested","download_unavailable","hidden","revoked"))
+        val ref=blobOf(item)
+        val file=attachmentPath(ref.first)
+        check(file.isFile)
+        return object:android.media.MediaDataSource(){
+            private var start=-1L
+            private var page=ByteArray(0)
+            private var closed=false
+            override fun getSize()=item.size
+            @Synchronized override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int{
+                if(size==0)return 0
+                if(closed || position<0 || position>=item.size)return -1
+                if(position<start || position>=start+page.size){
+                    val base=position/262144L*262144L
+                    val next=try{
+                        cipher.range(file,ref.first,ref.second,base,minOf(262144L,item.size-base).toInt())
+                    }catch(e:Exception){throw java.io.IOException(e)}
+                    page.fill(0)
+                    page=next
+                    start=base
+                }
+                val at=(position-start).toInt()
+                val n=minOf(size,page.size-at)
+                page.copyInto(buffer,offset,at,at+n)
+                return n
+            }
+            @Synchronized override fun close(){closed=true;page.fill(0)}
+        }
+    }
+
     fun videoBlock(item: LocalMessage, i: Int): ByteArray {
         check(item.isRoundClip() && isPending(item))
         val ref = blobOf(item)
