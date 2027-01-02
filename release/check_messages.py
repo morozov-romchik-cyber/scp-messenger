@@ -8,7 +8,7 @@ source = root / 'app/src/main/java/com/scp/messenger/LocalStore.kt'
 kt = source.read_text(encoding="utf-8")
 db = sqlite3.connect(':memory:')
 for sql in re.findall(r'db.execSQL\("([^"]+)"\)', kt):
-    if sql.startswith(('CREATE TABLE messages ', 'CREATE TABLE IF NOT EXISTS timers(', 'CREATE TABLE IF NOT EXISTS seen_media(')):
+    if sql.startswith(('CREATE TABLE IF NOT EXISTS stories124(', 'CREATE TABLE messages ', 'CREATE TABLE IF NOT EXISTS timers(', 'CREATE TABLE IF NOT EXISTS seen_media(')):
         db.execute(sql)
 for sql in re.findall(r'db.execSQL\("(CREATE INDEX IF NOT EXISTS (?:outbox700|inbox700)[^"]+)"\)', kt):
     db.execute(sql)
@@ -45,3 +45,10 @@ expect(list(db.execute(outbox)),[('one',)])
 db.execute("UPDATE messages SET state='delivered' WHERE id='j'")
 expect(list(db.execute(outbox)),[])
 print('SQLite inbox, seen files, expiration, isolation and outbox checks passed')
+
+db.execute("INSERT INTO stories124 VALUES('c'),('l')")
+expect(dict(db.execute(inbox, ('1000',))),{})
+db.execute("UPDATE messages SET state='pending' WHERE id='j'")
+db.execute("INSERT INTO stories124 VALUES('j')")
+expect(list(db.execute(query('queuedCount'),('one',))),[])
+expect(list(db.execute(outbox)),[('one',)])

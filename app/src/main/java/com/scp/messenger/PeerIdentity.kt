@@ -48,7 +48,14 @@ internal class PeerIdentity(accountId: String) {
 
     internal fun signRelay(payload: ByteArray): String {
         require(payload.size in 1..190000)
-        return Base64.getEncoder().encodeToString(Signature.getInstance("SHA256withECDSA").apply { initSign(keyStore.getKey(alias,null) as java.security.PrivateKey); update(payload) }.sign())
+        return Base64.getEncoder().encodeToString(Signature.getInstance("SHA256withECDSA").apply { initSign(keyStore.getKey(alias,null) as java.security.PrivateKey)
+            var pos=0
+            while(pos<payload.size){
+                val n=minOf(8192,payload.size-pos)
+                update(payload,pos,n)
+                pos+=n
+            }
+        }.sign())
     }
 
     fun directoryClaim(username: String): JSONObject {

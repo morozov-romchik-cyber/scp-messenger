@@ -66,12 +66,12 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private val privacy get()=alertAccount?.let{app.getSharedPreferences("scp_presence_"+it,0)}
     internal val cache998=app.getSharedPreferences("offline998_"+accountKey,Context.MODE_PRIVATE)
     internal val relayAccepted=app.getSharedPreferences("relay_accepted_"+accountKey,Context.MODE_PRIVATE)
-    internal fun queuedCount(peer:String,accepted:Set<String>)=readableDatabase.rawQuery("SELECT id FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{cursor->
+    internal fun queuedCount(peer:String,accepted:Set<String>)=readableDatabase.rawQuery("SELECT id FROM messages WHERE id NOT IN (SELECT id FROM stories124) AND peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{cursor->
         val uploads=cache998.all.filter{it.key.startsWith("job:") && it.value==peer}.keys.map{it.removePrefix("job:")}.toSet()
-        var count=uploads.size
+        var count=uploads.count{message(peer,it)?.isStory124()==false}
         while(cursor.moveToNext())if(cursor.getString(0) !in accepted && cursor.getString(0) !in uploads)count++
         count+=android.database.DatabaseUtils.longForQuery(readableDatabase,
-            "SELECT count(*) FROM messages WHERE peer=? AND outgoing=0 AND state='download_requested'",arrayOf(peer)).toInt()
+            "SELECT count(*) FROM messages WHERE peer=? AND outgoing=0 AND state='download_requested' AND id NOT IN (SELECT id FROM stories124)",arrayOf(peer)).toInt()
         count
     }
     internal fun syncPremium(end:Long){
@@ -274,6 +274,18 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_gift AFTER DELETE ON messages BEGIN DELETE FROM gift_shelf WHERE id=OLD.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,deadline INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS deadlines ON timers(deadline)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS stories124(id TEXT PRIMARY KEY NOT NULL)")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_story124 AFTER DELETE ON timers BEGIN DELETE FROM stories124 WHERE id=OLD.id; END")
+            // Index active posts from earlier releases without persisting plaintext.
+            db.rawQuery("SELECT m.id,m.peer,m.kind,m.body,m.caption FROM messages m JOIN timers t ON m.id=t.id WHERE m.id NOT IN (SELECT id FROM stories124) AND t.deadline>?",arrayOf(System.currentTimeMillis().toString())).use{c->
+                while(c.moveToNext()){
+                    val id=c.getString(0)
+                    val file=c.getString(2)=="file"
+                    val raw=c.getString(if(file)4 else 3)?:continue
+                    val style=runCatching{noteStyle(cipher.decrypt(if(file)id+"-caption" else id,c.getString(1),raw))}.getOrNull()
+                    if(style?.isStory124()==true)db.execSQL("INSERT OR IGNORE INTO stories124 VALUES(?)",arrayOf(id))
+                }
+            }
             db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_timer AFTER DELETE ON messages BEGIN DELETE FROM timers WHERE id=OLD.id; END")
             db.execSQL("CREATE TABLE IF NOT EXISTS planned(id TEXT PRIMARY KEY,peer TEXT NOT NULL,due INTEGER NOT NULL,content TEXT NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS planned_due ON planned(due)")
@@ -436,6 +448,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             val ok=db.insertWithOnConflict("messages",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1L
             if(deadline>0){
                 if(ok)db.execSQL("INSERT INTO timers VALUES(?,?)",arrayOf<Any>(message.id,deadline))
+                if(ok && message.isStory124())db.execSQL("INSERT INTO stories124 VALUES(?)",arrayOf(message.id))
                 if(ok && deadline<=System.currentTimeMillis())hide(message.copy(body=""),"hidden")
                 db.setTransactionSuccessful()
             }
@@ -445,7 +458,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             giftNumber(message.body)?.let{design->db.execSQL("INSERT OR IGNORE INTO gift_shelf VALUES(?,?)",arrayOf<Any>(message.id,design))}
         }
         if(deadline>0 && deadline<=System.currentTimeMillis())return inserted
-        if (inserted && !message.outgoing && message.kind in setOf("text","file") && message.state != "revoked") {
+        if (inserted && !message.outgoing && !message.isStory124() && message.kind in setOf("text","file") && message.state != "revoked") {
             alertAccount?.let { uid -> runCatching { MessageAlerts.post(app,uid,message.peer) } }
         }
         return inserted
@@ -542,8 +555,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             System.currentTimeMillis(), if (peer == "local-favorites") "saved" else "pending", "file", true, size, replyTo = reply?.id, replyPreview = reply?.summary6()?.take(160), caption = caption)
         val metadata = JSONObject().put("uri", uri.toString()).put("sha256", Base64.encodeToString(hash, Base64.NO_WRAP))
         val encrypted = cipher.encrypt(message.id + "-source", peer, metadata.toString())
-        if(offline)cache998.edit().putString("job:"+message.id,peer).putLong("since:"+message.id,System.currentTimeMillis()).commit()
         check(insert(message, encrypted)) { "Не удалось сохранить ссылку на файл" }
+        if(offline)cache998.edit().putString("job:"+message.id,peer).putLong("since:"+message.id,System.currentTimeMillis()).commit()
         return message
     }
 
@@ -646,7 +659,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     private fun indexed122(m:LocalMessage,start:Long,end:Long,emit:(ByteArray,Int)->Unit):Boolean{
         val src=original(m)?:return false
         val index=hashes(m.id)
-        if(!index.isFile || end<=start)return false
+        if(!index.isFile || index.length()!=((m.size+VIDEO_BLOCK-1)/VIDEO_BLOCK)*32L || end<=start)return false
         require(start>=0L && start%VIDEO_BLOCK==0L && end<=m.size && (end==m.size || end%VIDEO_BLOCK==0L))
         check(canServe(m))
         java.io.RandomAccessFile(index,"r").use { hashesFile->
@@ -704,7 +717,8 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         check(attachments.isDirectory || attachments.mkdirs())
         val index=hashes(m.id)
-        if(!index.exists()) {
+        // Old imports and interrupted writes can leave a truncated index.
+        if(!index.isFile || index.length()!=((m.size+VIDEO_BLOCK-1)/VIDEO_BLOCK)*32L) {
             val temp=File.createTempFile("parts-", ".tmp",attachments)
             try {
                 val digest=MessageDigest.getInstance("SHA-256")
@@ -1035,7 +1049,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         val blob=blobOf(item).first
         item.id to (blob to attachmentPath(blob).length())
     }
-    fun files(): List<LocalMessage> = read("kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
+    fun files(): List<LocalMessage> = read("id NOT IN (SELECT id FROM stories124) AND kind = ? AND state NOT IN ('file_deleted','hidden','revoked')", arrayOf("file")).asReversed()
 
     private fun stored242(id:String)=message("rooms",id)?.let{Room.parse(JSONObject(it.body))}
     private fun put242(g:Room){
@@ -1202,7 +1216,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         return peers
     }
-    internal fun hasHistory700(peer:String)=readableDatabase.rawQuery("SELECT 1 FROM messages WHERE peer=? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked') LIMIT 1",arrayOf(peer)).use{it.moveToFirst()}
+    internal fun hasHistory700(peer:String)=readableDatabase.rawQuery("SELECT 1 FROM messages WHERE id NOT IN (SELECT id FROM stories124) AND peer=? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked') LIMIT 1",arrayOf(peer)).use{it.moveToFirst()}
     internal fun relayPending(peer:String)=read("peer=? AND outgoing=1 AND state='pending'",arrayOf(peer))
     fun receivedGifts():List<Pair<Int,Int>>{
         val collection=mutableListOf<Pair<Int,Int>>()
@@ -1292,7 +1306,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }finally{db.endTransaction()}
         return true
     }
-    internal fun stories119(now:Long)=read("id IN (SELECT id FROM timers WHERE deadline>?) AND kind IN ('text','file') AND state NOT IN ('hidden','revoked','file_deleted','file_delete_pending','source_unavailable')",arrayOf(now.toString()))
+    internal fun stories119(now:Long)=read("id IN (SELECT id FROM stories124) AND id IN (SELECT id FROM timers WHERE deadline>?) AND kind IN ('text','file') AND state NOT IN ('hidden','revoked','file_deleted','file_delete_pending','source_unavailable')",arrayOf(now.toString()))
         .filter{val note=it.style6();!note.hidden && note.until>now && note.text.startsWith("◉ 24h\n")}
 
     @Synchronized internal fun sendStory119(peers:Set<String>,text:String){
@@ -1305,7 +1319,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
             lastText=android.os.SystemClock.elapsedRealtime()
         }finally{db.endTransaction()}
     }
-    fun history(peer: String): List<LocalMessage> { expireNotes();return read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer)) }
+    fun history(peer: String): List<LocalMessage> { expireNotes();return read("id NOT IN (SELECT id FROM stories124) AND peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer)) }
 
     fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer)).filter{it.kind !in setOf("text","file") || it.style6().until.let{t->t==0L || t>System.currentTimeMillis()}}
 
@@ -1322,7 +1336,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         readableDatabase.rawQuery("""SELECT peer,COUNT(*) FROM messages m WHERE outgoing=0 AND state IN ('delivered','offered','download_requested','download_unavailable') AND
             ((kind='text' AND state='delivered') OR (kind='file' AND state IN ('offered','download_requested','download_unavailable','delivered')
             AND NOT EXISTS(SELECT 1 FROM seen_media s WHERE s.id=m.id)))
-            AND NOT EXISTS(SELECT 1 FROM timers t WHERE t.id=m.id AND t.deadline<=CAST(? AS INTEGER)) GROUP BY peer""",
+            AND m.id NOT IN (SELECT id FROM stories124) AND NOT EXISTS(SELECT 1 FROM timers t WHERE t.id=m.id AND t.deadline<=CAST(? AS INTEGER)) GROUP BY peer""",
             arrayOf(System.currentTimeMillis().toString())).use{c->while(c.moveToNext())counts[c.getString(0)]=c.getInt(1)}
         return counts
     }
@@ -1486,7 +1500,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         return keys.mapNotNull { k -> read("rowid=?",arrayOf(k.toString())).firstOrNull()?.let { k to it } }
     }
     internal fun latestPreview(peer:String):String {
-        val last=read("peer=? AND kind IN ('text','file','call') AND state NOT IN ('hidden','revoked','file_deleted')",arrayOf(peer),true).firstOrNull()?:return ""
+        val last=read("id NOT IN (SELECT id FROM stories124) AND peer=? AND kind IN ('text','file','call') AND state NOT IN ('hidden','revoked','file_deleted')",arrayOf(peer),true).firstOrNull()?:return ""
         val style=last.style6()
         if(style.until>0 && style.until<=System.currentTimeMillis())return ""
         return if(style.hidden)"Спойлер" else if(last.markedAdult())"Медиа 18+" else last.summary6().take(140)
@@ -1535,3 +1549,6 @@ internal fun LocalMessage.summary6():String{
         else->m.text
     }
 }
+
+internal fun NoteStyle.isStory124()=until>0L && text.startsWith("◉ 24h\n")
+internal fun LocalMessage.isStory124()=kind in setOf("text","file") && style6().isStory124()

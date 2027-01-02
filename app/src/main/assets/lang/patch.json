@@ -2469,5 +2469,33 @@
   "Wiederholte Dateianfragen brauchen weniger Platz. Der aktualisierte Dienst trennt temporäre Pakete.",
   "Les demandes répétées prennent moins de place. Le registre mis à jour sépare les paquets temporaires.",
   "Las solicitudes repetidas ocupan menos espacio. El registro actualizado separa los paquetes temporales."
+ ],
+ "Файлы и лента историй": [
+  "Files and stories",
+  "文件与动态",
+  "Dateien und Storys",
+  "Fichiers et stories",
+  "Archivos e historias"
+ ],
+ "Меньше трафика при передаче файлов между обновлёнными телефонами. Повтор возобновляет загрузку с сохранённого блока.": [
+  "File transfers between updated phones use less data. Retry resumes from the saved block.",
+  "新版手机之间传输文件更省流量。重试时从已保存的分块继续。",
+  "Aktualisierte Geräte übertragen Dateien mit weniger Datenverbrauch. Ein neuer Versuch setzt beim gespeicherten Block an.",
+  "Les transferts entre téléphones à jour consomment moins de données. Le nouvel essai reprend au bloc enregistré.",
+  "Las transferencias entre teléfonos actualizados usan menos datos. El reintento continúa desde el bloque guardado."
+ ],
+ "Все контакты увидят историю в ленте на 24 часа. В чатах она не появится.": [
+  "All contacts can see your story in the feed for 24 hours. It will stay out of chats.",
+  "所有联系人可在动态中查看你的故事 24 小时。故事不会出现在聊天中。",
+  "Alle Kontakte sehen deine Story 24 Stunden im Feed. Sie erscheint in keinem Chat.",
+  "Tous vos contacts verront votre story dans le fil pendant 24 h. Elle ne figurera pas dans les discussions.",
+  "Todos tus contactos verán la historia durante 24 horas en el feed. No aparecerá en los chats."
+ ],
+ "Опубликовать": [
+  "Publish",
+  "发布",
+  "Veröffentlichen",
+  "Publier",
+  "Publicar"
  ]
 }

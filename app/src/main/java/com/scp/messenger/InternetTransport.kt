@@ -253,7 +253,7 @@ internal class InternetTransport(
         }
     }
     private fun aad(sender:String,recipient:String,id:String)=("scp-envelope-v1\n"+sender+"\n"+recipient+"\n"+id).toByteArray(Charsets.UTF_8)
-    private fun encrypt(peer:String,id:String,body:JSONObject,recipient:java.security.PublicKey=recipientKey(peer)):String{
+    private fun encrypt(peer:String,id:String,body:JSONObject,recipient:java.security.PublicKey=recipientKey(peer),block124:ByteArray?=null):String{
         val key=ByteArray(32).also{random.nextBytes(it)}
         val iv=ByteArray(12).also{random.nextBytes(it)}
         try{
@@ -263,7 +263,14 @@ internal class InternetTransport(
             val cipher=Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,SecretKeySpec(key,"AES"),GCMParameterSpec(128,iv))
             cipher.updateAAD(aad(identity.fingerprint,peer,id))
-            val encrypted=cipher.doFinal(body.toString().toByteArray(Charsets.UTF_8))
+            // Keep the metadata and the raw block under the same authenticated envelope.
+            val header=body.toString().toByteArray(Charsets.UTF_8)
+            val plain=if(block124==null)header else {
+                require(header.size in 1..2048 && block124.size<=VIDEO_BLOCK)
+                java.nio.ByteBuffer.allocate(4+header.size+block124.size)
+                    .putInt(header.size).put(header).put(block124).array()
+            }
+            val encrypted=cipher.doFinal(plain)
             return encoder.encodeToString(wrapped+iv+encrypted)
         }finally{key.fill(0)}
     }
@@ -277,7 +284,13 @@ internal class InternetTransport(
             val cipher=Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE,SecretKeySpec(key,"AES"),GCMParameterSpec(128,bytes.copyOfRange(256,268)))
             cipher.updateAAD(aad(sender,identity.fingerprint,id))
-            return JSONObject(String(cipher.doFinal(bytes.copyOfRange(268,bytes.size)),Charsets.UTF_8))
+            val plain=cipher.doFinal(bytes.copyOfRange(268,bytes.size))
+            if(plain.size<4 || plain[0].toInt()!=0)return JSONObject(String(plain,Charsets.UTF_8))
+            val n=java.nio.ByteBuffer.wrap(plain).int
+            require(n in 1..2048 && plain.size-4-n in 0..VIDEO_BLOCK)
+            val meta=JSONObject(String(plain,4,n,Charsets.UTF_8))
+            val codec=if(meta.optString("kind")=="part")Base64.getUrlEncoder() else encoder
+            return meta.put("bytes",codec.encodeToString(plain.copyOfRange(4+n,plain.size)))
         }finally{key.fill(0)}
     }
     private var checked250=false
@@ -302,12 +315,13 @@ internal class InternetTransport(
     private val directPending=mutableMapOf<String,Long>()
     // Retries within a short window address the same server slot, even after restart.
     // These ids are never used for chat messages, offers, durable receipts or calls.
+    private val binaryPeers124=mutableSetOf<String>()
     private val pullIds123=linkedMapOf<String,String>()
     private fun transient123(peer:String,kind:String,target:String="",offset:Long=0L):String{
         val slotKey="$peer:$kind:$target"
         val pull=kind=="pull" || kind=="hash"
         if(pull)pullIds123[slotKey]?.let{if(it.startsWith("$offset:"))return it.substringAfter(':')}
-        val span=if(kind=="typing")5000L else if(peer in onlinePeers)15000L else 120000L
+        val span=if(kind=="typing" || kind=="part" || kind=="missing" || pull)5000L else if(peer in onlinePeers)15000L else 120000L
         val slot=System.currentTimeMillis()/span
         val seed="relay123:$peer:$kind:$target:$offset:$span:$slot"
         val id=UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
@@ -318,10 +332,10 @@ internal class InternetTransport(
         }
         return marked
     }
-    private fun sendEnvelope(peer:String,id:String,body:JSONObject,onDirect:()->Unit={}):Boolean{
-        val encrypted=encrypt(peer,id,body)
+    private fun sendEnvelope(peer:String,id:String,body:JSONObject,block124:ByteArray?=null,onDirect:()->Unit={}):Boolean{
+        val encrypted=encrypt(peer,id,body,block124=block124)
         val pipe=LiveCall.pipe
-        if(!secondary105 && pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
+        if(body.optString("kind")!="story124" && !secondary105 && pipe!=null && peer==pipe.peer && body.getString("kind")!="rtc" &&
             (LiveCall.direct || body.getString("kind") in setOf("text","control","receipt")) && id !in directPending) {
             val bytes=JSONObject().put("id",id).put("data",encrypted).toString().toByteArray()
             if(runCatching{pipe.send(bytes)}.getOrDefault(false)) {
@@ -359,11 +373,22 @@ internal class InternetTransport(
         for(item in store.downloads(peer)){
             pulls.remove(item.id)
             pullAttempts119.remove(item.id)
+            nextPull123.remove(item.id)
+            pullIds123.remove("$peer:pull:"+item.id)
+            pullIds123.remove("$peer:hash:"+item.id)
             singleDownload121.add(item.id)
         }
         preferred119=peer
         downloadFirst120=peer
         uploadFirst120=peer
+        val prefs=store.cache998
+        for((k,v) in prefs.all) if(k.startsWith("failed:") && v==true){
+            val target=k.removePrefix("failed:")
+            if((id==null || id==target) && System.currentTimeMillis()-prefs.getLong("since:"+target,0) in 0L..86400000L &&
+                store.message(peer,target)?.let{store.canServe(it)}==true){
+                prefs.edit().remove(k).putString("job:"+target,peer).apply()
+            }
+        }
         for((k,v) in store.cache998.all) if(k.startsWith("job:") && v==peer){
             retryUpload120.remove(k)
             singleUpload121.add(k)
@@ -530,6 +555,18 @@ internal class InternetTransport(
             return true
         }
         val known = trust.list().any { it.id == sender }
+        if(known && payload.optBoolean("binary124"))binaryPeers124.add(sender)
+        if(payload.optString("kind")=="story124"){
+            val format=payload.optString("format124")
+            val style=noteStyle(payload.optString(if(format=="offer")"caption" else "body"))
+            val now=System.currentTimeMillis()
+            if(!known || trust.isBlocked(sender) || format !in setOf("text","offer") ||
+                !style.isStory124() || style.until<=now || style.until>now+86520000L){
+                if(!direct)request("ack",sender,id)
+                return false
+            }
+            payload.put("kind",format)
+        }
         val incomingKind=payload.optString("kind")
         if(incomingKind in setOf("text","voice","clip","offer") && !store.acceptsIncoming(incomingKind,payload.optString("body"),known)){
             if(!direct)require(request("ack",sender,id).first==200)
@@ -633,7 +670,16 @@ internal class InternetTransport(
                     else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
                         .put("more",i+1<count && at+bytes.size<requireNotNull(source).size)
                     if(bytes!=null && i==0 && payload.optBoolean("needHash"))reply.put("hash",store.fileDigest(requireNotNull(source)))
-                    if(!runCatching{sendEnvelope(sender,transient123(sender,reply.getString("kind"),target,at),reply)}.getOrDefault(false))break
+                    val raw=bytes?.takeIf{payload.optBoolean("binary124")}
+                    if(raw!=null)reply.remove("bytes")
+                    try{
+                        sendEnvelope(sender,transient123(sender,reply.getString("kind"),target,at),reply,raw)
+                    }catch(e:Exception){
+                        peerStatuses=peerStatuses+(sender to fileError124(e))
+                        // Do not acknowledge a pull for which no bytes were sent.
+                        if(i==0 && !direct)throw e
+                        break
+                    }
                     if(!reply.optBoolean("more"))break
                 }
             }
@@ -671,7 +717,7 @@ internal class InternetTransport(
                 if (known && clock() - (profileSent[sender] ?: -30000L) >= 10000L) {
                     val profile = store.myProfile(networkName)
                     sendEnvelope(sender,transient123(sender,"profile"),JSONObject()
-                        .put("kind","profile").put("card",profile))
+                        .put("kind","profile").put("binary124",true).put("card",profile))
                     profileSent[sender] = clock()
                 }
             }
@@ -757,7 +803,7 @@ internal class InternetTransport(
             if (peer != null && !trust.isBlocked(peer.id)) {
                 if (remoteProfiles[peer.id] == null) store.cachedProfile(peer)?.let { remoteProfiles[peer.id]=it }
                 if (clock() - (asked[peer.id] ?: -15000L) >= 10000L) {
-                    sendEnvelope(peer.id,transient123(peer.id,"profileRequest"),JSONObject().put("kind","profileRequest"))
+                    sendEnvelope(peer.id,transient123(peer.id,"profileRequest"),JSONObject().put("kind","profileRequest").put("binary124",true))
                     asked[peer.id]=clock()
                 }
             }
@@ -898,7 +944,7 @@ internal class InternetTransport(
             lastUpload120=false
             runCatching{pushCache998()}.onFailure{
                 val peer=store.cache998.getString(lastJob120,null)
-                if(peer!=null)peerStatuses=peerStatuses+(peer to if(it is LocalStore.SourceUnavailable) "Исходное фото недоступно" else "Повторяем отправку…")
+                if(peer!=null)peerStatuses=peerStatuses+(peer to fileError124(it))
             }
         }else lastUpload120=false
         
@@ -938,6 +984,10 @@ internal class InternetTransport(
     private var lastJob120=""
     private var lastDownload120=""
     private fun chunk998(id:String,offset:Long)=UUID.nameUUIDFromBytes("file998:$id:$offset".toByteArray()).toString()
+    private fun fileError124(t:Throwable):String=when(t){
+        is LocalStore.SourceUnavailable -> "Исходное фото недоступно"
+        else -> "Файл · "+(t.cause?:t).javaClass.simpleName
+    }
     private fun pushCache998(){
         val prefs=store.cache998
         val preferred=uploadFirst120
@@ -966,8 +1016,10 @@ internal class InternetTransport(
         val blocks=store.window122(m,pos,offsets.size)
         val packets=offsets.mapIndexed{i,at->
             val key=chunk998(id,at)
-            val body=JSONObject().put("target",id).put("offset",at).put("bytes",encoder.encodeToString(blocks[i]))
-            signed118("put998",peer,key,encrypt(peer,key,body))
+            val body=JSONObject().put("target",id).put("offset",at)
+            val raw=blocks[i].takeIf{peer in binaryPeers124 || m.isStory124()}
+            if(raw==null)body.put("bytes",encoder.encodeToString(blocks[i]))
+            signed118("put998",peer,key,encrypt(peer,key,body,block124=raw))
         }
         val results=kotlinx.coroutines.runBlocking{
             packets.map{packet->async(kotlinx.coroutines.Dispatchers.IO){
@@ -977,14 +1029,18 @@ internal class InternetTransport(
         var cursor=pos
         var denied=false
         for(i in results.indices){
-            val result=results[i].getOrNull()?:continue
+            val result=results[i].getOrElse{
+                peerStatuses=peerStatuses+(peer to fileError124(it))
+                null
+            }?:continue
             val code=checked118("put998",result).first
             if(code==201 && cursor==offsets[i]){
                 cursor=minOf(m.size,cursor+VIDEO_BLOCK)
                 // A later rate-limit exception must not undo an accepted range.
                 if(cursor<m.size)prefs.edit().putLong("offset:"+id,cursor).apply()
             }
-            if(code in listOf(400,403,409))denied=true
+            if(code!=201)peerStatuses=peerStatuses+(peer to "Файл · HTTP $code")
+            if(code in listOf(403,409))denied=true
         }
         val edit=prefs.edit().putLong("offset:"+id,cursor)
         if(denied)edit.remove(job.key).putBoolean("failed:"+id,true)
@@ -993,7 +1049,7 @@ internal class InternetTransport(
         if(denied || cursor>=m.size || cursor==pos+offsets.size*VIDEO_BLOCK.toLong())singleUpload121.remove(job.key)
         if(cursor==pos && !denied)retryUpload120[job.key]=clock()+(if(width>1)800L else 3500L)
         if(cursor>pos || denied){
-            peerStatuses=peerStatuses-peer
+            if(!denied)peerStatuses=peerStatuses-peer
             retryUpload120.remove(job.key)
             lastUpload120=true
             cacheProgress=true
@@ -1071,16 +1127,16 @@ internal class InternetTransport(
             val tries=pullAttempts119[note.id]?:0
             pullAttempts119[note.id]=(tries+1).coerceAtMost(3)
             pulls[note.id]=clock()+(if(recent.size<92)900L shl tries else 4500L)
-            if((cached && tries==0 && preferred!=peer.id) || clock()<blockedUntil || recent.size>=108)return
+            if((cached && tries==0 && preferred!=peer.id && peer.id !in onlinePeers) || clock()<blockedUntil || recent.size>=108)return
             // Keep checking the offline copy, but avoid piling up pulls while the source sleeps.
             if(peer.id !in onlinePeers && tries>0 && preferred!=peer.id && (nextPull123[note.id]?:0L)>clock())return
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
                 val requestId=transient123(peer.id,if(needHash)"hash" else "pull",note.id,pos)
-                sendEnvelope(peer.id,requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78 && tries==0 && note.id !in singleDownload121)4 else 1).put("target",note.id).put("offset",pos))
+                sendEnvelope(peer.id,requestId,JSONObject().put("kind","pull").put("binary124",true).put("needHash",needHash).put("window",if(recent.size<78 && tries==0 && note.id !in singleDownload121)4 else 1).put("target",note.id).put("offset",pos))
                 nextPull123[note.id]=clock()+30000L
-            }.onFailure { pulls[note.id]=clock()+5000L }
+            }.onFailure { peerStatuses=peerStatuses+(peer.id to fileError124(it)); pulls[note.id]=clock()+2000L }
             nextPoll=minOf(nextPoll,clock()+160L)
             return
         }
@@ -1203,7 +1259,8 @@ internal class InternetTransport(
                     require(out.size().toLong() == item.size)
                     body.put("kind","voice").put("audio",Base64.getUrlEncoder().encodeToString(out.toByteArray()))
                 }
-                sendEnvelope(peer.id,item.id,body)
+                if(item.isStory124())body.put("format124",body.getString("kind")).put("kind","story124")
+                sendEnvelope(peer.id,item.id,body.put("binary124",true))
                 if(item.kind=="text" && item.style6().until==0L && !item.style6().hidden && linked113(peer.id)!=null)
                     runCatching{pc113(peer.id,"text",JSONObject().put("id",item.id).put("body",item.style6().text).put("time",item.createdAt))}
                 true

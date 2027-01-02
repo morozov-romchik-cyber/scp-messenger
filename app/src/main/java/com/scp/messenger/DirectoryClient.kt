@@ -83,7 +83,13 @@ internal class DirectoryClient(private val origin: String = BuildConfig.DIRECTOR
                 override fun writeTo(sink:okio.BufferedSink)=payload.writeTo(sink)
             })
         }
-        val call=route.newCall(request.build())
+        val bulk=body!=null && (body.optString("action")=="get998" || body.optString("data").length>32768)
+        val client=if(bulk)route.newBuilder().writeTimeout(30,TimeUnit.SECONDS)
+            .readTimeout(30,TimeUnit.SECONDS).build() else route
+        val call=client.newCall(request.build())
+        if(bulk){
+            call.timeout().timeout(60L,TimeUnit.SECONDS)
+        }
         val op=if(body?.optString("action")=="staff")body.optString("data").substringBefore(":") else ""
         if(body==null || (body.optString("action")=="staff" && op in setOf("feeds","read","inspect","mybadge","badges")))
             call.timeout().timeout(if(op=="feeds" || op=="read")6L else 8L,TimeUnit.SECONDS)

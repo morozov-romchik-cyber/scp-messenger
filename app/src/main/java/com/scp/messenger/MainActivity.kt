@@ -718,7 +718,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             val available = nearby.filter { it.id in known700 }
             for (peer in available) {
                 val updated = withContext(Dispatchers.IO) {
-                    runCatching { store.pending(peer.id).take(5).count { channel.send(peer, it) } + store.downloads(peer.id).take(1).count { channel.download(peer,it) } }.getOrDefault(0)
+                    runCatching { store.pending(peer.id).filterNot{it.isStory124()}.take(5).count { channel.send(peer, it) } + store.downloads(peer.id).take(1).count { channel.download(peer,it) } }.getOrDefault(0)
                 }
                 if (updated > 0) historyRevision++
                 val now=android.os.SystemClock.elapsedRealtime()
@@ -967,8 +967,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 }
                             }
                             if(searching116)OutlinedTextField(filter116,{filter116=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(tr("Поиск"))})
-                            if(!searching116 && !bots300 && shownTrusted.isNotEmpty()){
-                                Stories119(store,session,shownTrusted,publicProfiles,historyRevision,{wakeRelay.trySend(Unit);historyRevision++}){p->
+                            if(!searching116 && !bots300 && trusted.isNotEmpty()){
+                                Stories119(store,session,trusted.filterNot{trust.isBlocked(it.id)},publicProfiles,historyRevision,{wakeRelay.trySend(Unit);historyRevision++}){p->
                                     message="";selectedChat=Chat(name=p.username,id=p.id,message="",time="",online=nearby.any{it.id==p.id} || p.id in globalOnline,unread=0,symbol=p.username.take(2).uppercase());sent=emptyList()
                                 }
                             }

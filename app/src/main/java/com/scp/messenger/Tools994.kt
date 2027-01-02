@@ -99,22 +99,18 @@ import com.google.mlkit.nl.translate.*
     var media by remember{mutableStateOf<android.net.Uri?>(null)}
     val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){if(it!=null)media=it}
     var body by remember{mutableStateOf("")}
-    var selected by remember{mutableStateOf(setOf<String>())}
+    var selected by remember{mutableStateOf(peers.map{it.id}.toSet())}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     AlertDialog(onDismissRequest={if(!busy)close()},title={Text(tr("История на 24 часа"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
-            Text(tr("История появится в выбранных чатах на 24 часа"))
+            Text(tr("Все контакты увидят историю в ленте на 24 часа. В чатах она не появится."))
             TextButton(enabled=!busy,onClick={if(media!=null)media=null else pick.launch(arrayOf("image/*","video/*"))}){
                 Text(tr(if(media==null)"Добавить фото или видео" else "Убрать вложение"))
             }
             OutlinedTextField(body,{if(it.length<=400)body=it},enabled=!busy)
             if(error)Text(tr("Повторить"),color=Color.Red)
-            peers.forEach{p->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                Checkbox(p.id in selected,{selected=if(it)selected+p.id else selected-p.id},enabled=!busy)
-                Text("@"+p.username)
-            }}
         }
     },confirmButton={TextButton(enabled=!busy && selected.isNotEmpty() && (body.isNotBlank() || media!=null),onClick={
         busy=true
@@ -128,12 +124,12 @@ import com.google.mlkit.nl.translate.*
                     val mime=ctx.contentResolver.getType(uri)?:error("MIME")
                     val ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?:error("MIME")
                     require(ext in listOf("jpg","jpeg","png","webp","bmp","heif","heic","gif","avif","mp4","webm","mkv","mov","3gp","m4v"))
-                    store.saveAttachment(peer,"story-"+System.currentTimeMillis()+"."+ext,uri,text)
+                    store.saveAttachment(peer,"story-"+System.currentTimeMillis()+"."+ext,uri,text,offline=true)
                 }.isFailure}.toSet()
             }
             busy=false;error=selected.isNotEmpty();changed();if(!error)close()
         }
-    }){Text(tr("Отправить")+" · "+selected.size)}},dismissButton={TextButton(enabled=!busy,onClick={close()}){Text(tr("Отмена"))}})
+    }){Text(tr("Опубликовать")+" · "+selected.size)}},dismissButton={TextButton(enabled=!busy,onClick={close()}){Text(tr("Отмена"))}})
 }
 
 @Composable internal fun Stories119(store:LocalStore,session:RelaySession,peers:List<TrustedPeer>,profiles:Map<String,PublicProfile>,revision:Int,changed:()->Unit,chat:(TrustedPeer)->Unit){
@@ -149,13 +145,13 @@ import com.google.mlkit.nl.translate.*
     LaunchedEffect(store,revision,peers.map{it.id}){
         while(isActive){
             val allow=peers.filterNot{pinSet(ctx,session.uid,"d-"+it.id)}.map{it.id}.toSet()
-            rows=withContext(Dispatchers.IO){runCatching{store.stories119(System.currentTimeMillis()).filter{it.peer in allow}}.getOrDefault(emptyList())}
+            rows=withContext(Dispatchers.IO){runCatching{store.stories119(System.currentTimeMillis()).filter{it.outgoing || it.peer in allow}}.getOrDefault(emptyList())}
             delay(15000)
         }
     }
     val adult=LocalChatLook.current.adult
     val groups=remember(rows,adult,peers){rows.filter{(adult || !it.markedAdult()) && peers.any{p->p.id==it.peer}}.groupBy{if(it.outgoing)"" else it.peer}.mapValues{(_,v)->v.distinctBy{it.style6().until to it.style6().text}}}
-    val authors=listOf("")+peers.sortedByDescending{groups[it.id]?.lastOrNull()?.createdAt?:0L}.map{it.id}
+    val authors=listOf("")+peers.filter{it.id in groups}.sortedByDescending{groups[it.id]?.lastOrNull()?.createdAt?:0L}.map{it.id}
     val list=authors.flatMap{groups[it].orEmpty()}
     var compact by remember{mutableStateOf(false)}
     if(compact)Row(Modifier.fillMaxWidth().clickable{compact=false}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -205,6 +201,12 @@ import com.google.mlkit.nl.translate.*
         val author=if(item.outgoing)"" else item.peer
         fun move(n:Int){show=list.getOrNull(index+n)?.id}
         key(item.id){
+            LaunchedEffect(item.id,item.state){
+                if(item.state=="offered" && !item.outgoing){
+                    withContext(Dispatchers.IO){runCatching{store.requestDownload(item)}}
+                    changed()
+                }
+            }
             val ready=item.state !in setOf("offered","download_requested","download_unavailable")
             val video=item.kind=="file" && item.body.substringAfterLast('.').lowercase() in setOf("mp4","webm","mkv","mov","3gp","m4v")
             val caption=item.style6().text.substringAfter('\n')
