@@ -62,6 +62,28 @@ test("two offline attachments, idempotent retry, text delivery, cache isolation 
   }
   for(const id of blocks.flat())assert.equal((await call(b,'get998',a.id,id)).body.data,data);
   assert.equal((await call(c,'get998',a.id,blocks[0][0])).status,404);
+  // 3 x 88000 verified bytes is 51% of this file. Omit block 3,
+  // then replay the same upload after a simulated lost acknowledgement.
+  const source=Buffer.alloc(515000);
+  for(let i=0;i<source.length;i++)source[i]=i%251;
+  const keys=Array.from({length:6},()=>randomUUID());
+  const put=i=>call(a,"put998",b.id,keys[i],source.subarray(i*88000,(i+1)*88000).toString("base64"));
+  const get=i=>call(b,"get998",a.id,keys[i]);
+  for(const i of [0,1,2,4,5])assert.equal((await put(i)).status,201);
+  const bytes=[];
+  const readBlock=async i=>{
+    const row=await get(i);
+    assert.equal(row.status,200);
+    bytes.push(Buffer.from(row.body.data,"base64"));
+  };
+  for(const i of [0,1,2])await readBlock(i);
+  assert.equal(Math.floor(100*Buffer.concat(bytes).length/source.length),51);
+  assert.equal((await get(3)).status,404);
+  assert.equal((await put(3)).status,201);
+  assert.equal((await put(3)).status,201);
+  for(const i of [3,4,5])await readBlock(i);
+  assert.deepEqual(Buffer.concat(bytes),source);
+  assert.equal(db.prepare("select count(*) n from cache998").get().n,18);
   now+=86400000;
   assert.equal((await call(b,'get998',a.id,blocks[0][0])).status,404);
 });

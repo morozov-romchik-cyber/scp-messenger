@@ -2420,5 +2420,26 @@
   "Neuer Versuch…",
   "Nouvel essai…",
   "Reintentando…"
+ ],
+ "Возобновление загрузки фото": [
+  "Resume photo transfers",
+  "恢复照片传输",
+  "Fotoübertragung fortsetzen",
+  "Reprise des transferts de photos",
+  "Reanudar transferencias de fotos"
+ ],
+ "Если загрузка остановилась, нажмите «Продолжить загрузку» под фото. Приложение запросит недостающую часть отдельно.": [
+  "If a transfer stalls, tap Resume transfer below the photo to request the missing part separately.",
+  "传输暂停时，点按照片下的继续传输，单独请求缺失部分。",
+  "Tippe bei Stillstand unter dem Foto auf Übertragung fortsetzen, um den fehlenden Teil einzeln anzufordern.",
+  "En cas de blocage, appuyez sur Reprendre le transfert sous la photo pour demander le bloc manquant.",
+  "Si se detiene, pulsa Reanudar transferencia bajo la foto para pedir el bloque faltante."
+ ],
+ "Продолжить загрузку": [
+  "Resume transfer",
+  "继续传输",
+  "Übertragung fortsetzen",
+  "Reprendre le transfert",
+  "Reanudar transferencia"
  ]
 }

@@ -59,13 +59,17 @@ import com.google.mlkit.nl.translate.*
 }
 
 @Composable internal fun Download994(store:LocalStore,item:LocalMessage){
+    var stalled121 by remember(item.id){mutableStateOf(false)}
     var bytes by remember(item.id){mutableLongStateOf(0L)}
     var speed by remember(item.id){mutableLongStateOf(0L)}
     LaunchedEffect(item.id){
         var last=0L
+        var changedAt=android.os.SystemClock.elapsedRealtime()
         while(true){
             val pos=withContext(Dispatchers.IO){store.nextOffset(item)}
             val now=android.os.SystemClock.elapsedRealtime()
+            if(pos!=bytes)changedAt=now
+            stalled121=now-changedAt>5000L
             speed=if(last==0L)0L else (pos-bytes).coerceAtLeast(0)*1000/(now-last).coerceAtLeast(1)
             last=now
             bytes=pos
@@ -75,6 +79,7 @@ import com.google.mlkit.nl.translate.*
     val ratio=(bytes.toFloat()/item.size.coerceAtLeast(1)).coerceIn(0f,1f)
     LinearProgressIndicator(progress={ratio},modifier=Modifier.fillMaxWidth())
     Text("${(100*ratio).toInt()}%  ·  ${speed/1024} KiB/s",fontSize=12.sp)
+    if(stalled121)RetryRange121(item.peer,item.id)
 }
 
 @Composable internal fun Burst994(emoji:String,close:()->Unit){

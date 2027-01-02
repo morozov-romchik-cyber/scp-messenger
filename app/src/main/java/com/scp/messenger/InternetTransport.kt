@@ -326,16 +326,25 @@ internal class InternetTransport(
     private var pollFailures=0
     private val pullAttempts119=mutableMapOf<String,Int>()
     private var preferred119:String?=null
-    fun retryPeer119(peer:String){
+    private var focus121:String?=null
+    fun retryPeer119(peer:String,id:String?=null){
+        focus121=id
         for(item in store.relayPending(peer))if(item.id !in submitted){
             retryAfter.remove(item.id)
             directPending.remove(item.id)
         }
-        for(item in store.downloads(peer)){pulls.remove(item.id);pullAttempts119.remove(item.id)}
+        for(item in store.downloads(peer)){
+            pulls.remove(item.id)
+            pullAttempts119.remove(item.id)
+            singleDownload121.add(item.id)
+        }
         preferred119=peer
         downloadFirst120=peer
         uploadFirst120=peer
-        for((k,v) in store.cache998.all) if(k.startsWith("job:") && v==peer)retryUpload120.remove(k)
+        for((k,v) in store.cache998.all) if(k.startsWith("job:") && v==peer){
+            retryUpload120.remove(k)
+            singleUpload121.add(k)
+        }
         activeUntil=clock()+15000L
         nextPoll=0L
         pollFailures=0
@@ -617,7 +626,9 @@ internal class InternetTransport(
                         warning="Файл недоступен или не прошёл проверку"
                         true
                     }
-                    if(!done && payload.optBoolean("more"))pulls[target]=clock()+3000L
+                    if(!done && payload.optBoolean("more"))pulls[target]=clock()+1200L
+                    singleDownload121.remove(target)
+                    if(done && store.message(sender,target)?.state=="delivered")store.cache998.edit().remove("get:"+target).apply()
                     historyChanged=done
                     if(done) peerStatuses=peerStatuses-sender
                 }
@@ -731,6 +742,7 @@ internal class InternetTransport(
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
+        while(recent.isNotEmpty() && clock()-recent.first>=60000L)recent.removeFirst()
         if(lastPrivacy!=store.privacyPoll())nextPoll=0L
         if (background != wasBackground) { fullSyncAt=0L; wasBackground=background; nextPoll=0L; idlePolls=0 }
         if (typing != null) typed=typing
@@ -833,7 +845,8 @@ internal class InternetTransport(
                 prefetched!=null -> 0L
                 received -> 25L
                 Radio257.active?.startsWith(accountId+"/")==true -> 1100L
-                pulls.isNotEmpty() && recent.size<78 && pulls.values.any{it>clock()} -> 250L
+                pulls.values.any{it>clock()} && recent.size<45 -> 550L
+                recent.size>=90 && LiveCall.stage.isEmpty() -> 4500L
                 recent.size >= 105 -> 4000L
                 background && idlePolls>=8 && store.economic() -> 35000L
                 background && idlePolls>=5 -> 15000L
@@ -852,9 +865,12 @@ internal class InternetTransport(
         historyChanged=false
         requestBlock()
         if(historyChanged)changed=true
-        if((uploadFirst120!=null || !cacheProgress || !lastUpload120) && recent.size<96 && LiveCall.stage.isEmpty() && clock()>=blockedUntil){
+        if((uploadFirst120!=null || !cacheProgress || !lastUpload120) && recent.size<108 && LiveCall.stage.isEmpty() && clock()>=blockedUntil){
             lastUpload120=false
-            runCatching{pushCache998()}
+            runCatching{pushCache998()}.onFailure{
+                val peer=store.cache998.getString(lastJob120,null)
+                if(peer!=null)peerStatuses=peerStatuses+(peer to if(it is LocalStore.SourceUnavailable) "Исходное фото недоступно" else "Повторяем отправку…")
+            }
         }else lastUpload120=false
         
         if (sent > 0 && prefetched == null) {
@@ -873,6 +889,12 @@ internal class InternetTransport(
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
             else -> (nextPoll - clock()).coerceIn(20L,8000L)
         }
+        // A transfer retry must not sleep until the next idle presence poll.
+        val time=clock()
+        if(time>=blockedUntil && recent.size<108){
+            val deadline=(retryUpload120.values+pulls.values).filter{it>time}.minOrNull()
+            if(deadline!=null)sleepMs=minOf(sleepMs,(deadline-time).coerceAtLeast(30L))
+        }
         return changed
     }
 
@@ -882,6 +904,8 @@ internal class InternetTransport(
     private var uploadFirst120:String?=null
     private var downloadFirst120:String?=null
     private var lastUpload120=false
+    private val singleUpload121=mutableSetOf<String>()
+    private val singleDownload121=mutableSetOf<String>()
     private var lastJob120=""
     private var lastDownload120=""
     private fun chunk998(id:String,offset:Long)=UUID.nameUUIDFromBytes("file998:$id:$offset".toByteArray()).toString()
@@ -891,7 +915,7 @@ internal class InternetTransport(
         uploadFirst120=null
         val jobs=prefs.all.entries.filter{it.key.startsWith("job:") && (retryUpload120[it.key]?:0L)<=clock()}
             .sortedBy{it.key}
-        val job=jobs.firstOrNull{it.value==preferred} ?: jobs.firstOrNull{it.key>lastJob120} ?: jobs.firstOrNull() ?: return
+        val job=jobs.firstOrNull{it.value==preferred && it.key=="job:"+focus121} ?: jobs.firstOrNull{it.value==preferred} ?: jobs.firstOrNull{it.key>lastJob120} ?: jobs.firstOrNull() ?: return
         lastJob120=job.key
         val id=job.key.removePrefix("job:")
         val peer=job.value as String
@@ -899,13 +923,16 @@ internal class InternetTransport(
         val since=prefs.getLong("since:"+id,0)
         if(m==null || !store.canServe(m) || trust.isBlocked(peer) || trust.list().none{it.id==peer} ||
             System.currentTimeMillis()-since !in 0L..86400000L){
+            retryUpload120.remove(job.key)
+            singleUpload121.remove(job.key)
             prefs.edit().remove(job.key).remove("since:"+id).remove("offset:"+id).apply()
             return
         }
         val pos=prefs.getLong("offset:"+id,0)
         // Acknowledge only a continuous prefix. A lost reply can safely repeat the same chunk id.
-        retryUpload120[job.key]=clock()+3000L
-        val width=if(recent.size<90)3 else 1
+        val width=if(recent.size<90 && job.key !in singleUpload121)3 else 1
+        singleUpload121.add(job.key)
+        retryUpload120[job.key]=clock()+(if(width>1)800L else 3500L)
         val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
         val packets=offsets.map{at->
             val key=chunk998(id,at)
@@ -922,21 +949,29 @@ internal class InternetTransport(
         for(i in results.indices){
             val result=results[i].getOrNull()?:continue
             val code=checked118("put998",result).first
-            if(code==201 && cursor==offsets[i])cursor=minOf(m.size,cursor+VIDEO_BLOCK)
+            if(code==201 && cursor==offsets[i]){
+                cursor=minOf(m.size,cursor+VIDEO_BLOCK)
+                // A later rate-limit exception must not undo an accepted range.
+                if(cursor<m.size)prefs.edit().putLong("offset:"+id,cursor).apply()
+            }
             if(code in listOf(400,403,409))denied=true
         }
         val edit=prefs.edit().putLong("offset:"+id,cursor)
         if(denied)edit.remove(job.key).putBoolean("failed:"+id,true)
         if(cursor>=m.size)edit.remove(job.key)
         edit.apply()
+        if(denied || cursor>=m.size || cursor==pos+offsets.size*VIDEO_BLOCK.toLong())singleUpload121.remove(job.key)
+        if(cursor==pos && !denied)retryUpload120[job.key]=clock()+(if(width>1)800L else 3500L)
         if(cursor>pos || denied){
+            peerStatuses=peerStatuses-peer
             retryUpload120.remove(job.key)
             lastUpload120=true
             cacheProgress=true
         }
     }
     private fun pullCache998(m:LocalMessage,pos:Long):Boolean{
-        val width=if(recent.size<70 && LiveCall.stage.isEmpty() && pos>0)3 else 1
+        val width=if(recent.size<85 && LiveCall.stage.isEmpty() && pos>0 && m.id !in singleDownload121)3 else 1
+        singleDownload121.add(m.id)
         val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
         if(offsets.isEmpty())return false
         val requests=offsets.map{signed118("get998",m.peer,chunk998(m.id,it),"")}
@@ -957,6 +992,7 @@ internal class InternetTransport(
                 advanced=true
             }
         }
+        if(!gap)singleDownload121.remove(m.id)
         return advanced
     }
     private fun acceptCache119(m:LocalMessage,pos:Long,item:JSONObject):Boolean{
@@ -972,6 +1008,7 @@ internal class InternetTransport(
             store.cache998.edit().remove("get:"+m.id).apply()
             peerStatuses=peerStatuses-m.peer
         }
+        peerStatuses=peerStatuses-m.peer
         pulls.remove(m.id)
         pullAttempts119.remove(m.id)
         return true
@@ -982,26 +1019,33 @@ internal class InternetTransport(
         downloadFirst120=null
         for(peer in trust.list().sortedByDescending{it.id==preferred}) {
             if(trust.isBlocked(peer.id)) continue
-            val note=store.downloads(peer.id).sortedBy{it.id==lastDownload120}.firstOrNull {
+            val note=store.downloads(peer.id).sortedBy{if(preferred==peer.id && it.id==focus121)0 else if(it.id==lastDownload120)2 else 1}.firstOrNull {
                 (pulls[it.id] ?: 0L)<=clock()
             } ?: continue
             lastDownload120=note.id
             val pos=store.nextOffset(note)
             val needHash=store.expected(note)==null
             val cached=store.cache998.getBoolean("get:"+note.id,false) && !needHash
-            if(cached && recent.size<100){
-                val fetched=runCatching{pullCache998(note,pos)}.getOrDefault(false)
+            if(recent.size>=108){
+                pulls[note.id]=recent.first+60050L
+                return
+            }
+            if(cached){
+                val fetched=runCatching{pullCache998(note,pos)}.getOrElse{
+                    // A later failure in the batch cannot invalidate earlier verified bytes.
+                    store.nextOffset(note)>pos
+                }
                 if(fetched){cacheProgress=true;return}
             }
             val tries=pullAttempts119[note.id]?:0
             pullAttempts119[note.id]=(tries+1).coerceAtMost(3)
-            pulls[note.id]=clock()+(if(recent.size<92)1500L shl tries else 16000L)
-            if((cached && tries<2 && preferred!=peer.id) || clock()<blockedUntil || recent.size>=104)return
+            pulls[note.id]=clock()+(if(recent.size<92)900L shl tries else 4500L)
+            if((cached && tries==0 && preferred!=peer.id) || clock()<blockedUntil || recent.size>=108)return
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
                 val requestId=UUID.nameUUIDFromBytes("pull120:${note.id}:$pos:${System.currentTimeMillis()/30000}".toByteArray()).toString()
-                sendEnvelope(peer.id,if(preferred==peer.id || peer.id in onlinePeers)UUID.randomUUID().toString() else requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78)4 else 1).put("target",note.id).put("offset",pos))
+                sendEnvelope(peer.id,if(preferred==peer.id || peer.id in onlinePeers)UUID.randomUUID().toString() else requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78 && tries==0 && note.id !in singleDownload121)4 else 1).put("target",note.id).put("offset",pos))
             }.onFailure { pulls[note.id]=clock()+2000L }
             nextPoll=minOf(nextPoll,clock()+160L)
             return

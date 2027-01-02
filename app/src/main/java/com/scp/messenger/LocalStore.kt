@@ -660,17 +660,33 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }
         if(length==0) return ByteArray(0)
         val bytes=ByteArray(length)
-        openOriginal(src.uri).use { stream ->
-            var left=offset
-            while(left>0) {
-                val n=stream.skip(left)
-                if(n>0) left-=n else { if(stream.read()<0) throw SourceUnavailable(); left-- }
-            }
-            java.io.DataInputStream(stream).readFully(bytes)
-        }
         val want=ByteArray(32)
         java.io.RandomAccessFile(index,"r").use { it.seek(offset/VIDEO_BLOCK*32);it.readFully(want) }
-        if(!MessageDigest.isEqual(want,MessageDigest.getInstance("SHA-256").digest(bytes))) throw SourceUnavailable()
+        fun readAt(sequential:Boolean){
+            openOriginal(src.uri).use { stream ->
+                val input=java.io.DataInputStream(stream)
+                var left=offset
+                if(sequential){
+                    // Cloud galleries can expose pipes without seek support.
+                    val scratch=ByteArray(32768)
+                    while(left>0){
+                        val n=minOf(left,scratch.size.toLong()).toInt()
+                        input.readFully(scratch,0,n)
+                        left-=n
+                    }
+                }else while(left>0){
+                    val n=input.skip(left)
+                    if(n<=0L || n>left)throw java.io.IOException()
+                    left-=n
+                }
+                input.readFully(bytes)
+            }
+            if(!MessageDigest.isEqual(want,MessageDigest.getInstance("SHA-256").digest(bytes)))throw SourceUnavailable()
+        }
+        try { readAt(false) } catch(e:java.io.IOException){
+            if(offset==0L)throw e
+            readAt(true)
+        }
         check(canServe(m))
         return bytes
     }
