@@ -23,5 +23,5 @@ import kotlinx.coroutines.delay
             delay(if(sent>=item.size)60000L else 1200L)
         }
     }
-    if(state.isNotEmpty())Text(state,color=androidx.compose.ui.graphics.Color.DarkGray,fontSize=11.sp)
+    if(state.isNotEmpty())Text(state,color=if(item.isRoundClip())androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.DarkGray,fontSize=11.sp)
 }

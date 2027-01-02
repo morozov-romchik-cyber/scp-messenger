@@ -333,6 +333,10 @@ internal class InternetTransport(
         }
         for(item in store.downloads(peer)){pulls.remove(item.id);pullAttempts119.remove(item.id)}
         preferred119=peer
+        downloadFirst120=peer
+        uploadFirst120=peer
+        for((k,v) in store.cache998.all) if(k.startsWith("job:") && v==peer)retryUpload120.remove(k)
+        activeUntil=clock()+15000L
         nextPoll=0L
         pollFailures=0
     }
@@ -346,7 +350,7 @@ internal class InternetTransport(
         retryAfter.clear()
         receiptRetry.clear()
         pulls.clear()
-        cacheRetry=0L
+        retryUpload120.clear()
         nextDevice114=0L
     }
 
@@ -572,6 +576,7 @@ internal class InternetTransport(
                 if(store.receiveOffer(offer)) {
                     store.rememberDigest(offer,hash)
                     if(payload.optBoolean("offline998"))store.cache998.edit().putBoolean("get:"+id,true).apply()
+                    if(offer.isRoundClip() && store.message(sender,id)?.state=="offered")store.requestDownload(offer)
                     queueReceipt(sender,id)
                     historyChanged=true
                 }
@@ -590,6 +595,7 @@ internal class InternetTransport(
                     if(bytes==null)reply.put("kind","missing")
                     else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
                         .put("more",i+1<count && at+bytes.size<requireNotNull(source).size)
+                    if(bytes!=null && i==0 && payload.optBoolean("needHash"))reply.put("hash",store.fileDigest(requireNotNull(source)))
                     if(!runCatching{sendEnvelope(sender,UUID.randomUUID().toString(),reply)}.getOrDefault(false))break
                     if(!reply.optBoolean("more"))break
                 }
@@ -598,12 +604,13 @@ internal class InternetTransport(
                 val target=UUID.fromString(payload.getString("target")).toString()
                 val note=store.message(sender,target)
                 if(note!=null && !note.outgoing && note.kind=="file" && store.downloadRequested(note) &&
-                    store.expected(note)!=null && payload.getLong("offset")==store.nextOffset(note)) {
+                    payload.getLong("offset")==store.nextOffset(note)) {
+                    if(store.expected(note)==null && payload.has("hash"))store.rememberDigest(note,payload.getString("hash"))
                     val offset=payload.getLong("offset")
                     pulls.remove(target)
                     pullAttempts119.remove(target)
                     val done=runCatching {
-                        require(payload.getString("kind")=="part")
+                        require(payload.getString("kind")=="part" && store.expected(note)!=null)
                         store.acceptRange(note,offset,Base64.getUrlDecoder().decode(payload.getString("bytes")))
                     }.getOrElse {
                         store.markDownloadUnavailable(note)
@@ -845,8 +852,10 @@ internal class InternetTransport(
         historyChanged=false
         requestBlock()
         if(historyChanged)changed=true
-        if(prefetched==null && !cacheProgress && recent.size<78 && LiveCall.stage.isEmpty() && clock()>=cacheRetry)
-            runCatching{pushCache998()}.onFailure{cacheRetry=clock()+15000L}
+        if((uploadFirst120!=null || !cacheProgress || !lastUpload120) && recent.size<96 && LiveCall.stage.isEmpty() && clock()>=blockedUntil){
+            lastUpload120=false
+            runCatching{pushCache998()}
+        }else lastUpload120=false
         
         if (sent > 0 && prefetched == null) {
             while (sent < 3 && !clipBurst118 && flushOne()) sent++
@@ -869,11 +878,21 @@ internal class InternetTransport(
 
     private val pulls=mutableMapOf<String,Long>()
     private var cacheProgress=false
-    private var cacheRetry=0L
+    private val retryUpload120=mutableMapOf<String,Long>()
+    private var uploadFirst120:String?=null
+    private var downloadFirst120:String?=null
+    private var lastUpload120=false
+    private var lastJob120=""
+    private var lastDownload120=""
     private fun chunk998(id:String,offset:Long)=UUID.nameUUIDFromBytes("file998:$id:$offset".toByteArray()).toString()
     private fun pushCache998(){
         val prefs=store.cache998
-        val job=prefs.all.entries.firstOrNull{it.key.startsWith("job:")}?:return
+        val preferred=uploadFirst120
+        uploadFirst120=null
+        val jobs=prefs.all.entries.filter{it.key.startsWith("job:") && (retryUpload120[it.key]?:0L)<=clock()}
+            .sortedBy{it.key}
+        val job=jobs.firstOrNull{it.value==preferred} ?: jobs.firstOrNull{it.key>lastJob120} ?: jobs.firstOrNull() ?: return
+        lastJob120=job.key
         val id=job.key.removePrefix("job:")
         val peer=job.value as String
         val m=store.message(peer,id)
@@ -884,21 +903,37 @@ internal class InternetTransport(
             return
         }
         val pos=prefs.getLong("offset:"+id,0)
-        val bytes=store.serveRange(m,pos)
-        val key=chunk998(id,pos)
-        val body=JSONObject().put("target",id).put("offset",pos).put("bytes",encoder.encodeToString(bytes))
-        val status=request("put998",peer,key,encrypt(peer,key,body)).first
-        if(status!=201){
-            if(status in listOf(400,403,409)){
-                prefs.edit().remove(job.key).putBoolean("failed:"+id,true).apply()
-            }
-            cacheRetry=clock()+15000L
-            return
+        // Acknowledge only a continuous prefix. A lost reply can safely repeat the same chunk id.
+        retryUpload120[job.key]=clock()+3000L
+        val width=if(recent.size<90)3 else 1
+        val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
+        val packets=offsets.map{at->
+            val key=chunk998(id,at)
+            val body=JSONObject().put("target",id).put("offset",at).put("bytes",encoder.encodeToString(store.serveRange(m,at)))
+            signed118("put998",peer,key,encrypt(peer,key,body))
         }
-        val edit=prefs.edit().putLong("offset:"+id,pos+bytes.size)
-        if(pos+bytes.size>=m.size)edit.remove(job.key)
+        val results=kotlinx.coroutines.runBlocking{
+            packets.map{packet->async(kotlinx.coroutines.Dispatchers.IO){
+                runCatching{directory.request("/v1/relay",packet,262144)}
+            }}.awaitAll()
+        }
+        var cursor=pos
+        var denied=false
+        for(i in results.indices){
+            val result=results[i].getOrNull()?:continue
+            val code=checked118("put998",result).first
+            if(code==201 && cursor==offsets[i])cursor=minOf(m.size,cursor+VIDEO_BLOCK)
+            if(code in listOf(400,403,409))denied=true
+        }
+        val edit=prefs.edit().putLong("offset:"+id,cursor)
+        if(denied)edit.remove(job.key).putBoolean("failed:"+id,true)
+        if(cursor>=m.size)edit.remove(job.key)
         edit.apply()
-        cacheProgress=true
+        if(cursor>pos || denied){
+            retryUpload120.remove(job.key)
+            lastUpload120=true
+            cacheProgress=true
+        }
     }
     private fun pullCache998(m:LocalMessage,pos:Long):Boolean{
         val width=if(recent.size<70 && LiveCall.stage.isEmpty() && pos>0)3 else 1
@@ -943,23 +978,30 @@ internal class InternetTransport(
     }
     private fun requestBlock() {
         if (clock()<blockedUntil) return
-        for(peer in trust.list()) {
+        val preferred=downloadFirst120
+        downloadFirst120=null
+        for(peer in trust.list().sortedByDescending{it.id==preferred}) {
             if(trust.isBlocked(peer.id)) continue
-            val note=store.downloads(peer.id).firstOrNull {
-                (pulls[it.id] ?: 0L)<=clock() && store.expected(it)!=null
+            val note=store.downloads(peer.id).sortedBy{it.id==lastDownload120}.firstOrNull {
+                (pulls[it.id] ?: 0L)<=clock()
             } ?: continue
+            lastDownload120=note.id
             val pos=store.nextOffset(note)
-            if(store.cache998.getBoolean("get:"+note.id,false) && recent.size<85){
+            val needHash=store.expected(note)==null
+            val cached=store.cache998.getBoolean("get:"+note.id,false) && !needHash
+            if(cached && recent.size<100){
                 val fetched=runCatching{pullCache998(note,pos)}.getOrDefault(false)
                 if(fetched){cacheProgress=true;return}
             }
             val tries=pullAttempts119[note.id]?:0
             pullAttempts119[note.id]=(tries+1).coerceAtMost(3)
-            pulls[note.id]=clock()+(if(recent.size<85)3000L shl tries else 24000L)
+            pulls[note.id]=clock()+(if(recent.size<92)1500L shl tries else 16000L)
+            if((cached && tries<2 && preferred!=peer.id) || clock()<blockedUntil || recent.size>=104)return
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
-                sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","pull").put("window",if(recent.size<78)4 else 1).put("target",note.id).put("offset",pos))
+                val requestId=UUID.nameUUIDFromBytes("pull120:${note.id}:$pos:${System.currentTimeMillis()/30000}".toByteArray()).toString()
+                sendEnvelope(peer.id,if(preferred==peer.id || peer.id in onlinePeers)UUID.randomUUID().toString() else requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78)4 else 1).put("target",note.id).put("offset",pos))
             }.onFailure { pulls[note.id]=clock()+2000L }
             nextPoll=minOf(nextPoll,clock()+160L)
             return
@@ -1037,7 +1079,14 @@ internal class InternetTransport(
                 .put("forwarded",item.forwarded).put("revision",item.revision).put("username",networkName)
             var complete = true
             val attempt=runCatching {
-                if (item.isRoundClip()) {
+                // Keep the normal mailbox available for chat, including during a long offline call backlog.
+                val cachedClip=item.isRoundClip() && (store.cache998.contains("since:"+item.id) ||
+                    (!LiveCall.direct && item.size>VIDEO_BLOCK && item.id !in submitted))
+                if(cachedClip && !store.cache998.contains("since:"+item.id)){
+                    check(store.cache998.edit().putLong("since:"+item.id,System.currentTimeMillis())
+                        .putString("job:"+item.id,peer.id).commit())
+                }
+                if (item.isRoundClip() && !cachedClip) {
                     val count = (item.size.toInt()+VIDEO_BLOCK-1)/VIDEO_BLOCK
                     val index = store.clipProgress.getInt(item.id,0).coerceIn(0,count-1)
                     fun part(i:Int)=JSONObject().put("kind","clip").put("target",item.id).put("body",item.body)

@@ -1150,10 +1150,31 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if(real)({LiveCall.dial(chat.id,chat.name,true)}) else null,true)
                     }
                 }
-                val queued by produceState(0,chat.id,historyRevision,onRelay){
-                    value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id,onRelay)}.getOrDefault(0)}
+                val retryPeer by session.retrying120.collectAsState()
+                var pressed120 by remember(chat.id){mutableStateOf(false)}
+                LaunchedEffect(pressed120){if(pressed120){delay(550L);pressed120=false}}
+                val busy120=pressed120 || retryPeer==chat.id
+                val queued by produceState(0,chat.id,historyRevision,onRelay,busy120){
+                    do {
+                        value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id,onRelay)}.getOrDefault(0)}
+                        if(value>0)delay(900L)
+                    }while(value>0)
                 }
-                if(queued>0)Text(tr("В очереди")+" · $queued   /   "+tr("Повторить"),Modifier.fillMaxWidth().clickable{session.retryPeer119(chat.id)}.padding(8.dp),color=Muted,fontSize=12.sp)
+                if(queued>0 || busy120)Row(Modifier.fillMaxWidth().clickable(enabled=retryPeer==null && !pressed120){
+                    pressed120=true
+                    session.retryPeer119(chat.id)
+                }.padding(horizontal=10.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(tr("В очереди")+" · $queued",color=Muted,fontSize=12.sp)
+                    Spacer(Modifier.width(10.dp))
+                    if(busy120){
+                        CircularProgressIndicator(modifier=Modifier.size(15.dp),color=White,strokeWidth=2.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(tr(if(busy120)"Повторяем…" else "Повторить"),color=White,fontSize=12.sp)
+                    Spacer(Modifier.width(10.dp))
+                    val info120=if(DirectoryRoute.offline)tr("Нет сети. Ожидаем подключения.") else globalPeerStatuses[chat.id]
+                    if(!info120.isNullOrBlank())Text(info120,color=Muted,fontSize=11.sp,maxLines=2)
+                }
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"
@@ -1457,7 +1478,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         }
     }
     pendingAttachment?.let { uri ->
-        var offline998 by remember(uri){mutableStateOf(false)}
+        var offline998 by remember(uri){mutableStateOf(pendingAttachmentPeer!=FAVORITES_ID &&
+            pendingAttachmentName.substringAfterLast('.',"").lowercase() in setOf("jpg","jpeg","png","webp","bmp","heif","heic","gif","avif"))}
         var expiry107 by remember(uri){mutableLongStateOf(0L)}
         val peer=pendingAttachmentPeer
         AlertDialog(onDismissRequest={if(!sending){pendingAttachment=null;pendingAttachmentPeer=null}},title={Text(tr("Отправить файл"))},text={

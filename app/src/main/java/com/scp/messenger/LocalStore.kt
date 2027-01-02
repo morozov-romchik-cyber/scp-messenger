@@ -67,8 +67,11 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     internal val cache998=app.getSharedPreferences("offline998_"+accountKey,Context.MODE_PRIVATE)
     internal val relayAccepted=app.getSharedPreferences("relay_accepted_"+accountKey,Context.MODE_PRIVATE)
     internal fun queuedCount(peer:String,accepted:Set<String>)=readableDatabase.rawQuery("SELECT id FROM messages WHERE peer=? AND state='pending' AND outgoing=1 AND kind IN ('text','file')",arrayOf(peer)).use{cursor->
-        var count=0
-        while(cursor.moveToNext())if(cursor.getString(0) !in accepted)count++
+        val uploads=cache998.all.filter{it.key.startsWith("job:") && it.value==peer}.keys.map{it.removePrefix("job:")}.toSet()
+        var count=uploads.size
+        while(cursor.moveToNext())if(cursor.getString(0) !in accepted && cursor.getString(0) !in uploads)count++
+        count+=android.database.DatabaseUtils.longForQuery(readableDatabase,
+            "SELECT count(*) FROM messages WHERE peer=? AND outgoing=0 AND state='download_requested'",arrayOf(peer)).toInt()
         count
     }
     internal fun syncPremium(end:Long){

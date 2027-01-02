@@ -53,7 +53,12 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
     val announcement=MutableStateFlow("")
     val view = MutableStateFlow(RelayView())
     private val retry119=java.util.concurrent.atomic.AtomicReference<String?>(null)
-    fun retryPeer119(peer:String){retry119.set(peer);wake.trySend(Unit)}
+    val retrying120=MutableStateFlow<String?>(null)
+    fun retryPeer119(peer:String){
+        if(!retrying120.compareAndSet(null,peer))return
+        retry119.set(peer)
+        wake.trySend(Unit)
+    }
     val wake = Channel<Unit>(Channel.CONFLATED)
     private val typingRequest = java.util.concurrent.atomic.AtomicReference<Pair<String,Long>?>(null)
     private val avatarQueue=java.util.concurrent.ArrayBlockingQueue<String>(48)
@@ -149,6 +154,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                         reconnect.set(true)
                         continue
                     }
+                    retry119.getAndSet(null)?.let{retrying120.compareAndSet(it,null)}
                     view.value=view.value.copy(status="Нет сети. Ожидаем подключения.",online=emptySet())
                     withTimeoutOrNull(if(!MessageAlerts.visible && storage.economic())30000L else 5000L){wake.receive()}
                     continue
@@ -158,10 +164,11 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     delay(remaining)
                     continue
                 }
+                val retry=retry119.getAndSet(null)
                 val pause = try {
                     val relay=client ?: InternetTransport(uid,name,DirectoryClient(),peers,storage).also { client=it }
                     if (reconnect.getAndSet(false)){failures=0;relay.reconnect()}
-                    retry119.getAndSet(null)?.let{relay.retryPeer119(it)}
+                    retry?.let{relay.retryPeer119(it)}
                     val bg = !MessageAlerts.visible
                     val type = typingRequest.getAndSet(null)
                     val ask = profileRequest.getAndSet(null) ?: if(!bg && !DirectoryRoute.offline)avatarQueue.poll() else null
@@ -181,6 +188,7 @@ internal class RelaySession(context: Context, val uid: String, val name: String,
                     failures=(failures+1).coerceAtMost(5)
                     if(!MessageAlerts.visible)1500L shl (failures-1) else (750L shl (failures-1)).coerceAtMost(6000L)
                 }
+                if(retry!=null)retrying120.compareAndSet(retry,null)
                 withTimeoutOrNull(pause.coerceAtLeast(20L)) { wake.receive() }
             }
         } finally {

@@ -73,6 +73,8 @@ import kotlin.math.*
             Icon(when{deleted->Icons.Default.Block;download->Icons.Default.Download;else->Icons.Default.PlayArrow},
                 "Кружок",Modifier.size(48.dp).background(Color.Black.copy(alpha=.52f),CircleShape).padding(8.dp),tint=Color.White)
         }
+        if(item.state=="download_requested")Box(Modifier.width(side)){Download994(store,item)}
+        if(item.outgoing)CacheLabel998(store,item)
         Row(Modifier.padding(top=3.dp).background(Color.Black.copy(alpha=.7f),CircleShape).padding(horizontal=10.dp,vertical=3.dp)){
             Text(java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),color=Color.White,fontSize=11.sp)
             if(item.outgoing && item.state in setOf("pending","delivered","read")){

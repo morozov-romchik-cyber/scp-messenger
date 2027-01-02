@@ -1988,11 +1988,11 @@
   "Conexión al relé establecida"
  ],
  "Нет сети. Ожидаем подключения.": [
-  "Offline. Waiting for a connection.",
-  "离线，正在等待连接。",
-  "Offline. Warte auf Verbindung.",
-  "Hors ligne. En attente de connexion.",
-  "Sin red. Esperando conexión."
+  "Waiting for network",
+  "等待网络连接",
+  "Warte auf Netzwerk",
+  "En attente du réseau",
+  "Esperando la red"
  ],
  "Подключение…": [
   "Connecting…",
@@ -2399,5 +2399,26 @@
   "Foto konnte nicht geöffnet werden",
   "Impossible d’ouvrir la photo",
   "No se pudo abrir la foto"
+ ],
+ "Повтор отправки и офлайн-доставка": [
+  "Retry and offline delivery",
+  "重试与离线投递",
+  "Erneut versuchen und offline zustellen",
+  "Nouvel essai et livraison hors ligne",
+  "Reintento y entrega sin conexión"
+ ],
+ "Повторить запускает очередь и загрузку фото. Для фото по умолчанию включена зашифрованная копия на 24 часа. Дождитесь надписи «Офлайн-копия готова».": [
+  "Retry restarts queued transfers and photo downloads. Photos use a 24-hour encrypted copy by default. Wait for Offline copy ready.",
+  "重试会重新启动队列和照片下载。照片默认加密保存24小时。请等到离线副本就绪。",
+  "Erneut versuchen startet Übertragungen und Fotodownloads neu. Fotos werden standardmäßig 24 Stunden verschlüsselt gespeichert. Warte, bis die Offline-Kopie bereit ist.",
+  "Réessayer relance les transferts et les téléchargements de photos. Les photos sont chiffrées et conservées 24 h par défaut. Attendez la fin de la copie hors ligne.",
+  "Reintentar reinicia la cola y la descarga de fotos. Se guarda una copia cifrada de las fotos durante 24 h por defecto. Espera a que esté lista."
+ ],
+ "Повторяем…": [
+  "Retrying…",
+  "正在重试…",
+  "Neuer Versuch…",
+  "Nouvel essai…",
+  "Reintentando…"
  ]
 }
