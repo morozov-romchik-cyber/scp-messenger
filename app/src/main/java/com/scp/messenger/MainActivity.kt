@@ -276,6 +276,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     val scope = rememberCoroutineScope()
     var transport by remember { mutableStateOf<LanTransport?>(null) }
     val wakeRelay = session.wake
+    val wakeLan122=remember(store){kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)}
     var onRelay by remember(store) { mutableStateOf(emptySet<String>()) }
     var points by remember(session.uid){ mutableStateOf<Long?>(null) }
     val ownBadge=remember(session.uid){mutableStateOf<org.json.JSONObject?>(null)}
@@ -472,7 +473,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
         if (item.state in setOf("offered","download_unavailable")) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { store.requestDownload(item) } }
-                result.onSuccess { wakeRelay.trySend(Unit); historyRevision++ }.onFailure { storageError = "Не удалось запросить файл" }
+                result.onSuccess { wakeLan122.trySend(Unit); wakeRelay.trySend(Unit); historyRevision++ }.onFailure { storageError = "Не удалось запросить файл" }
             }
             return
         }
@@ -727,7 +728,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                     if(profile!=null && trusted.any{it.id==peer.id}) publicProfiles=publicProfiles+(peer.id to profile)
                 }
             }
-            delay(3000)
+            kotlinx.coroutines.withTimeoutOrNull(3000L){wakeLan122.receive()}
         }
     }
     var typingDeadlines by remember(session) { mutableStateOf(emptyMap<String,Long>()) }
@@ -1510,7 +1511,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
             scope.launch {
                 val result=withContext(Dispatchers.IO){runCatching{store.saveAttachment(destination,name,uri,caption.wire(),reply,offline998)}}
                 sending=false
-                result.onSuccess{wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;if(selectedChat?.id==destination){draft(destination,"");message="";replyItem=null};historyRevision++;storageError=""}
+                result.onSuccess{wakeLan122.trySend(Unit);wakeRelay.trySend(Unit);pendingAttachment=null;pendingAttachmentPeer=null;if(selectedChat?.id==destination){draft(destination,"");message="";replyItem=null};historyRevision++;storageError=""}
                     .onFailure{android.widget.Toast.makeText(context,(it as? RankLimit)?.message ?: "Не удалось прикрепить файл",android.widget.Toast.LENGTH_LONG).show()}
             }
         }){Text(if(sending)tr("Отправка…") else tr("Отправить"))}},dismissButton={TextButton(enabled=!sending,onClick={pendingAttachment=null;pendingAttachmentPeer=null}){Text(tr("Отмена"))}})

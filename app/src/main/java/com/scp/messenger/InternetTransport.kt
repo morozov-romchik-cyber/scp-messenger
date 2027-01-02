@@ -597,9 +597,13 @@ internal class InternetTransport(
                 // Older clients omit the window and still receive a single block.
                 val want=payload.optInt("window",1).coerceIn(1,4)
                 val count=if(recent.size>=78 || LiveCall.stage.isNotEmpty() && !direct)1 else want
+                val window=if(source!=null && offset>=0L && offset<source.size && offset%VIDEO_BLOCK==0L && store.canServe(source)){
+                    val length=minOf(count.toLong(),1L+(source.size-1L-offset)/VIDEO_BLOCK).toInt()
+                    runCatching{store.window122(source,offset,length)}.getOrNull()
+                }else null
                 for(i in 0 until count){
                     val at=offset+i.toLong()*VIDEO_BLOCK
-                    val bytes=if(source!=null && store.canServe(source))runCatching{store.serveRange(source,at)}.getOrNull() else null
+                    val bytes=if(source!=null && store.canServe(source))(window?.getOrNull(i) ?: runCatching{store.serveRange(source,at)}.getOrNull()) else null
                     val reply=JSONObject().put("target",target).put("offset",at)
                     if(bytes==null)reply.put("kind","missing")
                     else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
@@ -883,7 +887,7 @@ internal class InternetTransport(
             prefetched != null -> 20L
             directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
-            cacheProgress -> 25L
+            cacheProgress -> 5L
             retryAfter.isNotEmpty() -> minOf(nextPoll,retryAfter.values.minOrNull()?:nextPoll).minus(clock()).coerceIn(30L,3000L)
             clipBurst118 || sent == 3 -> 33L
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
@@ -930,13 +934,14 @@ internal class InternetTransport(
         }
         val pos=prefs.getLong("offset:"+id,0)
         // Acknowledge only a continuous prefix. A lost reply can safely repeat the same chunk id.
-        val width=if(recent.size<90 && job.key !in singleUpload121)3 else 1
+        val width=if(recent.size<90 && job.key !in singleUpload121)store.transferWidth122() else 1
         singleUpload121.add(job.key)
         retryUpload120[job.key]=clock()+(if(width>1)800L else 3500L)
         val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
-        val packets=offsets.map{at->
+        val blocks=store.window122(m,pos,offsets.size)
+        val packets=offsets.mapIndexed{i,at->
             val key=chunk998(id,at)
-            val body=JSONObject().put("target",id).put("offset",at).put("bytes",encoder.encodeToString(store.serveRange(m,at)))
+            val body=JSONObject().put("target",id).put("offset",at).put("bytes",encoder.encodeToString(blocks[i]))
             signed118("put998",peer,key,encrypt(peer,key,body))
         }
         val results=kotlinx.coroutines.runBlocking{
@@ -970,7 +975,7 @@ internal class InternetTransport(
         }
     }
     private fun pullCache998(m:LocalMessage,pos:Long):Boolean{
-        val width=if(recent.size<85 && LiveCall.stage.isEmpty() && pos>0 && m.id !in singleDownload121)3 else 1
+        val width=if(recent.size<85 && LiveCall.stage.isEmpty() && pos>0 && m.id !in singleDownload121)store.transferWidth122() else 1
         singleDownload121.add(m.id)
         val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
         if(offsets.isEmpty())return false
@@ -1020,7 +1025,7 @@ internal class InternetTransport(
         for(peer in trust.list().sortedByDescending{it.id==preferred}) {
             if(trust.isBlocked(peer.id)) continue
             val note=store.downloads(peer.id).sortedBy{if(preferred==peer.id && it.id==focus121)0 else if(it.id==lastDownload120)2 else 1}.firstOrNull {
-                (pulls[it.id] ?: 0L)<=clock()
+                (pulls[it.id] ?: 0L)<=clock() && store.lanProgress122(it)==null
             } ?: continue
             lastDownload120=note.id
             val pos=store.nextOffset(note)

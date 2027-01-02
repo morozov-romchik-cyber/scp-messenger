@@ -2441,5 +2441,19 @@
   "Übertragung fortsetzen",
   "Reprendre le transfert",
   "Reanudar transferencia"
+ ],
+ "Передача файлов по Wi-Fi и мобильной сети": [
+  "Wi-Fi and mobile file transfers",
+  "无线和移动网络文件传输",
+  "Dateitransfer über WLAN und Mobilfunk",
+  "Transfert Wi-Fi et mobile",
+  "Transferencias por wifi y red móvil"
+ ],
+ "В одной сети файлы передаются напрямую. Для офлайн-копий число одновременных запросов зависит от сети. Скорость видна под файлом.": [
+  "Local transfers are direct. Offline copies adapt concurrency to your network. See the rate under the file.",
+  "局域网内直接传输。离线副本按网络调整并发数。文件下方显示速度。",
+  "Lokale Übertragungen sind direkt. Parallele Anfragen für Offline-Kopien passen sich dem Netz an. Das Tempo steht unter der Datei.",
+  "Transfert direct en réseau local. Le nombre de requêtes simultanées pour les copies hors ligne dépend du réseau. Le débit apparaît sous le fichier.",
+  "Transferencia directa en la red local. Las solicitudes simultáneas de copias sin conexión dependen de la red. La velocidad se muestra bajo el archivo."
  ]
 }

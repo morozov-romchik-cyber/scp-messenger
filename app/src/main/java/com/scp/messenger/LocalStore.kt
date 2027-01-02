@@ -452,6 +452,7 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
     }
 
     companion object {
+        private val lanBytes122=java.util.concurrent.ConcurrentHashMap<File,Long>()
         val REACTIONS = listOf("👍","❤️","😂","🔥","😮","😢","👎","👻","🤩","🤯","😎","💯","👌","🗿")
         fun safeFileName(value: String): String = value.substringAfterLast('/').substringAfterLast('\\')
             .filter { !it.isISOControl() }.take(160).trim().ifBlank { "attachment" }
@@ -624,6 +625,75 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         })
         return Base64.encodeToString(digest.digest(),Base64.NO_WRAP)
     }
+    internal fun transferWidth122():Int=runCatching{
+        val cm=app.getSystemService(android.net.ConnectivityManager::class.java)?:return@runCatching 2
+        val caps=cm.getNetworkCapabilities(cm.activeNetwork)?:return@runCatching 2
+        when{
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)->3
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !cm.isActiveNetworkMetered->6
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)->4
+            else->3
+        }
+    }.getOrDefault(2)
+
+    internal fun lanProgress122(m:LocalMessage):Long?=lanBytes122[partial(m.id)]
+    internal fun lanProgress122(m:LocalMessage,n:Long){
+        val f=partial(m.id)
+        if(n<0)lanBytes122.remove(f) else lanBytes122[f]=n
+    }
+
+    // One provider open and one seek per window. Validate each block before exposing it.
+    private fun indexed122(m:LocalMessage,start:Long,end:Long,emit:(ByteArray,Int)->Unit):Boolean{
+        val src=original(m)?:return false
+        val index=hashes(m.id)
+        if(!index.isFile || end<=start)return false
+        require(start>=0L && start%VIDEO_BLOCK==0L && end<=m.size && (end==m.size || end%VIDEO_BLOCK==0L))
+        check(canServe(m))
+        java.io.RandomAccessFile(index,"r").use { hashesFile->
+            hashesFile.seek(start/VIDEO_BLOCK*32L)
+            openOriginal(src.uri).use { raw->
+                val input=java.io.DataInputStream(raw)
+                var left=start
+                val buffer=ByteArray(VIDEO_BLOCK)
+                while(left>0L){
+                    val n=try{input.skip(left)}catch(e:java.io.IOException){return false}
+                    if(n<=0L || n>left)return false
+                    left-=n
+                }
+                val want=ByteArray(32)
+                val digest=MessageDigest.getInstance("SHA-256")
+                var at=start
+                while(at<end){
+                    val n=minOf(end-at,VIDEO_BLOCK.toLong()).toInt()
+                    input.readFully(buffer,0,n)
+                    hashesFile.readFully(want)
+                    digest.update(buffer,0,n)
+                    if(!MessageDigest.isEqual(want,digest.digest()))throw SourceUnavailable()
+                    emit(buffer,n)
+                    at+=n
+                }
+            }
+        }
+        check(canServe(m))
+        return true
+    }
+
+    internal fun writeLan122(m:LocalMessage,out:OutputStream){
+        if(!indexed122(m,0L,m.size){bytes,n->out.write(bytes,0,n)})writeAttachment(m,out)
+    }
+
+    internal fun window122(m:LocalMessage,start:Long,count:Int):List<ByteArray>{
+        require(count in 1..6)
+        if(count==1)return listOf(serveRange(m,start))
+        val blocks=ArrayList<ByteArray>(count)
+        val end=minOf(m.size,start+count*VIDEO_BLOCK.toLong())
+        if(runCatching{indexed122(m,start,end){bytes,n->blocks.add(bytes.copyOf(n))}}.getOrDefault(false)){
+            check(blocks.size==count)
+            return blocks
+        }
+        return List(count){serveRange(m,start+it*VIDEO_BLOCK.toLong())}
+    }
+
     internal fun serveRange(m:LocalMessage,offset:Long):ByteArray {
         require(canServe(m) && offset>=0 && offset%VIDEO_BLOCK==0L && (offset<m.size || offset==0L && m.size==0L))
         val length=minOf(VIDEO_BLOCK.toLong(),m.size-offset).toInt()

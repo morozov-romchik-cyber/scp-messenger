@@ -66,6 +66,7 @@ internal class LanTransport(
 
     private fun configure(socket: SSLSocket) {
         socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+        socket.tcpNoDelay=true
         socket.soTimeout = 5000
     }
 
@@ -101,7 +102,7 @@ internal class LanTransport(
         fun allowed() = !stopped.get() && trusted.list().any { it.id == remote }
         require(allowed())
         val input = DataInputStream(socket.inputStream)
-        val output = DataOutputStream(socket.outputStream)
+        val output = DataOutputStream(socket.outputStream.buffered(131072))
         val protocol = input.readUTF()
         if(protocol=="scp-profile-1") {
             require(allowed())
@@ -118,7 +119,7 @@ internal class LanTransport(
             output.writeBoolean(true)
             output.flush()
             val framed = ChunkOutput(output) { check(allowed() && store.canServe(item)) }
-            store.writeAttachment(item,framed)
+            store.writeLan122(item,framed)
             require(allowed() && store.canServe(item))
             output.writeInt(0)
             output.flush()
@@ -190,7 +191,7 @@ internal class LanTransport(
         require(store.isPending(message))
         val protocol=when { file -> FILE_PROTOCOL; message.kind=="control" -> CONTROL_PROTOCOL; message.replyTo!=null || message.forwarded || message.revision>0 -> TEXT_PROTOCOL; else -> PROTOCOL }
         connect(peer) {
-            val output = DataOutputStream(it.outputStream)
+            val output = DataOutputStream(it.outputStream.buffered(8192))
             output.writeUTF(protocol)
             output.writeUTF(message.id)
             output.writeLong(message.createdAt)
@@ -220,8 +221,8 @@ internal class LanTransport(
     fun download(peer: NearbyPeer, item: LocalMessage): Boolean = runCatching {
         require(peer.id == item.peer && store.downloadRequested(item))
         connect(peer) {
-            val output = DataOutputStream(it.outputStream)
-            val input = DataInputStream(it.inputStream)
+            val output = DataOutputStream(it.outputStream.buffered(8192))
+            val input = DataInputStream(it.inputStream.buffered(131072))
             output.writeUTF(PULL_PROTOCOL)
             output.writeUTF(item.id)
             output.flush()
@@ -230,14 +231,18 @@ internal class LanTransport(
                 changed()
                 return@connect false
             }
-            val data = ChunkInput(input) {
-                check(!stopped.get() && store.downloadRequested(item) && trusted.list().any { p -> p.id == peer.id })
-            }
-            store.receiveDownload(item,data)
+            store.lanProgress122(item,0L)
+            try {
+                val data = ChunkInput(input,{n->store.lanProgress122(item,n)}) {
+                    check(!stopped.get() && store.downloadRequested(item) && trusted.list().any { p -> p.id == peer.id })
+                }
+                store.receiveDownload(item,data)
+            }finally{store.lanProgress122(item,-1L)}
         }
     }.getOrDefault(false)
 
-    private class ChunkInput(private val source: DataInputStream, private val allowed: () -> Unit) : InputStream() {
+    private class ChunkInput(private val source: DataInputStream, private val progress:(Long)->Unit, private val allowed: () -> Unit) : InputStream() {
+        private var transferred=0L
         private var remaining = 0
         private var ended = false
         override fun read(): Int {
@@ -255,6 +260,8 @@ internal class LanTransport(
             }
             val n = minOf(len, remaining)
             source.readFully(b, off, n)
+            transferred+=n
+            progress(transferred)
             remaining -= n
             return n
         }

@@ -66,7 +66,7 @@ import com.google.mlkit.nl.translate.*
         var last=0L
         var changedAt=android.os.SystemClock.elapsedRealtime()
         while(true){
-            val pos=withContext(Dispatchers.IO){store.nextOffset(item)}
+            val pos=withContext(Dispatchers.IO){store.lanProgress122(item)?:store.nextOffset(item)}
             val now=android.os.SystemClock.elapsedRealtime()
             if(pos!=bytes)changedAt=now
             stalled121=now-changedAt>5000L
@@ -78,7 +78,7 @@ import com.google.mlkit.nl.translate.*
     }
     val ratio=(bytes.toFloat()/item.size.coerceAtLeast(1)).coerceIn(0f,1f)
     LinearProgressIndicator(progress={ratio},modifier=Modifier.fillMaxWidth())
-    Text("${(100*ratio).toInt()}%  ·  ${speed/1024} KiB/s",fontSize=12.sp)
+    Text("${(100*ratio).toInt()}%  ·  ${speed122(speed)}",fontSize=12.sp)
     if(stalled121)RetryRange121(item.peer,item.id)
 }
 
