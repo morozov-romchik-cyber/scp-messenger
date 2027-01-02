@@ -10,12 +10,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 
-private suspend fun decodeNote(store:LocalStore,item:LocalMessage):Pair<Int,ByteArray>{
-    require(item.size in 1..2000000L)
+private suspend fun decodeNote(store:LocalStore,item:LocalMessage,levels:FloatArray?=null):Pair<Int,ByteArray>{
+    require(item.size in 1L..(if(levels==null)2000000L else 8000000L))
     val raw=ByteArrayOutputStream()
     store.writeAttachment(item,raw)
     val media=MediaExtractor()
@@ -23,7 +29,8 @@ private suspend fun decodeNote(store:LocalStore,item:LocalMessage):Pair<Int,Byte
         media.setDataSource(MemoryClip(raw.toByteArray()))
         val f=media.getTrackFormat(0)
         require(f.getString(MediaFormat.KEY_MIME)=="audio/mp4a-latm" && f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)==1)
-        require(f.getLong(MediaFormat.KEY_DURATION) in 1L..60000000L)
+        val duration=f.getLong(MediaFormat.KEY_DURATION)
+        require(duration in 1L..(if(levels==null)60000000L else 305000000L))
         media.selectTrack(0)
         val codec=MediaCodec.createDecoderByType("audio/mp4a-latm")
         try{
@@ -54,13 +61,20 @@ private suspend fun decodeNote(store:LocalStore,item:LocalMessage):Pair<Int,Byte
                     if(info.size>0){
                         val b=ByteArray(info.size)
                         requireNotNull(codec.getOutputBuffer(o)).get(b)
-                        out.write(b)
+                        if(levels==null)out.write(b) else {
+                            val samples=java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                            for(j in 0 until samples.limit()){
+                                val time=info.presentationTimeUs+j*1000000L/rate
+                                val bin=(time.coerceIn(0L,duration)*levels.size/duration).toInt().coerceAtMost(levels.lastIndex)
+                                levels[bin]=maxOf(levels[bin],kotlin.math.abs(samples.get(j).toInt())/32768f)
+                            }
+                        }
                     }
                     codec.releaseOutputBuffer(o,false)
                     if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0)break
                 }
             }
-            require(out.size()>0)
+            require(levels!=null || out.size()>0)
             return rate to out.toByteArray()
         }finally{codec.release()}
     }finally{media.release()}
@@ -118,4 +132,56 @@ private suspend fun decodeNote(store:LocalStore,item:LocalMessage):Pair<Int,Byte
         }
     },confirmButton={TextButton(enabled=available && !running,onClick={result="";ask.launch(android.Manifest.permission.RECORD_AUDIO)}){Text(tr("Расшифровать"))}},
         dismissButton={TextButton(onClick=close){Text(tr("Закрыть"))}})
+}
+
+@Composable internal fun Pulse119(){
+    val t=remember{androidx.compose.animation.core.Animatable(1f)}
+    if(LocalChatLook.current.motion && !LocalLite500.current)LaunchedEffect(Unit){
+        while(isActive){
+            t.animateTo(.35f,androidx.compose.animation.core.tween(480))
+            t.animateTo(1f,androidx.compose.animation.core.tween(480))
+        }
+    }
+    Canvas(Modifier.size(18.dp)){
+        drawCircle(Color(0xfffa5568).copy(alpha=.24f*t.value),size.width*.5f*t.value)
+        drawCircle(Color(0xfffa5568),size.width*.26f)
+    }
+}
+
+@Composable internal fun Arm119(){
+    val t=remember{androidx.compose.animation.core.Animatable(0f)}
+    LaunchedEffect(Unit){t.animateTo(1f,androidx.compose.animation.core.tween(500,easing=androidx.compose.animation.core.LinearEasing))}
+    CircularProgressIndicator(progress={t.value},modifier=Modifier.size(42.dp),color=Color(0xff73ebc3),strokeWidth=3.dp)
+}
+
+private val decodeGate119=kotlinx.coroutines.sync.Semaphore(2)
+private val peaks119=android.util.LruCache<String,FloatArray>(96)
+@Composable internal fun Wave119(store:LocalStore,item:LocalMessage,ink:Color,playing:Boolean,pos:Int,duration:Int,seek:(Int)->Unit){
+    val key=store.databaseName+"/"+item.id
+    val levels by produceState<FloatArray?>(peaks119.get(key),key){
+        if(value==null)withContext(Dispatchers.IO){
+            decodeGate119.acquire()
+            try{
+                val bins=FloatArray(44)
+                if(withTimeoutOrNull(12000L){runCatching{decodeNote(store,item,bins);true}.getOrDefault(false)}==true){
+                    val max=(bins.maxOrNull()?:1f).coerceAtLeast(.02f)
+                    for(i in bins.indices)bins[i]=kotlin.math.sqrt(bins[i]/max)
+                    peaks119.put(key,bins)
+                    value=bins
+                }
+            }finally{decodeGate119.release()}
+        }
+    }
+    val currentSeek by rememberUpdatedState(seek)
+    val interaction=if(playing && duration>0)Modifier.pointerInput(duration){detectTapGestures{currentSeek((duration*(it.x/size.width).coerceIn(0f,1f)).toInt())}}
+        .pointerInput(duration){detectHorizontalDragGestures{change,_->change.consume();currentSeek((duration*(change.position.x/size.width).coerceIn(0f,1f)).toInt())}} else Modifier
+    val played=if(playing && duration>0)pos.toFloat()/duration else 0f
+    Canvas(Modifier.fillMaxWidth().height(36.dp).then(interaction)){
+        val step=size.width/44
+        for(i in 0 until 44){
+            val x=step*(i+.5f)
+            val h=2.dp.toPx()+(levels?.get(i)?:0f)*size.height*.76f
+            drawLine(ink.copy(alpha=if(x<=played*size.width)1f else .45f),androidx.compose.ui.geometry.Offset(x,(size.height-h)/2),androidx.compose.ui.geometry.Offset(x,(size.height+h)/2),step*.59f,androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
 }

@@ -431,7 +431,7 @@
   "返回",
   "Zurück",
   "Retour",
-  "Volver"
+  "Atrás"
  ],
  "Создать": [
   "Create",
@@ -2329,5 +2329,75 @@
   "Videonachrichten werden abschnittsweise gelesen. Bei einem Netz- oder VPN-Wechsel verbindet sich die App erneut und setzt den Upload ab der letzten bestätigten Position fort.",
   "Les messages vidéo sont lus par blocs. Si le réseau ou le VPN change, l’application se reconnecte et reprend l’envoi à la dernière position confirmée.",
   "Los mensajes de vídeo se leen por partes. Al cambiar de red o VPN, la aplicación se reconecta y reanuda el envío desde la última posición confirmada."
+ ],
+ "Истории и голосовые сообщения": [
+  "Stories and voice messages",
+  "动态与语音消息",
+  "Storys und Sprachnachrichten",
+  "Stories et messages vocaux",
+  "Historias y mensajes de voz"
+ ],
+ "Нажмите плюс на аватаре для истории на 24 часа. Удерживайте микрофон или камеру 0,5 с. Для перемотки проведите по волне во время воспроизведения.": [
+  "Tap + on your avatar for a 24-hour story. Hold the mic or camera for 0.5 s. Swipe the waveform during playback to seek.",
+  "点按头像上的加号发布 24 小时动态。长按麦克风或相机 0.5 秒。播放时滑动波形可跳转。",
+  "Tippe auf + am Profilbild für eine 24-Stunden-Story. Halte Mikrofon oder Kamera 0,5 s gedrückt. Wische beim Abspielen über die Wellenform zum Spulen.",
+  "Touchez le + de votre avatar pour une story de 24 h. Maintenez le micro ou la caméra 0,5 s. Glissez sur l’onde pendant la lecture pour avancer.",
+  "Pulsa + en tu avatar para una historia de 24 h. Mantén el micro o la cámara 0,5 s. Desliza el dedo sobre la onda durante la reproducción."
+ ],
+ "История появится в выбранных чатах на 24 часа": [
+  "Visible in selected chats for 24 hours",
+  "在选定聊天中显示 24 小时",
+  "24 Stunden in ausgewählten Chats sichtbar",
+  "Visible 24 h dans les discussions choisies",
+  "Visible 24 h en los chats seleccionados"
+ ],
+ "Добавить фото или видео": [
+  "Add photo or video",
+  "添加照片或视频",
+  "Foto oder Video hinzufügen",
+  "Ajouter une photo ou vidéo",
+  "Añadir foto o vídeo"
+ ],
+ "Убрать вложение": [
+  "Remove attachment",
+  "移除附件",
+  "Anhang entfernen",
+  "Retirer la pièce jointe",
+  "Quitar adjunto"
+ ],
+ "Моя история": [
+  "My story",
+  "我的动态",
+  "Meine Story",
+  "Ma story",
+  "Mi historia"
+ ],
+ "Истории": [
+  "Stories",
+  "动态",
+  "Storys",
+  "Stories",
+  "Historias"
+ ],
+ "Далее": [
+  "Next",
+  "下一条",
+  "Weiter",
+  "Suivant",
+  "Siguiente"
+ ],
+ "Свернуть": [
+  "Collapse",
+  "收起",
+  "Einklappen",
+  "Réduire",
+  "Contraer"
+ ],
+ "Не удалось открыть фото": [
+  "Could not open photo",
+  "无法打开照片",
+  "Foto konnte nicht geöffnet werden",
+  "Impossible d’ouvrir la photo",
+  "No se pudo abrir la foto"
  ]
 }

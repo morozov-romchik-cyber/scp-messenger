@@ -194,7 +194,8 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
     }
 }
 
-@Composable private fun Movie(store:LocalStore,item:LocalMessage,layer:Modifier){
+@Composable internal fun Movie(store:LocalStore,item:LocalMessage,layer:Modifier,finished:(()->Unit)?=null){
+    val complete119 by rememberUpdatedState(finished)
     val ctx=LocalContext.current
     val player=remember{MediaPlayer()}
     var ready by remember{mutableStateOf(false)}
@@ -210,7 +211,7 @@ internal fun LocalMessage.markedAdult()=kind=="file" && style6().text.contains("
             ready=true
             if(surface!=null){p.start();playing=true}
         }
-        player.setOnCompletionListener{playing=false;position=0f}
+        player.setOnCompletionListener{playing=false;position=0f;complete119?.invoke()}
         onDispose{player.setOnPreparedListener(null);player.release();surface?.release()}
     }
     LaunchedEffect(player){

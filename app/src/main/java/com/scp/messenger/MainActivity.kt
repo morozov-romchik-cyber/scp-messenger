@@ -332,6 +332,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
     LaunchedEffect(historyRevision,selectedChat?.id,resumed600){
         if(resumed600 && selectedChat==null)withContext(Dispatchers.IO){runCatching{store.unread600()}}.onSuccess{unread600=it}
     }
+    var arming119 by remember{mutableStateOf(false)}
     var recordMode by remember { mutableStateOf(1) }
     var videoPeer by remember { mutableStateOf<String?>(null) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -963,18 +964,11 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                     Icon(Icons.Default.PersonAdd,null,Modifier.size(18.dp),tint=Color.White)
                                     Text(tr("Добавить друзей"),Modifier.padding(start=5.dp),fontSize=13.sp,maxLines=2,color=Color.White)
                                 }
-                                if(trusted.isNotEmpty())Story994(store,trusted){wakeRelay.trySend(Unit);historyRevision++}
                             }
                             if(searching116)OutlinedTextField(filter116,{filter116=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(tr("Поиск"))})
-                            if(!searching116 && !bots300 && shownTrusted.isNotEmpty() && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp>500){
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                    for(p in shownTrusted.take(8))key(p.id){
-                                        Box(Modifier.size(76.dp).border(1.dp,Color(0xff22282c),RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(Color(0xff0b0c0e)).clickable{
-                                            message="";selectedChat=Chat(name=p.username,id=p.id,message="",time="",online=nearby.any{it.id==p.id} || p.id in globalOnline,unread=0,symbol=p.username.take(2).uppercase());sent=emptyList()
-                                        }.semantics{contentDescription="@"+p.username},contentAlignment=Alignment.Center){
-                                            ChatAvatar(store,session,p,publicProfiles[p.id],48,fetch=false)
-                                        }
-                                    }
+                            if(!searching116 && !bots300 && shownTrusted.isNotEmpty()){
+                                Stories119(store,session,shownTrusted,publicProfiles,historyRevision,{wakeRelay.trySend(Unit);historyRevision++}){p->
+                                    message="";selectedChat=Chat(name=p.username,id=p.id,message="",time="",online=nearby.any{it.id==p.id} || p.id in globalOnline,unread=0,symbol=p.username.take(2).uppercase());sent=emptyList()
                                 }
                             }
                             if(bots300){
@@ -1159,7 +1153,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 val queued by produceState(0,chat.id,historyRevision,onRelay){
                     value=withContext(Dispatchers.IO){runCatching{store.queuedCount(chat.id,onRelay)}.getOrDefault(0)}
                 }
-                if(queued>0)Text(tr("В очереди")+" · $queued   /   "+tr("Повторить"),Modifier.fillMaxWidth().clickable{session.wake.trySend(Unit)}.padding(8.dp),color=Muted,fontSize=12.sp)
+                if(queued>0)Text(tr("В очереди")+" · $queued   /   "+tr("Повторить"),Modifier.fillMaxWidth().clickable{session.retryPeer119(chat.id)}.padding(8.dp),color=Muted,fontSize=12.sp)
                 if(deck.page.startsWith("Перевод"))TranslateDraft(deck,message){message=it;sticker=false;draft(chat.id,it)}
                 if(deck.page in listOf("Очистить историю","Удалить чат")){
                     val remove=deck.page=="Удалить чат"
@@ -1284,7 +1278,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                 }
                 if (voicePeer == chat.id) Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("●  %02d:%02d".format(voiceSeconds / 60, voiceSeconds % 60), color = White)
+                        Row(verticalAlignment=Alignment.CenterVertically){Pulse119();Text("  %02d:%02d".format(voiceSeconds / 60, voiceSeconds % 60), color = White)}
                         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(26.dp)) {
                             val step = size.width / liveWave.size
                             liveWave.forEachIndexed { index, amplitude ->
@@ -1372,7 +1366,8 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                             if (!sending) awaitEachGesture {
                                 val down = awaitFirstDown()
                                 down.consume()
-                                val early = withTimeoutOrNull(1000L) {
+                                arming119=true
+                                val early = try{withTimeoutOrNull(500L) {
                                     var released = false
                                     while (!released) {
                                         val event = awaitPointerEvent()
@@ -1381,7 +1376,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                         change?.consume()
                                     }
                                     true
-                                }
+                                }}finally{arming119=false}
                                 if (early == true) { recordMode = if (recordMode == 1) 2 else 1 }
                                 else if (recordMode == 1) {
                                     if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) beginVoice()
@@ -1389,7 +1384,7 @@ private fun ScpApp(store: LocalStore, session: RelaySession, user: org.json.JSON
                                 } else if (recordMode == 2) beginVideo()
                             }
                         }, contentAlignment = Alignment.Center
-                    ) { RecordSymbol(recordMode) }
+                    ) { RecordSymbol(recordMode);if(arming119)Arm119() }
                     else IconButton(modifier=Modifier.press239(),enabled = !sending && (message.isNotBlank() || editingItem?.kind == "file"), onClick = sendCurrent
                         ) { Icon(if(editingItem != null) Icons.Default.Check else Icons.Default.Send, if(editingItem != null) tr("Сохранить") else tr("Отправить"), tint = Green) }
                 }
@@ -1632,9 +1627,7 @@ private fun MessageBubble(store:LocalStore,message: LocalMessage,sender991:Strin
                         Icon(when { unavailable -> Icons.Default.Block; needsDownload -> Icons.Default.Download; playing && !paused -> Icons.Default.Pause; else -> Icons.Default.PlayArrow }, "Голосовое сообщение", tint = ink)
                     }
                     Column(Modifier.weight(1f)) {
-                        // Neutral track until real waveform metadata is available.
-                        if (playing && audioDuration > 0) Slider(value = audioPosition.toFloat().coerceIn(0f, audioDuration.toFloat()), onValueChange = { onSeek(it.toInt()) }, valueRange = 0f..audioDuration.toFloat(), modifier = Modifier.fillMaxWidth().height(32.dp), colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = ink.copy(alpha = 0.25f)))
-                        else LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(4.dp), color = ink, trackColor = ink.copy(alpha = 0.25f))
+                        if(!unavailable && !needsDownload)Wave119(store,message,ink,playing,audioPosition,audioDuration,onSeek)
                         Spacer(Modifier.height(6.dp))
                         Text(when { unavailable -> "Запись удалена"; needsDownload -> attachmentAction(message); playing -> "%d:%02d / %d:%02d".format(audioPosition / 60000, audioPosition / 1000 % 60, audioDuration / 60000, audioDuration / 1000 % 60); audioDuration > 0 -> "%d:%02d".format(audioDuration / 60000, audioDuration / 1000 % 60); else -> "Голосовое сообщение" }, color = ink, fontSize = 11.sp)
                     }

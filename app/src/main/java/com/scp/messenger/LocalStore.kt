@@ -1203,6 +1203,19 @@ class LocalStore(context: Context, accountKey: String) : SQLiteOpenHelper(contex
         }finally{db.endTransaction()}
         return true
     }
+    internal fun stories119(now:Long)=read("id IN (SELECT id FROM timers WHERE deadline>?) AND kind IN ('text','file') AND state NOT IN ('hidden','revoked','file_deleted','file_delete_pending','source_unavailable')",arrayOf(now.toString()))
+        .filter{val note=it.style6();!note.hidden && note.until>now && note.text.startsWith("◉ 24h\n")}
+
+    @Synchronized internal fun sendStory119(peers:Set<String>,text:String){
+        checkInterval()
+        val db=writableDatabase
+        db.beginTransaction()
+        try{
+            for(peer in peers)check(insert(LocalMessage(UUID.randomUUID().toString(),peer,text,true,System.currentTimeMillis(),"pending")))
+            db.setTransactionSuccessful()
+            lastText=android.os.SystemClock.elapsedRealtime()
+        }finally{db.endTransaction()}
+    }
     fun history(peer: String): List<LocalMessage> { expireNotes();return read("peer = ? AND kind NOT IN ('control','fanout','room') AND state NOT IN ('hidden','revoked')", arrayOf(peer)) }
 
     fun pending(peer: String): List<LocalMessage> = read("peer = ? AND outgoing = 1 AND kind != 'fanout' AND state = 'pending'", arrayOf(peer)).filter{it.kind !in setOf("text","file") || it.style6().until.let{t->t==0L || t>System.currentTimeMillis()}}

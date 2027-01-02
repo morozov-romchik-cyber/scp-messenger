@@ -324,7 +324,20 @@ internal class InternetTransport(
     private var lastPrivacy=""
     private var fullSyncAt=0L
     private var pollFailures=0
+    private val pullAttempts119=mutableMapOf<String,Int>()
+    private var preferred119:String?=null
+    fun retryPeer119(peer:String){
+        for(item in store.relayPending(peer))if(item.id !in submitted){
+            retryAfter.remove(item.id)
+            directPending.remove(item.id)
+        }
+        for(item in store.downloads(peer)){pulls.remove(item.id);pullAttempts119.remove(item.id)}
+        preferred119=peer
+        nextPoll=0L
+        pollFailures=0
+    }
     fun reconnect() {
+        pullAttempts119.clear()
         fullSyncAt=0L
         pollFailures=0
         nextPoll=0L
@@ -588,6 +601,7 @@ internal class InternetTransport(
                     store.expected(note)!=null && payload.getLong("offset")==store.nextOffset(note)) {
                     val offset=payload.getLong("offset")
                     pulls.remove(target)
+                    pullAttempts119.remove(target)
                     val done=runCatching {
                         require(payload.getString("kind")=="part")
                         store.acceptRange(note,offset,Base64.getUrlDecoder().decode(payload.getString("bytes")))
@@ -596,7 +610,7 @@ internal class InternetTransport(
                         warning="Файл недоступен или не прошёл проверку"
                         true
                     }
-                    if(!done && payload.optBoolean("more"))pulls[target]=clock()+4500L
+                    if(!done && payload.optBoolean("more"))pulls[target]=clock()+3000L
                     historyChanged=done
                     if(done) peerStatuses=peerStatuses-sender
                 }
@@ -775,7 +789,12 @@ internal class InternetTransport(
         clipBurst118=false
         var sent = 0
         if (flushOne()) sent++
-        if (!background) runCatching { sendSignals() }.onFailure {
+        if(sent>0)nextPoll=minOf(nextPoll,clock()+250L)
+        if(sent>0 && !clipBurst118 && prefetched==null && clock()<nextPoll && !LiveCall.queued999()){
+            sleepMs=25L
+            return changed
+        }
+        if (!background && prefetched==null) runCatching { sendSignals() }.onFailure {
             if (profilePending != null) {
                 profilePending = null
                 warning = "Не удалось запросить профиль"
@@ -804,6 +823,7 @@ internal class InternetTransport(
             nextPoll = clock() + when {
                 pollFailures>0 -> if(background)(1500L shl (pollFailures-1)) else (750L shl (pollFailures-1)).coerceAtMost(6000L)
                 warning != null -> 4000L
+                prefetched!=null -> 0L
                 received -> 25L
                 Radio257.active?.startsWith(accountId+"/")==true -> 1100L
                 pulls.isNotEmpty() && recent.size<78 && pulls.values.any{it>clock()} -> 250L
@@ -825,7 +845,7 @@ internal class InternetTransport(
         historyChanged=false
         requestBlock()
         if(historyChanged)changed=true
-        if(!cacheProgress && recent.size<78 && LiveCall.stage.isEmpty() && clock()>=cacheRetry)
+        if(prefetched==null && !cacheProgress && recent.size<78 && LiveCall.stage.isEmpty() && clock()>=cacheRetry)
             runCatching{pushCache998()}.onFailure{cacheRetry=clock()+15000L}
         
         if (sent > 0 && prefetched == null) {
@@ -838,7 +858,7 @@ internal class InternetTransport(
             prefetched != null -> 20L
             directPending.isNotEmpty() && pipe!=null -> (nextPoll-clock()).coerceIn(20L,750L)
             store.receipts.all.keys.any { (receiptRetry[it] ?: 0L) <= clock() } -> 50L
-            cacheProgress -> 120L
+            cacheProgress -> 25L
             retryAfter.isNotEmpty() -> minOf(nextPoll,retryAfter.values.minOrNull()?:nextPoll).minus(clock()).coerceIn(30L,3000L)
             clipBurst118 || sent == 3 -> 33L
             background && idlePolls>=5 && sent==0 && directPending.isEmpty() && store.economic() -> (nextPoll-clock()).coerceIn(20L,35000L)
@@ -881,9 +901,31 @@ internal class InternetTransport(
         cacheProgress=true
     }
     private fun pullCache998(m:LocalMessage,pos:Long):Boolean{
+        val width=if(recent.size<70 && LiveCall.stage.isEmpty() && pos>0)3 else 1
+        val offsets=(0 until width).map{pos+it*VIDEO_BLOCK.toLong()}.filter{it<m.size}
+        if(offsets.isEmpty())return false
+        val requests=offsets.map{signed118("get998",m.peer,chunk998(m.id,it),"")}
+        val replies=kotlinx.coroutines.runBlocking{
+            requests.map{packet->async(kotlinx.coroutines.Dispatchers.IO){
+                runCatching{directory.request("/v1/relay",packet,262144)}
+            }}.awaitAll()
+        }
+        var advanced=false
+        var gap=false
+        for(i in replies.indices){
+            val result=replies[i].getOrNull()
+            if(result==null){gap=true;continue}
+            val (status,item)=checked118("get998",result)
+            if(status!=200)gap=true
+            if(!gap){
+                acceptCache119(m,offsets[i],item)
+                advanced=true
+            }
+        }
+        return advanced
+    }
+    private fun acceptCache119(m:LocalMessage,pos:Long,item:JSONObject):Boolean{
         val key=chunk998(m.id,pos)
-        val (status,item)=request("get998",m.peer,key)
-        if(status!=200)return false
         val signed=JSONObject(item.getString("proof")).put("action","put998").put("sender",m.peer)
             .put("recipient",identity.fingerprint).put("id",key).put("data",item.getString("data"))
         verify(signed,item.getString("key"),m.peer)
@@ -896,6 +938,7 @@ internal class InternetTransport(
             peerStatuses=peerStatuses-m.peer
         }
         pulls.remove(m.id)
+        pullAttempts119.remove(m.id)
         return true
     }
     private fun requestBlock() {
@@ -910,12 +953,14 @@ internal class InternetTransport(
                 val fetched=runCatching{pullCache998(note,pos)}.getOrDefault(false)
                 if(fetched){cacheProgress=true;return}
             }
-            pulls[note.id]=clock()+30000L
+            val tries=pullAttempts119[note.id]?:0
+            pullAttempts119[note.id]=(tries+1).coerceAtMost(3)
+            pulls[note.id]=clock()+(if(recent.size<85)3000L shl tries else 24000L)
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
                 sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","pull").put("window",if(recent.size<78)4 else 1).put("target",note.id).put("offset",pos))
-            }.onFailure { pulls[note.id]=clock()+4000L }
+            }.onFailure { pulls[note.id]=clock()+2000L }
             nextPoll=minOf(nextPoll,clock()+160L)
             return
         }
@@ -966,7 +1011,10 @@ internal class InternetTransport(
         val contacts = trust.list()
         val pending700=store.pendingPeers700()
         val start = contacts.indexOfFirst { it.id == lastSentPeer } + 1
-        for(peer in contacts.drop(start) + contacts.take(start)){
+        val preferred=preferred119
+        preferred119=null
+        val ordered=contacts.drop(start)+contacts.take(start)
+        for(peer in if(preferred==null)ordered else ordered.sortedByDescending{it.id==preferred}){
             if (trust.isBlocked(peer.id)) continue
             if (outgoingInvites[peer.id] == "declined" && peer.id !in acceptedPeers) {
                 peerStatuses = peerStatuses + (peer.id to "Контакт ограничил общение")
@@ -980,6 +1028,7 @@ internal class InternetTransport(
                 .filter { LiveCall.pipe==null || now - (directPending[it.id] ?: -300000L) > 3000L }
                 .filter { submitted[it.id]?.let { stamp -> now-stamp > (if(peer.id in onlinePeers)60000L else 900000L) } ?: true }
                 .minWithOrNull(compareBy<LocalMessage> { it.id in submitted }
+                    .thenBy { it.kind!="text" }
                     .thenBy { it.kind == "control" && it.body.contains("\"op\":\"read\"") }
                     .thenBy { it.isRoundClip() }
                     .thenBy { submitted[it.id] ?: it.createdAt }) ?: continue
@@ -1045,7 +1094,7 @@ internal class InternetTransport(
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
             } else {
-                retryAfter[item.id] = clock() + 3000L
+                retryAfter[item.id] = clock() + if(item.kind=="text" && attempt.exceptionOrNull() is java.io.IOException)1000L else 3000L
                 peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))
             }
         }
