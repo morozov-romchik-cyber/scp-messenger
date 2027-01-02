@@ -2455,5 +2455,19 @@
   "Lokale Übertragungen sind direkt. Parallele Anfragen für Offline-Kopien passen sich dem Netz an. Das Tempo steht unter der Datei.",
   "Transfert direct en réseau local. Le nombre de requêtes simultanées pour les copies hors ligne dépend du réseau. Le débit apparaît sous le fichier.",
   "Transferencia directa en la red local. Las solicitudes simultáneas de copias sin conexión dependen de la red. La velocidad se muestra bajo el archivo."
+ ],
+ "Очередь сообщений": [
+  "Message queue",
+  "消息队列",
+  "Nachrichtenwarteschlange",
+  "File de messages",
+  "Cola de mensajes"
+ ],
+ "Повторные запросы файлов занимают меньше места. Обновлённый реестр выделяет отдельную очередь для временных пакетов.": [
+  "Repeated file requests use less space. The updated registry separates temporary packets.",
+  "重复的文件请求占用更少空间。更新后的服务将临时数据包单独排队。",
+  "Wiederholte Dateianfragen brauchen weniger Platz. Der aktualisierte Dienst trennt temporäre Pakete.",
+  "Les demandes répétées prennent moins de place. Le registre mis à jour sépare les paquets temporaires.",
+  "Las solicitudes repetidas ocupan menos espacio. El registro actualizado separa los paquetes temporales."
  ]
 }

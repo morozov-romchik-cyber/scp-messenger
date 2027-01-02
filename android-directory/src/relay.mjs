@@ -8,6 +8,15 @@ export function ownerFingerprint(value) {
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ttl=7*86400000;
+// The authenticated id marks only short-lived, regenerable file / presence packets.
+// Version 8 is distinct from legacy v3 chunk and v4 message ids.
+const temporary123="f123????-????-8???-????-????????????";
+const queues123=[
+ {name:"temporary",where:"id GLOB '"+temporary123+"'",limit:48},
+ {name:"large",where:"id NOT GLOB '"+temporary123+"' AND length(data)>8192",limit:128},
+ {name:"compact",where:"id NOT GLOB '"+temporary123+"' AND length(data)<=8192",limit:1024}
+];
+const perMinute123=180, drainReserve123=30;
 const b64=/^[A-Za-z0-9+/]+={0,2}$/;
 const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const result=(body,status=200)=>({body,status});
@@ -88,6 +97,10 @@ export function initRelay(sql){
  sql.exec("CREATE TABLE IF NOT EXISTS relay_items (sender TEXT NOT NULL, id TEXT NOT NULL, recipient TEXT NOT NULL, data TEXT NOT NULL, signature TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,id))");
  sql.exec("CREATE TABLE IF NOT EXISTS cache998(sender TEXT,recipient TEXT,id TEXT,data TEXT,proof TEXT,expires INTEGER,PRIMARY KEY(sender,recipient,id))");
  sql.exec("CREATE INDEX IF NOT EXISTS cache_expiry998 ON cache998(expires)");
+ // Partial indexes cover quota checks without scanning encrypted bodies on each send.
+ for(const q of queues123)for(const col of ["sender","recipient"]){
+  sql.exec(`CREATE INDEX IF NOT EXISTS queue123_${q.name}_${col} ON relay_items(${col}) WHERE ${q.where}`);
+ }
  sql.exec("CREATE INDEX IF NOT EXISTS relay_fifo ON relay_items(recipient)");
  sql.exec("CREATE INDEX IF NOT EXISTS relay_inbox ON relay_items(recipient,expires)");
  sql.exec("CREATE TABLE IF NOT EXISTS relay_links (sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(sender,recipient))");
@@ -190,7 +203,8 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
   const {action,sender,recipient,id,data,nonce,issuedAt,signature}=b;
   if(sql.exec("SELECT 1 FROM relay_nonces WHERE owner=? AND nonce=?",sender,nonce).toArray().length)return result({error:"replay"},409);
   // Preserve the 241s replay window, but count traffic over the last minute.
-  if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=? AND expires>?",sender,now+241000-60000).toArray()[0].n>=120)return result({error:"rate_limit"},429);
+  const budget=perMinute123+(["ack","ackNext","defer"].includes(action)?drainReserve123:0);
+  if(sql.exec("SELECT COUNT(*) AS n FROM relay_nonces WHERE owner=? AND expires>?",sender,now+241000-60000).toArray()[0].n>=budget)return result({error:"rate_limit"},429);
   sql.exec("INSERT INTO relay_nonces VALUES(?,?,?)",sender,nonce,now+241000);
   function personnel(who) {
    if(who===root)return {role:"sysadmin",clearance:5,blocked:0};
@@ -1080,8 +1094,13 @@ export async function handleRelay(sql,transaction,b,now=Date.now(),root=null,cli
   if(consumed)return consumed.recipient===recipient?result({ok:true,consumed:true},201):result({error:"conflict"},409);
   const previous=sql.exec("SELECT recipient FROM relay_items WHERE sender=? AND id=?",sender,id).toArray()[0];
   if(previous)return previous.recipient===recipient?result({ok:true},201):result({error:"conflict"},409);
-  if(sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE sender=?",sender).toArray()[0].n>=100||sql.exec("SELECT COUNT(*) AS n FROM relay_items WHERE recipient=?",recipient).toArray()[0].n>=100)return result({error:"mailbox_full"},429);
-  sql.exec("INSERT INTO relay_items VALUES(?,?,?,?,?,?)",sender,id,recipient,data,JSON.stringify({nonce,issuedAt,signature}),now+ttl);
+  const transient=/^f123[0-9a-f]{4}-[0-9a-f]{4}-8/.test(id);
+  const queue=queues123[transient?0:data.length>8192?1:2];
+  for(const [col,who] of [["sender",sender],["recipient",recipient]]){
+   const full=sql.exec(`SELECT 1 FROM relay_items WHERE ${col}=? AND ${queue.where} LIMIT 1 OFFSET ${queue.limit-1}`,who).toArray().length;
+   if(full)return result({error:"mailbox_full",queue:queue.name},429);
+  }
+  sql.exec("INSERT INTO relay_items VALUES(?,?,?,?,?,?)",sender,id,recipient,data,JSON.stringify({nonce,issuedAt,signature}),now+(transient?120000:ttl));
   return result({ok:true},201);
  });
 }

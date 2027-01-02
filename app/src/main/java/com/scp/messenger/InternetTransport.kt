@@ -300,6 +300,24 @@ internal class InternetTransport(
         ready=true
     }
     private val directPending=mutableMapOf<String,Long>()
+    // Retries within a short window address the same server slot, even after restart.
+    // These ids are never used for chat messages, offers, durable receipts or calls.
+    private val pullIds123=linkedMapOf<String,String>()
+    private fun transient123(peer:String,kind:String,target:String="",offset:Long=0L):String{
+        val slotKey="$peer:$kind:$target"
+        val pull=kind=="pull" || kind=="hash"
+        if(pull)pullIds123[slotKey]?.let{if(it.startsWith("$offset:"))return it.substringAfter(':')}
+        val span=if(kind=="typing")5000L else if(peer in onlinePeers)15000L else 120000L
+        val slot=System.currentTimeMillis()/span
+        val seed="relay123:$peer:$kind:$target:$offset:$span:$slot"
+        val id=UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
+        val marked="f123"+id.substring(4,14)+"8"+id.substring(15)
+        if(pull){
+            if(pullIds123.size>=256)pullIds123.remove(pullIds123.keys.first())
+            pullIds123[slotKey]="$offset:$marked"
+        }
+        return marked
+    }
     private fun sendEnvelope(peer:String,id:String,body:JSONObject,onDirect:()->Unit={}):Boolean{
         val encrypted=encrypt(peer,id,body)
         val pipe=LiveCall.pipe
@@ -314,6 +332,10 @@ internal class InternetTransport(
         }
         directPending.remove(id)
         val (status,response)=request("send",peer,id,encrypted)
+        if(status==201 && response.optBoolean("consumed") && body.optString("kind")=="pull"){
+            val action=if(body.optBoolean("needHash"))"hash" else "pull"
+            pullIds123.remove("$peer:$action:"+body.getString("target"))
+        }
         require(status==201) { "Ретранслятор: " + response.optString("error",status.toString()) }
         return true
     }
@@ -324,6 +346,7 @@ internal class InternetTransport(
     private var lastPrivacy=""
     private var fullSyncAt=0L
     private var pollFailures=0
+    private val nextPull123=mutableMapOf<String,Long>()
     private val pullAttempts119=mutableMapOf<String,Int>()
     private var preferred119:String?=null
     private var focus121:String?=null
@@ -350,6 +373,7 @@ internal class InternetTransport(
         pollFailures=0
     }
     fun reconnect() {
+        nextPull123.clear()
         pullAttempts119.clear()
         fullSyncAt=0L
         pollFailures=0
@@ -609,7 +633,7 @@ internal class InternetTransport(
                     else reply.put("kind","part").put("bytes",Base64.getUrlEncoder().encodeToString(bytes))
                         .put("more",i+1<count && at+bytes.size<requireNotNull(source).size)
                     if(bytes!=null && i==0 && payload.optBoolean("needHash"))reply.put("hash",store.fileDigest(requireNotNull(source)))
-                    if(!runCatching{sendEnvelope(sender,UUID.randomUUID().toString(),reply)}.getOrDefault(false))break
+                    if(!runCatching{sendEnvelope(sender,transient123(sender,reply.getString("kind"),target,at),reply)}.getOrDefault(false))break
                     if(!reply.optBoolean("more"))break
                 }
             }
@@ -621,6 +645,7 @@ internal class InternetTransport(
                     if(store.expected(note)==null && payload.has("hash"))store.rememberDigest(note,payload.getString("hash"))
                     val offset=payload.getLong("offset")
                     pulls.remove(target)
+                    nextPull123.remove(target)
                     pullAttempts119.remove(target)
                     val done=runCatching {
                         require(payload.getString("kind")=="part" && store.expected(note)!=null)
@@ -645,7 +670,7 @@ internal class InternetTransport(
                 // Do not share the profile with an unknown key or a blocked contact.
                 if (known && clock() - (profileSent[sender] ?: -30000L) >= 10000L) {
                     val profile = store.myProfile(networkName)
-                    sendEnvelope(sender,UUID.randomUUID().toString(),JSONObject()
+                    sendEnvelope(sender,transient123(sender,"profile"),JSONObject()
                         .put("kind","profile").put("card",profile))
                     profileSent[sender] = clock()
                 }
@@ -732,7 +757,7 @@ internal class InternetTransport(
             if (peer != null && !trust.isBlocked(peer.id)) {
                 if (remoteProfiles[peer.id] == null) store.cachedProfile(peer)?.let { remoteProfiles[peer.id]=it }
                 if (clock() - (asked[peer.id] ?: -15000L) >= 10000L) {
-                    sendEnvelope(peer.id,UUID.randomUUID().toString(),JSONObject().put("kind","profileRequest"))
+                    sendEnvelope(peer.id,transient123(peer.id,"profileRequest"),JSONObject().put("kind","profileRequest"))
                     asked[peer.id]=clock()
                 }
             }
@@ -742,7 +767,7 @@ internal class InternetTransport(
         typed=null
         val peer=signal.first
         if (clock()-signal.second < 2500L && peer in onlinePeers && !trust.isBlocked(peer) && recent.size < 92) {
-            sendEnvelope(peer,UUID.randomUUID().toString(),JSONObject().put("kind","typing").put("time",System.currentTimeMillis()))
+            sendEnvelope(peer,transient123(peer,"typing"),JSONObject().put("kind","typing").put("time",System.currentTimeMillis()))
         }
     }
     fun step(background:Boolean = false,typing:Pair<String,Long>? = null,profile:String? = null):Boolean {
@@ -1015,6 +1040,7 @@ internal class InternetTransport(
         }
         peerStatuses=peerStatuses-m.peer
         pulls.remove(m.id)
+        nextPull123.remove(m.id)
         pullAttempts119.remove(m.id)
         return true
     }
@@ -1046,12 +1072,15 @@ internal class InternetTransport(
             pullAttempts119[note.id]=(tries+1).coerceAtMost(3)
             pulls[note.id]=clock()+(if(recent.size<92)900L shl tries else 4500L)
             if((cached && tries==0 && preferred!=peer.id) || clock()<blockedUntil || recent.size>=108)return
+            // Keep checking the offline copy, but avoid piling up pulls while the source sleeps.
+            if(peer.id !in onlinePeers && tries>0 && preferred!=peer.id && (nextPull123[note.id]?:0L)>clock())return
             val percent=(100.0*pos/maxOf(1L,note.size)).toInt()
             peerStatuses=peerStatuses+(peer.id to "Загрузка файла: $percent%")
             runCatching {
-                val requestId=UUID.nameUUIDFromBytes("pull120:${note.id}:$pos:${System.currentTimeMillis()/30000}".toByteArray()).toString()
-                sendEnvelope(peer.id,if(preferred==peer.id || peer.id in onlinePeers)UUID.randomUUID().toString() else requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78 && tries==0 && note.id !in singleDownload121)4 else 1).put("target",note.id).put("offset",pos))
-            }.onFailure { pulls[note.id]=clock()+2000L }
+                val requestId=transient123(peer.id,if(needHash)"hash" else "pull",note.id,pos)
+                sendEnvelope(peer.id,requestId,JSONObject().put("kind","pull").put("needHash",needHash).put("window",if(recent.size<78 && tries==0 && note.id !in singleDownload121)4 else 1).put("target",note.id).put("offset",pos))
+                nextPull123[note.id]=clock()+30000L
+            }.onFailure { pulls[note.id]=clock()+5000L }
             nextPoll=minOf(nextPoll,clock()+160L)
             return
         }
@@ -1192,7 +1221,11 @@ internal class InternetTransport(
                 // HTTP 201 only confirms queuing. Only the authenticated peer can confirm delivery.
                 return true
             } else {
-                retryAfter[item.id] = clock() + if(item.kind=="text" && attempt.exceptionOrNull() is java.io.IOException)1000L else 3000L
+                retryAfter[item.id] = clock() + when{
+                    attempt.exceptionOrNull()?.message=="Очередь сервера заполнена" -> 15000L
+                    item.kind=="text" && attempt.exceptionOrNull() is java.io.IOException -> 1000L
+                    else -> 3000L
+                }
                 peerStatuses = peerStatuses + (peer.id to ("Отправка: " + (attempt.exceptionOrNull()?.message ?: "нет подтверждения")).take(160))
             }
         }

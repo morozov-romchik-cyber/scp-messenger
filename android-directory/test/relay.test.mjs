@@ -91,7 +91,7 @@ test("authenticated invitations, consent-scoped presence, offline relay and remo
   const busy=device("busy");
   const original=envelope(busy,"poll");
   assert.equal((await handleRelay(sql,tx,original,now)).status,200);
-  for(let i=1;i<120;i++) assert.equal((await call(busy,"poll")).status,200);
+  for(let i=1;i<180;i++) assert.equal((await call(busy,"poll")).status,200);
   assert.equal((await call(busy,"poll")).status,429);
   now+=60001;
   assert.equal((await call(busy,"poll")).status,200);
